@@ -3,6 +3,11 @@
 # app (.dmg, and .app.tar.gz for updates), their signatures and latest.json,
 # which installed copies read to find and verify updates.
 #
+# The Windows and macOS builds run at the same time and only upload their
+# files. latest.json is written once both are done, by the publish job
+# (scripts/updaterJson.ts): two jobs each adding their entries to it would
+# drop each other's.
+#
 # The release stays a draft until every build is on it: installed copies read
 # releases/latest, which never points at a draft, so nobody is offered a
 # release that is still missing a platform. If a job fails, delete the draft
@@ -48,10 +53,10 @@ jobs:
         with:
           node-version: 24
 
-      # Plain-text notes (scripts/releaseNotes.ts): the builds pass them to
-      # tauri-action as `notes` in latest.json, which the in-app update prompt
-      # shows. The release page gets them plus the first-launch note for Macs,
-      # which doesn't belong in the update prompt.
+      # Plain-text notes (scripts/releaseNotes.ts): the publish job puts them
+      # in latest.json as `notes`, which the in-app update prompt shows. The
+      # release page gets them plus the first-launch note for Macs, which
+      # doesn't belong in the update prompt.
       - name: Release notes
         id: notes
         run: |
@@ -109,19 +114,17 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           releaseId: ${{ needs.prepare.outputs.release_id }}
-          # Only `notes` in latest.json: the release body is set by `prepare`.
-          releaseBody: ${{ needs.prepare.outputs.notes }}
-          uploadUpdaterJson: true
-          updaterJsonPreferNsis: true
+          # The installer and its .sig only: latest.json comes from `publish`,
+          # which reads the .sig.
+          uploadUpdaterJson: false
+          uploadUpdaterSignatures: true
           # Signed update artifacts only here, so local builds need no key.
           args: --config src-tauri/tauri.release.conf.json
 
-  # After Windows, not alongside it: tauri-action reads the release's
-  # latest.json, adds its platforms and uploads it again, so two jobs doing
-  # that at once could drop each other's entries.
+  # Alongside Windows: each build only uploads its own files.
   macos:
     name: Build for macOS
-    needs: [prepare, windows]
+    needs: prepare
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -146,8 +149,10 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           releaseId: ${{ needs.prepare.outputs.release_id }}
-          releaseBody: ${{ needs.prepare.outputs.notes }}
-          uploadUpdaterJson: true
+          # The .dmg, the update archive and its .sig: latest.json comes from
+          # `publish`, which reads the .sig.
+          uploadUpdaterJson: false
+          uploadUpdaterSignatures: true
           args: --target universal-apple-darwin --config src-tauri/tauri.release.conf.json
 
   publish:
@@ -158,8 +163,26 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       RELEASE: repos/${{ github.repository }}/releases/${{ needs.prepare.outputs.release_id }}
     steps:
+      - uses: actions/checkout@v4
+      # The script only uses Node built-ins and gh: no npm ci needed here.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # From the installer, the update archive and their .sig files on the
+      # draft; fails if any of them is missing. --clobber: a re-run replaces
+      # the latest.json of an earlier attempt.
+      - name: Write and upload latest.json
+        env:
+          NOTES: ${{ needs.prepare.outputs.notes }}
+        run: |
+          printf '%s\n' "$NOTES" > notes.txt
+          node scripts/updaterJson.ts "${{ github.repository }}" "${{ needs.prepare.outputs.release_id }}" "${TAG#v}" notes.txt > latest.json
+          gh release upload "$TAG" latest.json --clobber --repo "${{ github.repository }}"
+
       # Every platform installed copies ask for must be in latest.json, with
-      # a signature, before the release becomes the one they read.
+      # a signature, before the release becomes the one they read. Checks the
+      # uploaded file, as installed copies will read it.
       - name: latest.json lists every platform
         run: |
           asset=$(gh api "$RELEASE/assets" --jq '.[] | select(.name == "latest.json") | .id')

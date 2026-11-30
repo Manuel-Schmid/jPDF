@@ -118,9 +118,10 @@ Releases are built, signed and published by GitHub Actions
    ```
 
 The workflow checks that the tag matches the version and creates a draft
-release. It builds the Windows installer, then the universal macOS app
-(`.dmg` to install, `.app.tar.gz` for updates), each with its `.sig`, and
-adds both to one `latest.json`. Only when `latest.json` has a signed entry
+release. It builds the Windows installer and the universal macOS app
+(`.dmg` to install, `.app.tar.gz` for updates) at the same time, each with
+its `.sig`, then writes one `latest.json` for both from those files
+(`scripts/updaterJson.ts`). Only when `latest.json` has a signed entry
 for Windows and both Mac architectures does it publish the release, which
 installed copies then update to. If a job fails, the draft stays unpublished
 and nobody sees it: fix the cause and re-run the failed jobs, or delete the
