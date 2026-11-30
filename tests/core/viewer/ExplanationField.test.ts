@@ -40,6 +40,11 @@ describe('ExplanationField', () => {
     expect(field.style.width).toBe('400px')
   })
 
+  it('has no spell or grammar checking (no red underlines once focused)', () => {
+    const { getByRole } = mount('open')
+    expect(getByRole('textbox').getAttribute('spellcheck')).toBe('false')
+  })
+
   it('commits typed text as one edit when it loses focus, and is the pending edit meanwhile', async () => {
     const { getByRole, session } = mount('open')
     const area = getByRole('textbox')
