@@ -233,6 +233,15 @@ mod tests {
         assert_eq!((info.path, info.version), (None, None));
     }
 
+    /// A program that exits with `code` right away, on any platform.
+    fn exits_with(code: u8) -> discover::Program {
+        if cfg!(windows) {
+            discover::Program { exe: "cmd.exe".into(), prefix_args: vec!["/C".into(), "exit".into(), code.to_string()] }
+        } else {
+            discover::Program { exe: "sh".into(), prefix_args: vec!["-c".into(), format!("exit {code}")] }
+        }
+    }
+
     #[test]
     fn cancel_before_generate_is_picked_up() {
         let runs = CliRuns::default();
@@ -240,7 +249,7 @@ mod tests {
         let token = runs.register(7);
         // The run sees the earlier cancel and never starts the CLI.
         let r = run_streaming(
-            &discover::Program { exe: "cmd.exe".into(), prefix_args: vec!["/C".into(), "exit".into(), "0".into()] },
+            &exits_with(0),
             &[],
             &args::ChildEnv::default(),
             "",
@@ -259,7 +268,7 @@ mod tests {
         let _b = runs.register(2);
         runs.cancel_target(2).unwrap().cancel();
         let r = run_streaming(
-            &discover::Program { exe: "cmd.exe".into(), prefix_args: vec!["/C".into(), "exit".into(), "4".into()] },
+            &exits_with(4),
             &[],
             &args::ChildEnv::default(),
             "",

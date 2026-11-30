@@ -407,7 +407,10 @@ mod tests {
         assert!(shim_script("@echo off", dir).is_none());
     }
 
+    /// Windows only: `D:\yarn\bin` is three path components there but a
+    /// single file name elsewhere (npm `.cmd` shims only exist on Windows).
     #[test]
+    #[cfg(windows)]
     fn shim_script_resolves_parent_segments() {
         let dir = Path::new(r"D:\yarn\bin");
         let got = shim_script(r#""%~dp0\..\global\.\node_modules\x\cli.js" %*"#, dir).unwrap();
