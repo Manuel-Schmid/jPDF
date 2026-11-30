@@ -6,13 +6,17 @@
  * (see generate.ts).
  */
 import type { PagePicture } from './pictures/render'
-import type { PictureNote } from './prompt'
+import type { PictureNote, PromptInput } from './prompt'
 
 export interface GenerationRequest {
   system: string
   user: string
   /** Pictures of the request's pictured pages, in page order (empty without pictures). */
   images: readonly PagePicture[]
+  /** The pages the request asks for, ascending (the chat dialog counts the answers it recognises against them). */
+  pages?: readonly number[]
+  /** Which of a run's requests this is (1-based) and how many there are; absent for a single request. */
+  part?: { index: number; count: number }
 }
 
 /** How a generation ended; an error rejects instead. */
@@ -25,6 +29,14 @@ export interface ExplanationGenerator {
   readonly pictureNote: PictureNote
   /** Whether it can send pictures; without, pages are still classified so empty pages are skipped. */
   readonly pictures: boolean
+  /**
+   * The model reads the PDF file itself (an AI chat the user attached it
+   * to): every page is explained, pages without text too, and nothing is
+   * rendered. Such a generator builds its own prompt with `userPrompt`.
+   */
+  readonly readsFile?: boolean
+  /** Builds the user message itself instead of the shared `userPrompt` (see prompt.ts). */
+  userPrompt?(input: PromptInput): string
   /**
    * Streams the answer to `request`; `onLine` gets each complete line. Resolves
    * when the answer ended (`truncated` when an output limit cut it off) or

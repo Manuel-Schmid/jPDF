@@ -17,7 +17,7 @@ import { toasts } from '../ui/toasts.svelte'
 import { chunkPlanned, contextFor, DEFAULT_LIMITS, type ChunkLimits, type PlannedPage } from './chunking'
 import { isAppError } from '../core/ipc/api'
 import type { ExplanationGenerator } from './generator'
-import { parseAnswerLine } from './parse'
+import { parseAnswerLines } from './parse'
 import { renderPicture, type PagePicture } from './pictures/render'
 import { classifyPage, pageShape, type PageKind } from './pictures/select'
 import { cleanPageText, SYSTEM_PROMPT, userPrompt, type PageText, type Revision } from './prompt'
@@ -57,6 +57,8 @@ interface PrepareOptions {
   mode: 'useful' | 'all'
   /** Whether pictures can be sent at all (see ExplanationGenerator.pictures). */
   pictures: boolean
+  /** The model reads the file itself (see ExplanationGenerator.readsFile): every file page is explained, none analyzed. */
+  readsFile: boolean
   signal: AbortSignal
   /** Pages read so far, after each batch. */
   onProgress(done: number): void
@@ -87,6 +89,8 @@ async function preparePages(session: GenerationTarget, indices: readonly number[
     const text = await textOf(page)
     const length = cleanPageText(text).length
     if (!explain.has(i)) return { text, length, kind: null }
+    // The model sees the page itself: nothing to decide (and nothing to send but its number).
+    if (options.readsFile) return { text, length, kind: 'text' }
     // Without pictures only "empty or not" matters, and a page with text is
     // never empty: its operator list need not be read.
     if (!options.pictures && length > 0) return { text, length, kind: 'text' }
@@ -109,7 +113,7 @@ async function preparePages(session: GenerationTarget, indices: readonly number[
       texts.push({ page: i + 1, text })
       if (kind === null) return
       const picture = options.pictures && kind === 'picture'
-      if (kind === 'empty' || (length === 0 && !picture)) noText.push(pages[i])
+      if (kind === 'empty' || (length === 0 && !picture && !options.readsFile)) noText.push(pages[i])
       else planned.push({ page: i + 1, text, picture })
     })
     options.onProgress(k + batch.length)
@@ -235,6 +239,7 @@ export async function generateExplanations(
     prepared = await preparePages(session, indices, {
       mode: options.pictures ?? 'useful',
       pictures: generator.pictures,
+      readsFile: generator.readsFile ?? false,
       signal,
       onProgress: (done) => {
         if (!forgotten()) runs.update(id, { done })
@@ -319,30 +324,33 @@ export async function generateExplanations(
       // chunk's pictures are dropped once it has been sent.
       if (k + 1 < chunks.length) next = picturesOf(k + 1)
       const expected = new Set(chunk.map((p) => p.page))
-      const user = userPrompt({
+      const input = {
         explain: chunk.map(({ page, text }) => ({ page, text })),
-        context: contextFor(texts, chunk, limits.maxInputChars),
+        context: generator.readsFile ? null : contextFor(texts, chunk, limits.maxInputChars),
         total: pagesAtStart.length,
         pictures: images.map((i) => i.page),
         note: generator.pictureNote,
         revision: options.revision,
-      })
+      }
+      const user = generator.userPrompt ? generator.userPrompt(input) : userPrompt(input)
+      const part = chunks.length > 1 ? { index: k + 1, count: chunks.length } : undefined
       const outcome = await generator.generate(
-        { system: SYSTEM_PROMPT, user, images },
+        { system: SYSTEM_PROMPT, user, images, pages: [...expected], part },
         (line) => {
-          if (forgotten()) return
-          const parsed = parseAnswerLine(line)
-          if (!parsed || !expected.has(parsed.page)) return
-          // Page numbers must still name the pages they were sent for.
-          if (!samePages(pagesAtStart, session.pages)) {
-            pagesChanged = true
-            controller.abort()
-            return
+          for (const parsed of parseAnswerLines(line)) {
+            if (forgotten() || pagesChanged) return
+            if (!expected.has(parsed.page)) continue
+            // Page numbers must still name the pages they were sent for.
+            if (!samePages(pagesAtStart, session.pages)) {
+              pagesChanged = true
+              controller.abort()
+              return
+            }
+            const i = parsed.page - 1
+            session.addGenerated(i, { text: parsed.text, model: generator.model, createdAt: now() })
+            arrived.add(i)
+            runs.update(id, { done: arrived.size })
           }
-          const i = parsed.page - 1
-          session.addGenerated(i, { text: parsed.text, model: generator.model, createdAt: now() })
-          arrived.add(i)
-          runs.update(id, { done: arrived.size })
         },
         signal,
       )

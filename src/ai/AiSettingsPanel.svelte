@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte'
   import { isMac } from '../core/platform'
+  import type { Preferences } from '../core/settings/preferences'
   import type { SettingsStore } from '../core/settings/settings.svelte'
   import Segmented from '../ui/Segmented.svelte'
   import { open as openDialog } from '@tauri-apps/plugin-dialog'
@@ -18,9 +19,11 @@
   // Settings → AI (Beta): off by default. Turning it on shows which CLI runs
   // the explanations, whether it was found, its models and what is sent where.
   // The model list is the CLI's own, so new models appear without an update.
+  // "Any AI chat" needs none of that: the user copies and pastes (see chatGenerator.ts).
   let { store }: { store: SettingsStore } = $props()
 
   const prefs = $derived(store.data.preferences)
+  const chat = $derived(prefs.aiCli === 'chat')
   const cli = $derived<CliKind>(prefs.aiCli === 'codex' ? 'codex' : 'claude')
   const name = $derived(cli === 'codex' ? 'Codex' : 'Claude Code')
   /** The executable's file name: no extension on macOS. */
@@ -41,9 +44,10 @@
     { value: 'useful', label: 'Where useful' },
     { value: 'all', label: 'Every page' },
   ]
-  const clis: { value: CliKind; label: string }[] = [
+  const clis: { value: Preferences['aiCli']; label: string }[] = [
     { value: 'claude', label: 'Claude Code' },
     { value: 'codex', label: 'Codex' },
+    { value: 'chat', label: 'Any AI chat' },
   ]
 
   let info = $state<CliInfo | null>(null)
@@ -58,7 +62,7 @@
   const otherOf = (c: CliKind): { cli: CliKind; name: string; path: string } =>
     c === 'codex' ? { cli: 'claude', name: 'Claude Code', path: prefs.aiClaudePath } : { cli: 'codex', name: 'Codex', path: prefs.aiCodexPath }
   $effect(() => {
-    if (!prefs.aiEnabled) return
+    if (!prefs.aiEnabled || chat) return
     const [c, p, t] = [cli, path, token]
     void recheck
     info = null
@@ -180,7 +184,7 @@
   const autoChecked = new Set<string>()
   // A saved token not checked yet this session is checked right away (once).
   $effect(() => {
-    if (!ready || !token || tokenCheck !== null || testing || autoChecked.has(token)) return
+    if (chat || !ready || !token || tokenCheck !== null || testing || autoChecked.has(token)) return
     autoChecked.add(token)
     untrack(() => void test())
   })
@@ -266,10 +270,50 @@
   <div class="row">
     <div class="text">
       <span class="label">Tool</span>
-      <span class="hint">The command-line tool that writes the explanations.</span>
+      <span class="hint">What writes the explanations: a command-line tool, or the AI chat you use.</span>
     </div>
-    <Segmented label="Tool" options={clis} value={cli} onchange={(v) => store.setPreference('aiCli', v)} />
+    <Segmented label="Tool" options={clis} value={prefs.aiCli} onchange={(v) => store.setPreference('aiCli', v)} />
   </div>
+
+  {#if chat}
+    <ol class="steps">
+      <li><b>Add explanations</b> copies a prompt to the clipboard.</li>
+      <li>Open your AI chat (Gemini, ChatGPT, Claude, Copilot …), attach this PDF and paste the prompt.</li>
+      <li>Paste the chat's answer into JuliePDF and choose <b>Add</b>. Long documents go in a few parts.</li>
+    </ol>
+
+    <div class="row">
+      <div class="text">
+        <span class="label">Attach the PDF</span>
+        <span class="hint">The chat reads the file, pictures included. Off: the page text is pasted instead, and pages without text are skipped.</span>
+      </div>
+      <Segmented
+        label="Attach the PDF"
+        options={onOff}
+        value={prefs.aiChatAttach ? 'on' : 'off'}
+        onchange={(v) => store.setPreference('aiChatAttach', v === 'on')}
+      />
+    </div>
+
+    <div class="grid">
+      <label for="ai-chat-name">Chat name</label>
+      <input
+        id="ai-chat-name"
+        type="text"
+        spellcheck="false"
+        maxlength="40"
+        placeholder="chat"
+        value={prefs.aiChatName}
+        onchange={(e) => store.setPreference('aiChatName', e.currentTarget.value.trim())}
+      />
+      <span class="hint full">Optional. Saved with each explanation as the model, e.g. Gemini.</span>
+    </div>
+
+    <p class="note chat-note" role="note">
+      Works with any AI chat subscription, under its own terms. JuliePDF sends nothing itself: you attach the PDF (or
+      paste its text) in your chat.
+    </p>
+  {:else}
 
   <p class="status-line" class:missing={info !== null && !info.found} class:warning={info !== null && info.found && !ready} role="status">
     {#if info === null}
@@ -410,6 +454,7 @@
     Uses your own Claude or ChatGPT subscription through its command-line tool. Use at your own risk: the provider may
     not allow this, and may limit or stop it. The document's text and page pictures are sent to the provider when you generate.
   </p>
+  {/if}
 {/if}
 
 <style>
@@ -548,6 +593,17 @@
   }
   .result.error {
     color: var(--danger);
+  }
+  .steps {
+    display: grid;
+    gap: 4px;
+    margin: 0 0 4px;
+    padding-left: 20px;
+    color: var(--text);
+    line-height: 1.45;
+  }
+  .note.chat-note {
+    margin-top: 18px;
   }
   .note {
     margin: 0;

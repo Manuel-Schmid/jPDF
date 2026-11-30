@@ -158,3 +158,8 @@ export function deleteRecovery(id: string): Promise<void> {
 export function openUrl(url: string): Promise<void> {
   return invoke<void>('open_url', { url })
 }
+
+/** Shows the file at `path` (a full path) selected in Explorer or Finder; never opens it. */
+export function revealFile(path: string): Promise<void> {
+  return invoke<void>('reveal_file', { path })
+}

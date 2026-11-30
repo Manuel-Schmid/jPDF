@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { generationAction } from '../../src/ai/action'
 import { chunkPlanned, DEFAULT_LIMITS, type ChunkLimits } from '../../src/ai/chunking'
-import { parseAnswerLine } from '../../src/ai/parse'
+import { parseAnswerLine, parseAnswerLines } from '../../src/ai/parse'
 import { cleanPageText, MAX_PAGE_CHARS, type PageText } from '../../src/ai/prompt'
 import { retryPages } from '../../src/ai/retry'
 
@@ -116,5 +116,31 @@ describe('prompt', () => {
     const long = cleanPageText('x'.repeat(MAX_PAGE_CHARS + 50))
     expect(long.length).toBeLessThan(MAX_PAGE_CHARS + 10)
     expect(long.endsWith('[…]')).toBe(true)
+  })
+})
+
+describe('parseAnswerLines', () => {
+  it('reads one object as parseAnswerLine does', () => {
+    expect(parseAnswerLines('{"page": 3, "text": "a"},')).toEqual([{ page: 3, text: 'a' }])
+    expect(parseAnswerLines('Here are the explanations:')).toEqual([])
+  })
+
+  it('finds several objects run together on one line (a rendered chat answer copied by hand)', () => {
+    expect(parseAnswerLines('{"page": 1, "text": "a"} {"page": 2, "text": "b"}')).toEqual([
+      { page: 1, text: 'a' },
+      { page: 2, text: 'b' },
+    ])
+    expect(parseAnswerLines('[{"page": 1, "text": "a"},{"page": 2, "text": "b"}]').map((p) => p.page)).toEqual([1, 2])
+  })
+
+  it('braces and escaped quotes inside the text do not split an object', () => {
+    expect(parseAnswerLines('{"page": 1, "text": "sets {a, b} and \\"}\\""} {"page": 2, "text": "c"}')).toEqual([
+      { page: 1, text: 'sets {a, b} and "}"' },
+      { page: 2, text: 'c' },
+    ])
+  })
+
+  it('skips broken objects and keeps the good ones', () => {
+    expect(parseAnswerLines('{"page": 1, "text": "a"} {"page": 2, "text": } {"page": 3, "text": "c"}').map((p) => p.page)).toEqual([1, 3])
   })
 })
