@@ -255,13 +255,15 @@ pub fn find_default(kind: CliKind, custom: &str) -> Option<Program> {
     let home = home_dir();
     let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
     find(kind, custom, path.as_deref(), home.as_deref(), appdata.as_deref()).or_else(|| {
-        // The desktop app's copy is located on Windows only: where the Mac
-        // app keeps one isn't documented, and its path changes with updates.
-        if !cfg!(windows) || kind != CliKind::Claude || !custom.trim().is_empty() {
+        if kind != CliKind::Claude || !custom.trim().is_empty() {
             return None;
         }
-        let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)?;
-        find_in_desktop_app(&local)
+        if cfg!(windows) {
+            let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)?;
+            find_in_desktop_app(&local)
+        } else {
+            find_in_mac_desktop_app(home.as_deref()?)
+        }
     })
 }
 
@@ -270,24 +272,35 @@ fn version_key(name: &str) -> Option<Vec<u64>> {
     name.split('.').map(|p| p.parse().ok()).collect()
 }
 
+/// The subfolders of `dir` (none when it can't be read).
+fn subdirs(dir: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(dir)
+        .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect())
+        .unwrap_or_default()
+}
+
+/// The version folders (`2.1.331`) among `dirs`, newest first; other folders are left out.
+fn newest_versions_first(dirs: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+    let mut versions: Vec<(Vec<u64>, PathBuf)> = dirs
+        .into_iter()
+        .filter_map(|v| Some((version_key(v.file_name()?.to_str()?)?, v)))
+        .collect();
+    versions.sort_by(|a, b| b.0.cmp(&a.0));
+    versions.into_iter().map(|(_, v)| v).collect()
+}
+
 /// Claude Code as the Claude desktop app (Microsoft Store) ships it:
 /// `<localappdata>\Claude-Data\claude_<id>\claude-code\<version>\<hash>\claude.exe`.
 /// The folder changes with every desktop update, so it is never on PATH and
 /// a path typed into Settings would break; it is searched each time instead,
 /// newest version first.
 pub fn find_in_desktop_app(localappdata: &Path) -> Option<Program> {
-    let subdirs = |dir: &Path| -> Vec<PathBuf> {
-        std::fs::read_dir(dir)
-            .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect())
-            .unwrap_or_default()
-    };
-    let mut versions: Vec<(Vec<u64>, PathBuf)> = subdirs(&localappdata.join("Claude-Data"))
-        .iter()
-        .flat_map(|app| subdirs(&app.join("claude-code")))
-        .filter_map(|v| Some((version_key(v.file_name()?.to_str()?)?, v)))
-        .collect();
-    versions.sort_by(|a, b| b.0.cmp(&a.0));
-    versions.iter().find_map(|(_, v)| {
+    let versions = newest_versions_first(
+        subdirs(&localappdata.join("Claude-Data"))
+            .iter()
+            .flat_map(|app| subdirs(&app.join("claude-code"))),
+    );
+    versions.iter().find_map(|v| {
         subdirs(v)
             .into_iter()
             .map(|d| d.join("claude.exe"))
@@ -296,10 +309,26 @@ pub fn find_in_desktop_app(localappdata: &Path) -> Option<Program> {
     })
 }
 
-/// Whether `path` is the copy inside the Claude desktop app (see [`find_in_desktop_app`]).
+/// Claude Code as the Claude desktop app ships it on macOS:
+/// `~/Library/Application Support/Claude/claude-code/<version>/claude.app/Contents/MacOS/claude`
+/// (as reported in anthropics/claude-code#90748, #90787 and #94639; the
+/// same layout as on Windows, without the hash folder). Like there, the
+/// version folder changes with every update, so it is searched each time,
+/// newest version first.
+pub fn find_in_mac_desktop_app(home: &Path) -> Option<Program> {
+    let root = home.join("Library").join("Application Support").join("Claude").join("claude-code");
+    newest_versions_first(subdirs(&root)).iter().find_map(|v| {
+        let exe = v.join("claude.app").join("Contents").join("MacOS").join("claude");
+        is_runnable(&exe).then(|| Program { exe, prefix_args: vec![] })
+    })
+}
+
+/// Whether `path` is the copy inside the Claude desktop app (see
+/// [`find_in_desktop_app`] and [`find_in_mac_desktop_app`]).
 pub fn is_desktop_copy(path: &Path) -> bool {
     let parts: Vec<String> = path.components().map(|c| c.as_os_str().to_string_lossy().to_ascii_lowercase()).collect();
-    parts.iter().any(|p| p == "claude-data") && parts.iter().any(|p| p == "claude-code")
+    let has = |name: &str| parts.iter().any(|p| p == name);
+    has("claude-code") && (has("claude-data") || has("claude.app"))
 }
 
 /// What `claude auth status` (JSON) says: whether the user is signed in, and
@@ -634,6 +663,44 @@ mod tests {
         assert_eq!(p, Program { exe: newest.clone(), prefix_args: vec![] });
         assert!(is_desktop_copy(&newest));
         assert!(!is_desktop_copy(Path::new(r"C:\Users\x\.local\bin\claude.exe")));
+    }
+
+    /// A file that counts as runnable: on Unix it needs the execute bit.
+    fn touch_runnable(t: &Tmp, rel: &str) -> PathBuf {
+        let p = t.touch(rel, "");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        p
+    }
+
+    #[test]
+    fn finds_the_mac_desktop_apps_copy_newest_version_first() {
+        let t = Tmp::new();
+        let root = "home/Library/Application Support/Claude/claude-code";
+        let bin = "claude.app/Contents/MacOS/claude";
+        touch_runnable(&t, &format!("{root}/2.1.9/{bin}"));
+        let newest = touch_runnable(&t, &format!("{root}/2.1.247/{bin}"));
+        // Newer, but the bundle has no binary yet (an update half done): skipped.
+        fs::create_dir_all(t.0.join(root).join("2.2.0").join("claude.app")).unwrap();
+        // Not a version folder.
+        touch_runnable(&t, &format!("{root}/current/{bin}"));
+        let p = find_in_mac_desktop_app(&t.0.join("home")).unwrap();
+        assert_eq!(p, Program { exe: newest.clone(), prefix_args: vec![] });
+        assert!(is_desktop_copy(&newest));
+        assert!(!is_desktop_copy(Path::new("/Users/j/.local/bin/claude")));
+        // Homebrew's cask folder is named claude-code too, but holds no claude.app.
+        assert!(!is_desktop_copy(Path::new("/opt/homebrew/Caskroom/claude-code/2.1.247/claude")));
+    }
+
+    #[test]
+    fn no_mac_desktop_app_means_none() {
+        let t = Tmp::new();
+        assert!(find_in_mac_desktop_app(&t.0).is_none());
+        fs::create_dir_all(t.0.join("Library/Application Support/Claude/claude-code/2.1.247")).unwrap();
+        assert!(find_in_mac_desktop_app(&t.0).is_none());
     }
 
     #[test]

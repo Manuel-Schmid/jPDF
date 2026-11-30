@@ -41,11 +41,13 @@ export const CLI_SETUP: Record<CliKind, CliSetup> = {
 }
 
 /**
- * How the desktop app's copy (not on PATH) is called in PowerShell: by its
- * full path. It is located on Windows only, so on macOS this is always `claude`.
+ * How the desktop app's copy (not on PATH) is called: by its full path, as
+ * `& "…"` in PowerShell and in single quotes in Terminal (the Mac path
+ * contains "Application Support"; a quote inside it is escaped the shell's way).
  */
 function claudeCommand(info: CliInfo | null): string {
-  return info?.desktop && info.path ? `& "${info.path}"` : 'claude'
+  if (!info?.desktop || !info.path) return 'claude'
+  return isMac ? `'${info.path.replaceAll("'", `'\\''`)}'` : `& "${info.path}"`
 }
 
 /**
