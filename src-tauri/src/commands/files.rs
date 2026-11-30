@@ -16,6 +16,12 @@ use crate::pdf::writer::write_incremental_with_explanations;
 /// Windows ERROR_SHARING_VIOLATION: file is open in another process.
 const SHARING_VIOLATION: i32 = 32;
 
+/// Whether `e` is one of the Windows error `codes`. Always false elsewhere:
+/// the same numbers are other errors there (on Unix 32 is EPIPE, 33 EDOM).
+fn is_windows_error(e: &io::Error, codes: &[i32]) -> bool {
+    cfg!(windows) && e.raw_os_error().is_some_and(|c| codes.contains(&c))
+}
+
 /// PDFs to open that arrived before the frontend could take them: the
 /// command line at startup (Windows) and files macOS hands over while the
 /// app is starting (Finder, Dock). The frontend takes them once
@@ -81,7 +87,7 @@ pub fn pdf_paths(urls: &[tauri::Url]) -> Vec<String> {
 pub fn read_file(path: &str) -> Result<Vec<u8>, AppError> {
     std::fs::read(path).map_err(|e| {
         let msg = format!("{path}: {e}");
-        if e.raw_os_error() == Some(SHARING_VIOLATION) {
+        if is_windows_error(&e, &[SHARING_VIOLATION]) {
             return AppError::Locked(msg);
         }
         match e.kind() {
@@ -104,7 +110,7 @@ const LOCK_VIOLATION: i32 = 33;
 fn write_error(target: &Path, e: io::Error) -> AppError {
     let msg = format!("{}: {e}", target.display());
     let denied = e.kind() == io::ErrorKind::PermissionDenied
-        || matches!(e.raw_os_error(), Some(SHARING_VIOLATION | LOCK_VIOLATION));
+        || is_windows_error(&e, &[SHARING_VIOLATION, LOCK_VIOLATION]);
     if !denied {
         return AppError::Io(msg);
     }
@@ -304,6 +310,16 @@ pub fn get_launch_files(state: State<LaunchFiles>) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sharing_and_lock_violations_count_only_on_windows() {
+        let sharing = io::Error::from_raw_os_error(SHARING_VIOLATION);
+        let lock = io::Error::from_raw_os_error(LOCK_VIOLATION);
+        assert_eq!(is_windows_error(&sharing, &[SHARING_VIOLATION]), cfg!(windows));
+        assert_eq!(is_windows_error(&lock, &[SHARING_VIOLATION, LOCK_VIOLATION]), cfg!(windows));
+        assert!(!is_windows_error(&lock, &[SHARING_VIOLATION]));
+        assert!(!is_windows_error(&io::Error::other("no os code"), &[SHARING_VIOLATION]));
+    }
 
     #[test]
     fn open_pdf_missing_file_returns_not_found() {

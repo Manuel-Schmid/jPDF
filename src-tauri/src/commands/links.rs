@@ -52,9 +52,26 @@ fn shell_open(url: &str) -> Result<(), AppError> {
     }
 }
 
-#[cfg(not(windows))]
+/// macOS: `open` hands the URL to the default browser (or mail app). The URL
+/// is passed as one argument, no shell involved, and `is_openable_url`
+/// already limited it to web and mail addresses.
+#[cfg(target_os = "macos")]
 fn shell_open(url: &str) -> Result<(), AppError> {
-    Err(AppError::Io(format!("opening links is only supported on Windows: {url}")))
+    let mut child = std::process::Command::new("/usr/bin/open")
+        .arg(url)
+        .spawn()
+        .map_err(|e| AppError::Io(format!("could not open {url}: {e}")))?;
+    // `open` exits once the browser has the URL; waiting off the calling thread
+    // keeps the UI free and still reaps the process.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn shell_open(url: &str) -> Result<(), AppError> {
+    Err(AppError::Io(format!("opening links is not supported on this platform: {url}")))
 }
 
 #[cfg(test)]
