@@ -180,6 +180,44 @@ describe('Viewer', () => {
     await session.dispose()
   })
 
+  it('zooms on a macOS touchpad pinch (gesture events) around the pointer, committed when it ends', async () => {
+    const { doc } = fakeRenderDoc(5)
+    mocks.doc = doc
+    const session = await DocumentSession.open('C:/docs/v.pdf')
+    await session.pageSizesLoaded
+    const { container, unmount } = render(Viewer, { props: { session } })
+    session.setViewport(800, 600)
+    await tick()
+    const viewer = container.querySelector('.viewer')!
+    const zoomSpy = vi.spyOn(session, 'zoomTo')
+    const gesture = (type: string, scale: number) => {
+      const e = new Event(type, { bubbles: true, cancelable: true })
+      Object.assign(e, { scale, clientX: 200, clientY: 150 })
+      viewer.dispatchEvent(e)
+      return e
+    }
+    const before = session.scale
+
+    expect(gesture('gesturestart', 1).defaultPrevented).toBe(true)
+    gesture('gesturechange', 1.5)
+    // A Ctrl+wheel during the gesture (should WebKit send both) doesn't zoom twice.
+    const wheel = new WheelEvent('wheel', { ctrlKey: true, deltaY: -50, bubbles: true, cancelable: true })
+    viewer.dispatchEvent(wheel)
+    expect(wheel.defaultPrevented).toBe(true)
+    gesture('gesturechange', 2)
+    await tick()
+    // Previewed, not committed, while the fingers are down.
+    expect(zoomSpy).not.toHaveBeenCalled()
+    expect(container.querySelector<HTMLElement>('.previewing')?.style.transform).toBe('scale(2)')
+
+    gesture('gestureend', 2)
+    expect(zoomSpy).toHaveBeenCalledOnce()
+    expect(zoomSpy.mock.calls[0][0]).toBeCloseTo(before * 2)
+    expect(zoomSpy.mock.calls[0][1]).toEqual({ x: 200, y: 150 })
+    unmount()
+    await session.dispose()
+  })
+
   it('touchPan scrolls for fingers when drawWithFinger is off, but ignores stylus and palm while pen is in range', async () => {
     const { doc } = fakeRenderDoc(5)
     mocks.doc = doc
