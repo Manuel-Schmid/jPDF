@@ -1,25 +1,28 @@
 <script lang="ts">
   import { getCurrentWindow } from '@tauri-apps/api/window'
+  import { isMac } from '../core/platform'
   import { find } from './find.svelte'
   import Logo from './Logo.svelte'
   import SearchBox from './SearchBox.svelte'
   import { tabs } from './tabs.svelte'
   import TabBar from './TabBar.svelte'
   import WindowControls from './WindowControls.svelte'
+
+  // macOS: the native traffic lights sit over the left end of this bar
+  // (tauri.macos.conf.json: Overlay title bar), so it draws no buttons of
+  // its own. Tauri's drag region also zooms on double-click there, so a
+  // second toggle here would undo it.
+  const onDoubleClick = isMac ? undefined : () => getCurrentWindow().toggleMaximize()
 </script>
 
 <header class="titlebar">
+  {#if isMac}<div class="traffic-lights" data-tauri-drag-region role="presentation"></div>{/if}
   <div class="logo-slot"><Logo size="sm" /></div>
   <TabBar />
-  <div
-    class="drag"
-    data-tauri-drag-region
-    role="presentation"
-    ondblclick={() => getCurrentWindow().toggleMaximize()}
-  ></div>
-  <div class="end">
+  <div class="drag" data-tauri-drag-region role="presentation" ondblclick={onDoubleClick}></div>
+  <div class="end" class:mac={isMac}>
     {#if tabs.active}<SearchBox {find} />{/if}
-    <WindowControls />
+    {#if !isMac}<WindowControls />{/if}
   </div>
 </header>
 
@@ -31,6 +34,13 @@
     background: var(--bg-deep);
     border-bottom: 1px solid var(--border);
     user-select: none;
+  }
+  /* Room for the three traffic lights (trafficLightPosition x 14, 20 apart),
+     and still a place to grab the window. */
+  .traffic-lights {
+    flex: none;
+    width: 72px;
+    height: 100%;
   }
   .logo-slot {
     flex: none;
@@ -50,5 +60,9 @@
     align-items: center;
     flex: none;
     height: 100%;
+  }
+  /* No window buttons on the right on macOS: keep the search box off the edge. */
+  .end.mac {
+    padding-right: 8px;
   }
 </style>

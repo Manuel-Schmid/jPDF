@@ -1,5 +1,27 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "windows": [
+      {
+        "title": "JuliePDF",
+        "decorations": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": 14,
+          "y": 20
+        },
+        "width": 1280,
+        "height": 800,
+        "minWidth": 640,
+        "minHeight": 400,
+        "center": true,
+        "visible": false,
+        "backgroundColor": "#0F111A",
+        "zoomHotkeysEnabled": false
+      }
+    ]
+  },
   "bundle": {
     "targets": [
       "app",
