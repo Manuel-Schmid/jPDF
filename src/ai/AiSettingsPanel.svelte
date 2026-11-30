@@ -602,7 +602,7 @@
     color: var(--text);
     line-height: 1.45;
   }
-  .chat-note {
+  .note.chat-note {
     margin-top: 18px;
   }
   .note {
