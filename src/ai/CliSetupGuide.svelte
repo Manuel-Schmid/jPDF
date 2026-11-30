@@ -4,7 +4,7 @@
   import { openUrl } from '../core/ipc/api'
   import { writeClipboardText } from '../core/ipc/clipboard'
   import type { CliInfo, CliKind } from './cliIpc'
-  import { CLI_SETUP, setupTokenCommand, signInCommand } from './cliSetup'
+  import { CLI_SETUP, setupTokenCommand, signInCommand, TERMINAL } from './cliSetup'
   import TokenInput from './TokenInput.svelte'
 
   // Settings → AI when the chosen CLI can't be used yet: not installed, or
@@ -74,9 +74,9 @@
   {/if}
   {#snippet tokenSteps(command_: string)}
     <li>
-      Create a sign-in token that lasts a year: open PowerShell, run this and approve in your browser.
+      Create a sign-in token that lasts a year: open {TERMINAL}, run this and approve in your browser.
       {@render command(command_)}
-      If the browser then shows a code, copy it into the PowerShell window and press Enter. PowerShell then prints the
+      If the browser then shows a code, copy it into the {TERMINAL} window and press Enter. {TERMINAL} then prints the
       token, a long text starting with sk-ant-oat01-.
     </li>
     <li>
@@ -100,7 +100,7 @@
     <p>{setup.about}</p>
     <ol>
       <li>
-        Install it: open PowerShell and run {@render command(setup.install)}
+        Install it: open {TERMINAL} and run {@render command(setup.install)}
         <button type="button" class="link" onclick={openDocs}>Install guide</button>
       </li>
       {@render tokenSteps(setupTokenCommand(null))}
@@ -110,7 +110,7 @@
     <p>{setup.about}</p>
     <ol>
       <li>
-        Install it: open PowerShell and run {@render command(setup.install)}
+        Install it: open {TERMINAL} and run {@render command(setup.install)}
         <button type="button" class="link" onclick={openDocs}>Install guide</button>
       </li>
       <li>{setup.signIn}</li>
