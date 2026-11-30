@@ -59,8 +59,15 @@ describe('strokeOutline', () => {
 
   it('widens with the per-point width', () => {
     const ops = strokeOutline([[0, 0], [10, 0]], [0.8, 3.2])
-    expect(ops[0]).toEqual({ op: 'M', p: [0, 0.4] })
-    expect(ops[1]).toEqual({ op: 'L', p: [10, 1.6] })
+    const cosA = Math.sqrt(1 - 0.12 * 0.12)
+    expect(ops[0].op).toBe('M')
+    expect((ops[0] as { op: 'M'; p: Point }).p[0]).toBeCloseTo(-0.048, 4)
+    expect((ops[0] as { op: 'M'; p: Point }).p[1]).toBeCloseTo(0.4 * cosA, 4)
+    expect(ops[1].op).toBe('L')
+    expect((ops[1] as { op: 'L'; p: Point }).p[0]).toBeCloseTo(9.808, 4)
+    expect((ops[1] as { op: 'L'; p: Point }).p[1]).toBeCloseTo(1.6 * cosA, 4)
+    // End cap passes through the furthest forward point (10 + 1.6, 0).
+    expect(ops.some((o) => o.op === 'C' && Math.abs(o.p[0] - 11.6) < 1e-6 && Math.abs(o.p[1]) < 1e-6)).toBe(true)
   })
 
   it('draws a single point (or a stroke without length) as a circle', () => {
@@ -81,8 +88,97 @@ describe('strokeOutline', () => {
       expect(y).toBeGreaterThanOrEqual(-1.5)
       expect(y).toBeLessThanOrEqual(11.5)
     }
-    expect(ops.filter((o) => o.op === 'M')).toHaveLength(1)
+    const mOps = ops.filter((o) => o.op === 'M')
+    const zOps = ops.filter((o) => o.op === 'Z')
+    expect(mOps.length).toBeGreaterThan(1)
+    expect(mOps).toHaveLength(zOps.length)
     expect(ops.at(-1)).toEqual({ op: 'Z' })
+  })
+
+  it('renders 180-degree hairpins as closed clockwise capsules without spikes', () => {
+    const strokes: Array<[Point[], number[]]> = [
+      [[[0, 0], [10, 0], [0, 0.5]], [4, 4, 4]],
+      [[[0, 0], [5, 10], [8, 0], [11, 10]], [2, 4, 1.6, 3.6]],
+    ]
+    for (const [pts, ws] of strokes) {
+      const ops = strokeOutline(pts, ws)
+      const xs = pts.map((p) => p[0])
+      const ys = pts.map((p) => p[1])
+      const maxR = Math.max(...ws) / 2
+      const minX = Math.min(...xs) - maxR - 0.5
+      const maxX = Math.max(...xs) + maxR + 0.5
+      const minY = Math.min(...ys) - maxR - 0.5
+      const maxY = Math.max(...ys) + maxR + 0.5
+
+      const subpaths: OutlineOp[][] = []
+      let current: OutlineOp[] = []
+      for (const op of ops) {
+        if (op.op === 'M') {
+          expect(current).toHaveLength(0)
+          current.push(op)
+        } else if (op.op === 'Z') {
+          current.push(op)
+          subpaths.push(current)
+          current = []
+        } else {
+          expect(current.length).toBeGreaterThan(0)
+          current.push(op)
+        }
+        const coords = op.op === 'Z' ? [] : op.op === 'C' ? [op.c1, op.c2, op.p] : [op.p]
+        for (const [x, y] of coords) {
+          expect(Number.isFinite(x) && Number.isFinite(y)).toBe(true)
+          expect(x).toBeGreaterThanOrEqual(minX)
+          expect(x).toBeLessThanOrEqual(maxX)
+          expect(y).toBeGreaterThanOrEqual(minY)
+          expect(y).toBeLessThanOrEqual(maxY)
+        }
+      }
+      expect(current).toHaveLength(0)
+      expect(subpaths.length).toBeGreaterThan(1)
+
+      // Every capsule subpath must wind clockwise (negative shoelace area in PDF y-up) so nonzero fill has no holes.
+      for (const sp of subpaths) {
+        const ring: Point[] = []
+        let prev: Point = (sp[0] as { op: 'M'; p: Point }).p
+        ring.push(prev)
+        for (const op of sp.slice(1)) {
+          if (op.op === 'L') {
+            ring.push(op.p)
+            prev = op.p
+          } else if (op.op === 'C') {
+            for (const t of [0.25, 0.5, 0.75, 1]) {
+              const u = 1 - t
+              ring.push([
+                u * u * u * prev[0] + 3 * u * u * t * op.c1[0] + 3 * u * t * t * op.c2[0] + t * t * t * op.p[0],
+                u * u * u * prev[1] + 3 * u * u * t * op.c1[1] + 3 * u * t * t * op.c2[1] + t * t * t * op.p[1],
+              ])
+            }
+            prev = op.p
+          }
+        }
+        let area2 = 0
+        for (let i = 0; i < ring.length; i++) {
+          const [x1, y1] = ring[i]
+          const [x2, y2] = ring[(i + 1) % ring.length]
+          area2 += x1 * y2 - x2 * y1
+        }
+        expect(area2).toBeLessThan(0)
+      }
+    }
+  })
+
+  it('collapses a capsule into one circle when one end encloses the other', () => {
+    const ops = strokeOutline([[0, 0], [0.5, 0]], [1, 4])
+    expect(ops[0]).toEqual({ op: 'M', p: [2.5, 0] })
+    expect(ops.filter((o) => o.op === 'M')).toHaveLength(1)
+    expect(ops.filter((o) => o.op === 'C')).toHaveLength(4)
+    expect(ops.at(-1)).toEqual({ op: 'Z' })
+  })
+
+  it('subdivides sharp curves into more capsules than gentle ones', () => {
+    const gentle = strokeOutline([[0, 0], [1, 0.05], [2, 0]], [2, 2, 2])
+    const sharp = strokeOutline([[0, 0], [10, 40], [20, 0]], [2, 2, 2])
+    expect(sharp.filter((o) => o.op === 'M').length).toBeGreaterThan(gentle.filter((o) => o.op === 'M').length)
   })
 
   it('is empty for an empty stroke', () => {

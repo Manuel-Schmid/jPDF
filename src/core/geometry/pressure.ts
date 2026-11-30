@@ -3,11 +3,12 @@ import type { InkAnnotation, Point } from '../session/model'
 /*
  * Pressure-sensitive strokes. A PDF /Ink annotation has one line width, so a
  * stroke whose width varies is drawn (and saved, see appearance.rs, which
- * mirrors this file) as a filled outline around the same midpoint-quadratic
- * centre line as `smoothPath`: the left edge forward, a round cap, the right
- * edge back, a round cap. Every outline runs the same way round, so the
- * outlines of one annotation are filled together with the nonzero rule
- * (overlaps are not darkened twice).
+ * mirrors this file) as a sequence of clockwise convex tangent capsules along
+ * the same midpoint-quadratic centre line as `smoothPath` (adaptively
+ * subdivided at bends). Every capsule winds clockwise, so all capsules of an
+ * annotation are filled together with the nonzero rule (overlaps do not
+ * darken twice and sharp turns cannot produce self-intersection notches or
+ * miter spikes).
  */
 
 /** Width factor at pressure 0 and its growth up to pressure 1: medium pressure (0.5) draws the set width. */
@@ -48,10 +49,13 @@ export type OutlineOp = { op: 'M' | 'L'; p: Point } | { op: 'C'; c1: Point; c2: 
 /** Bézier factor of a quarter circle (as the Rust appearances). */
 const KAPPA = 0.5523
 
+/** Centre-line curve flatness tolerance (pt) and subdivision cap for pressure capsules. */
+const FLATNESS_PT = 0.25
+const MAX_SUBDIV_DEPTH = 5
+
 const add = (a: Point, b: Point, k = 1): Point => [a[0] + b[0] * k, a[1] + b[1] * k]
 const sub = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1]]
 const mid = (a: Point, b: Point): Point => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
-const neg = (v: Point): Point => [-v[0], -v[1]]
 /** Left normal of a unit direction (PDF space, y up). */
 const left = (t: Point): Point => [-t[1], t[0]]
 
@@ -68,9 +72,6 @@ interface Piece {
   wa: number
   wb: number
   wc: number
-  /** Unit tangents at a and b. */
-  ta: Point
-  tb: Point
 }
 
 /** The centre line of `smoothPath` as pieces, zero-length ones dropped. */
@@ -82,7 +83,7 @@ function pieces(s: Point[], w: number[]): Piece[] {
     const ta = (c && unit(sub(c, a))) || chord
     const tb = (c && unit(sub(b, c))) || chord
     if (!ta || !tb) return
-    out.push({ a, b, c, wa, wb, wc, ta, tb })
+    out.push({ a, b, c, wa, wb, wc })
   }
   if (n === 2) {
     push(s[0], s[1], w[0], w[1])
@@ -101,36 +102,101 @@ function pieces(s: Point[], w: number[]): Piece[] {
   return out
 }
 
-/** Quadratic a-c-b as a cubic's control points. */
-function cubic(a: Point, c: Point, b: Point): [Point, Point] {
-  return [add(a, sub(c, a), 2 / 3), add(b, sub(c, b), 2 / 3)]
-}
-
 /** Quarter circle around `c` (radius r) from c + r·u to c + r·v (v ⟂ u). */
 function quarter(c: Point, r: number, u: Point, v: Point): OutlineOp {
   return { op: 'C', c1: add(add(c, u, r), v, KAPPA * r), c2: add(add(c, v, r), u, KAPPA * r), p: add(c, v, r) }
 }
 
-/** Full circle (clockwise, as the stroke outlines). */
+/** Full circle (clockwise, as the stroke capsules). */
 function circle(c: Point, r: number): OutlineOp[] {
+  if (r <= 0) return []
   const dirs: Point[] = [[1, 0], [0, -1], [-1, 0], [0, 1]]
   return [{ op: 'M', p: add(c, dirs[0], r) }, ...dirs.map((u, i) => quarter(c, r, u, dirs[(i + 1) % 4])), { op: 'Z' }]
 }
 
 /**
- * The offset of `piece` by half its width to the left (side 1) or right
- * (side -1). A quadratic's offset control point is where the offset control
- * legs meet (clamped at sharp turns).
+ * Clockwise circular arc cubics around `c` (radius `r`) from `fromDir` to `toDir`
+ * over `sweep` radians (0 < sweep < 2π), passing through `bisector` at the midpoint.
  */
-function offset(pc: Piece, side: 1 | -1): { a: Point; b: Point; c?: Point } {
-  const na = left(pc.ta)
-  const nb = left(pc.tb)
-  const a = add(pc.a, na, (side * pc.wa) / 2)
-  const b = add(pc.b, nb, (side * pc.wb) / 2)
-  if (!pc.c) return { a, b }
-  const nm = unit(add(na, nb)) ?? na
-  const cosHalf = Math.max(0.25, nm[0] * na[0] + nm[1] * na[1])
-  return { a, b, c: add(pc.c, nm, (side * pc.wc) / 2 / cosHalf) }
+function clockwiseArc(out: OutlineOp[], c: Point, r: number, fromDir: Point, toDir: Point, bisector: Point, sweep: number) {
+  // Always split into an even number of steps so the exact bisector is hit with zero trig drift.
+  const halfSteps = Math.max(1, Math.ceil(sweep / Math.PI - 1e-9))
+  const steps = halfSteps * 2
+  const step = sweep / steps
+  const k = (4 / 3) * Math.tan(step / 4) * r
+  const cosS = Math.cos(step)
+  const sinS = Math.sin(step)
+  let d0 = fromDir
+  for (let i = 0; i < steps; i++) {
+    const d1: Point =
+      i === steps - 1
+        ? toDir
+        : i + 1 === halfSteps
+          ? bisector
+          : [d0[0] * cosS + d0[1] * sinS, -d0[0] * sinS + d0[1] * cosS]
+    const p0 = add(c, d0, r)
+    const p3 = add(c, d1, r)
+    out.push({
+      op: 'C',
+      c1: [p0[0] + k * d0[1], p0[1] - k * d0[0]],
+      c2: [p3[0] - k * d1[1], p3[1] + k * d1[0]],
+      p: p3,
+    })
+    d0 = d1
+  }
+}
+
+/** One closed clockwise convex tangent capsule between `(pa, ra)` and `(pb, rb)`. */
+function capsule(out: OutlineOp[], pa: Point, ra: number, pb: Point, rb: number) {
+  const vx = pb[0] - pa[0]
+  const vy = pb[1] - pa[1]
+  const d = Math.hypot(vx, vy)
+  if (d <= 1e-9 || Math.abs(ra - rb) >= d) {
+    out.push(...(ra >= rb ? circle(pa, ra) : circle(pb, rb)))
+    return
+  }
+  const u: Point = [vx / d, vy / d]
+  const n = left(u)
+  const sinA = (ra - rb) / d
+  const cosA = Math.sqrt(Math.max(0, 1 - sinA * sinA))
+  const nL: Point = [u[0] * sinA + n[0] * cosA, u[1] * sinA + n[1] * cosA]
+  const nR: Point = [u[0] * sinA - n[0] * cosA, u[1] * sinA - n[1] * cosA]
+  const aL = add(pa, nL, ra)
+  const bL = add(pb, nL, rb)
+  const aR = add(pa, nR, ra)
+  const sweepEnd = 2 * Math.acos(Math.max(-1, Math.min(1, sinA)))
+  const sweepStart = 2 * Math.PI - sweepEnd
+  out.push({ op: 'M', p: aL }, { op: 'L', p: bL })
+  if (rb > 0) clockwiseArc(out, pb, rb, nL, nR, u, sweepEnd)
+  out.push({ op: 'L', p: aR })
+  if (ra > 0) clockwiseArc(out, pa, ra, nR, nL, [-u[0], -u[1]], sweepStart)
+  out.push({ op: 'Z' })
+}
+
+/** Adaptively subdivide quadratic `(a, c, b)` into tangent capsules within `FLATNESS_PT`. */
+function subdivideQuadratic(
+  out: OutlineOp[],
+  a: Point,
+  wa: number,
+  c: Point,
+  wc: number,
+  b: Point,
+  wb: number,
+  depth: number,
+) {
+  const err = 0.25 * Math.hypot(a[0] - 2 * c[0] + b[0], a[1] - 2 * c[1] + b[1])
+  if (depth >= MAX_SUBDIV_DEPTH || err <= FLATNESS_PT) {
+    capsule(out, a, wa / 2, b, wb / 2)
+    return
+  }
+  const ab = mid(a, c)
+  const cb = mid(c, b)
+  const m = mid(ab, cb)
+  const wab = (wa + wc) / 2
+  const wcb = (wc + wb) / 2
+  const wm = (wab + wcb) / 2
+  subdivideQuadratic(out, a, wa, ab, wab, m, wm, depth + 1)
+  subdivideQuadratic(out, m, wm, cb, wcb, b, wb, depth + 1)
 }
 
 /** Outline of one stroke with per-point widths `w` (same length as `s`); empty for an empty stroke. */
@@ -139,45 +205,10 @@ export function strokeOutline(s: Point[], w: number[]): OutlineOp[] {
   const ps = s.length === 1 ? [] : pieces(s, w)
   if (ps.length === 0) return circle(s[0], Math.max(...w.slice(0, s.length)) / 2)
   const ops: OutlineOp[] = []
-  const lefts = ps.map((pc) => offset(pc, 1))
-  const rights = ps.map((pc) => offset(pc, -1))
-  const lineTo = (p: Point) => {
-    const last = ops[ops.length - 1]
-    if (last && last.op !== 'Z' && Math.hypot(last.p[0] - p[0], last.p[1] - p[1]) < 1e-9) return
-    ops.push({ op: 'L', p })
+  for (const pc of ps) {
+    if (pc.c) subdivideQuadratic(ops, pc.a, pc.wa, pc.c, pc.wc, pc.b, pc.wb, 0)
+    else capsule(ops, pc.a, pc.wa / 2, pc.b, pc.wb / 2)
   }
-  ops.push({ op: 'M', p: lefts[0].a })
-  for (const l of lefts) {
-    lineTo(l.a)
-    if (l.c) {
-      const [c1, c2] = cubic(l.a, l.c, l.b)
-      ops.push({ op: 'C', c1, c2, p: l.b })
-    } else {
-      lineTo(l.b)
-    }
-  }
-  const last = ps[ps.length - 1]
-  const nEnd = left(last.tb)
-  lineTo(add(last.b, nEnd, last.wb / 2))
-  ops.push(quarter(last.b, last.wb / 2, nEnd, last.tb), quarter(last.b, last.wb / 2, last.tb, neg(nEnd)))
-  for (let i = rights.length - 1; i >= 0; i--) {
-    const r = rights[i]
-    lineTo(r.b)
-    if (r.c) {
-      const [c1, c2] = cubic(r.b, r.c, r.a)
-      ops.push({ op: 'C', c1, c2, p: r.a })
-    } else {
-      lineTo(r.a)
-    }
-  }
-  const first = ps[0]
-  const nStart = left(first.ta)
-  lineTo(add(first.a, nStart, -first.wa / 2))
-  ops.push(
-    quarter(first.a, first.wa / 2, neg(nStart), neg(first.ta)),
-    quarter(first.a, first.wa / 2, neg(first.ta), nStart),
-    { op: 'Z' },
-  )
   return ops
 }
 
