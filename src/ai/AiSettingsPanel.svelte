@@ -4,7 +4,7 @@
   import Segmented from '../ui/Segmented.svelte'
   import { open as openDialog } from '@tauri-apps/plugin-dialog'
   import { forgetCli, lookupInfo, lookupModels, rememberTokenCheck, tokenCheckOf } from './cliCache'
-  import { isAuthError, TOKEN_REJECTED } from './cliSetup'
+  import { isAuthError, TERMINAL, TOKEN_REJECTED } from './cliSetup'
   import CliSetupGuide from './CliSetupGuide.svelte'
   import { setAiEnabled } from '../toolbar/aiTools'
   import TokenInput from './TokenInput.svelte'
@@ -332,7 +332,7 @@
       {:else}
         <TokenInput onsave={setToken} />
         <span class="hint full">
-          Optional. Run claude setup-token in PowerShell and paste the token it prints, so you don't have to sign in again
+          Optional. Run claude setup-token in {TERMINAL} and paste the token it prints, so you don't have to sign in again
           for a year.
         </span>
       {/if}
