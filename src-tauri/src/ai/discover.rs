@@ -1,6 +1,13 @@
 //! Locating the Claude Code / Codex CLI and reading its version.
+//!
+//! Windows: `claude.exe` / `codex.exe` or an npm `.cmd` shim (parsed, see
+//! [`shim_script`]). macOS: a plain executable `claude` / `codex`; npm,
+//! Homebrew and the native installer all put one (often a symlink) in a bin
+//! folder. A Mac app started from Finder gets only the system PATH, so the
+//! usual install folders are searched even when PATH lacks them
+//! ([`fallback_dirs`]), and the CLI runs with them added ([`child_path`]).
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -129,10 +136,83 @@ fn resolve(file: &Path, path_var: Option<&OsStr>) -> Option<Program> {
     })
 }
 
-/// Looks for the CLI: `custom` (a file path) first, then PATH entries,
-/// `home\.local\bin` (Claude's native install) and `appdata\npm` (npm -g).
-/// A non-empty `custom` is authoritative: if it does not resolve the result is
-/// `None`, so a mistyped path never silently shows the default CLI as found.
+/// The file names tried in each folder: the `.exe` or npm `.cmd` shim on
+/// Windows, the bare name elsewhere.
+fn file_names(base: &str) -> Vec<String> {
+    if cfg!(windows) { vec![format!("{base}.exe"), format!("{base}.cmd")] } else { vec![base.to_string()] }
+}
+
+/// Whether `path` is a file that can be run: on Unix one with an execute
+/// bit (a symlink counts by its target, as npm installs it).
+fn is_runnable(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        path.is_file()
+    }
+}
+
+/// The folders searched after PATH, where the installers put the CLI even
+/// when PATH doesn't list them. Windows: `home\.local\bin` (Claude's native
+/// install) and `appdata\npm` (npm -g). macOS: `~/.local/bin` (native
+/// install), `~/.claude/local` (Claude's older local install), npm's global
+/// folders (`~/.npm-global`, the newest nvm Node; Homebrew's and the
+/// nodejs.org installer's are the last two), Volta, Bun, and Homebrew's bin
+/// folders (Apple silicon, then Intel).
+pub fn fallback_dirs(home: Option<&Path>, appdata: Option<&Path>) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if cfg!(windows) {
+        dirs.extend(home.map(|h| h.join(".local").join("bin")));
+        dirs.extend(appdata.map(|a| a.join("npm")));
+        return dirs;
+    }
+    if let Some(h) = home {
+        dirs.push(h.join(".local").join("bin"));
+        dirs.push(h.join(".claude").join("local"));
+        dirs.push(h.join(".npm-global").join("bin"));
+        dirs.extend(newest_nvm_bin(h));
+        dirs.push(h.join(".volta").join("bin"));
+        dirs.push(h.join(".bun").join("bin"));
+    }
+    dirs.push(PathBuf::from("/opt/homebrew/bin"));
+    dirs.push(PathBuf::from("/usr/local/bin"));
+    dirs
+}
+
+/// The bin folder of the newest Node that nvm installed
+/// (`~/.nvm/versions/node/v22.3.0/bin`), where its `npm -g` puts commands.
+fn newest_nvm_bin(home: &Path) -> Option<PathBuf> {
+    let versions = std::fs::read_dir(home.join(".nvm").join("versions").join("node")).ok()?;
+    versions
+        .flatten()
+        .filter_map(|e| Some((version_key(e.file_name().to_str()?.strip_prefix('v')?)?, e.path())))
+        .max_by(|a, b| a.0.cmp(&b.0))
+        .map(|(_, dir)| dir.join("bin"))
+}
+
+/// The PATH the CLI runs with on macOS: the app's own, then the CLI's folder
+/// and the [`fallback_dirs`] it lacks. An npm-installed CLI is a
+/// `#!/usr/bin/env node` script, and a Finder-started app's PATH doesn't
+/// reach Homebrew's or nvm's `node`.
+pub fn child_path(exe: &Path, path_var: Option<&OsStr>, fallback: &[PathBuf]) -> OsString {
+    let mut dirs: Vec<PathBuf> = path_var.map(|v| std::env::split_paths(v).collect()).unwrap_or_default();
+    for dir in exe.parent().into_iter().chain(fallback.iter().map(PathBuf::as_path)) {
+        if !dir.as_os_str().is_empty() && !dirs.iter().any(|d| d == dir) {
+            dirs.push(dir.to_path_buf());
+        }
+    }
+    // Only fails for a folder containing the separator, which split_paths never yields.
+    std::env::join_paths(dirs).unwrap_or_else(|_| path_var.map(OsStr::to_os_string).unwrap_or_default())
+}
+
+/// Looks for the CLI: `custom` (a file path) first, then PATH entries and
+/// the [`fallback_dirs`]. A non-empty `custom` is authoritative: if it does
+/// not resolve the result is `None`, so a mistyped path never silently shows
+/// the default CLI as found.
 pub fn find(
     kind: CliKind,
     custom: &str,
@@ -146,17 +226,12 @@ pub fn find(
         return if c.is_file() { resolve(c, path_var) } else { None };
     }
     let mut dirs: Vec<PathBuf> = path_var.map(|v| std::env::split_paths(v).collect()).unwrap_or_default();
-    if let Some(h) = home {
-        dirs.push(h.join(".local").join("bin"));
-    }
-    if let Some(a) = appdata {
-        dirs.push(a.join("npm"));
-    }
-    let base = base_name(kind);
+    dirs.extend(fallback_dirs(home, appdata));
+    let names = file_names(base_name(kind));
     for dir in dirs.iter().filter(|d| !d.as_os_str().is_empty()) {
-        for ext in ["exe", "cmd"] {
-            let file = dir.join(format!("{base}.{ext}"));
-            if file.is_file()
+        for name in &names {
+            let file = dir.join(name);
+            if is_runnable(&file)
                 && let Some(p) = resolve(&file, path_var)
             {
                 return Some(p);
@@ -166,14 +241,23 @@ pub fn find(
     None
 }
 
+/// The user's home folder: `USERPROFILE` on Windows, `HOME` elsewhere.
+pub fn home_dir() -> Option<PathBuf> {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+}
+
 /// [`find`] against the real environment, then (for Claude, without a custom
 /// path) the copy inside the Claude desktop app ([`find_in_desktop_app`]).
 pub fn find_default(kind: CliKind, custom: &str) -> Option<Program> {
     let path = std::env::var_os("PATH");
-    let home = std::env::var_os("USERPROFILE").map(PathBuf::from);
+    let home = home_dir();
     let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
     find(kind, custom, path.as_deref(), home.as_deref(), appdata.as_deref()).or_else(|| {
-        if kind != CliKind::Claude || !custom.trim().is_empty() {
+        // The desktop app's copy is located on Windows only: where the Mac
+        // app keeps one isn't documented, and its path changes with updates.
+        if !cfg!(windows) || kind != CliKind::Claude || !custom.trim().is_empty() {
             return None;
         }
         let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)?;
@@ -274,6 +358,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn finds_exe_on_path() {
         let t = Tmp::new();
         let exe = t.touch("bin/claude.exe", "");
@@ -283,6 +368,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn finds_in_local_bin_without_path() {
         let t = Tmp::new();
         let exe = t.touch("home/.local/bin/claude.exe", "");
@@ -292,6 +378,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn finds_npm_shim_in_appdata() {
         let t = Tmp::new();
         t.touch("appdata/npm/codex.cmd", CODEX_SHIM);
@@ -304,6 +391,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn shim_without_adjacent_node_uses_node_on_path() {
         let t = Tmp::new();
         t.touch("appdata/npm/node_modules/@openai/codex/bin/codex.js", "");
@@ -316,6 +404,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn unparsable_shim_or_missing_node_is_none() {
         let t = Tmp::new();
         t.touch("a/npm/codex.cmd", "@echo off\r\nrem nothing useful\r\n");
@@ -345,6 +434,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn shim_wrapping_an_exe_needs_no_node() {
         let t = Tmp::new();
         t.touch("appdata/npm/codex.cmd", "@echo off\r\n\"%dp0%\\vendor\\codex.exe\" %*\r\n");
@@ -355,6 +445,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn shim_with_missing_target_is_none() {
         let t = Tmp::new();
         t.touch("a/npm/codex.cmd", "@echo off\r\n\"%dp0%\\vendor\\codex.exe\" %*\r\n");
@@ -390,6 +481,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn missing_is_none() {
         let t = Tmp::new();
         let path = std::env::join_paths([t.0.clone()]).unwrap();
@@ -428,6 +520,96 @@ mod tests {
         let exe = t.touch("pnpm/store/codex.exe", "");
         let p = find(CliKind::Codex, custom.to_str().unwrap(), None, None, None).unwrap();
         assert_eq!(p, Program { exe, prefix_args: vec![] });
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn windows_fallback_dirs_are_local_bin_and_npm() {
+        let dirs = fallback_dirs(Some(Path::new(r"C:\Users\j")), Some(Path::new(r"C:\Users\j\AppData\Roaming")));
+        assert_eq!(dirs, vec![PathBuf::from(r"C:\Users\j\.local\bin"), PathBuf::from(r"C:\Users\j\AppData\Roaming\npm")]);
+    }
+
+    /// An executable file, as the installers leave it on macOS.
+    #[cfg(unix)]
+    fn touch_executable(t: &Tmp, rel: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let p = t.touch(rel, "#!/bin/sh\n");
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+        p
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn finds_the_bare_executable_on_path() {
+        let t = Tmp::new();
+        let exe = touch_executable(&t, "bin/claude");
+        // An .exe beside it is no Mac CLI.
+        t.touch("bin/codex.exe", "");
+        let path = std::env::join_paths([t.0.join("bin")]).unwrap();
+        let p = find(CliKind::Claude, "", Some(&path), None, None).unwrap();
+        assert_eq!(p, Program { exe, prefix_args: vec![] });
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn only_files_with_an_execute_bit_count() {
+        let t = Tmp::new();
+        let plain = t.touch("bin/claude", "");
+        assert!(!is_runnable(&plain));
+        assert!(!is_runnable(&t.0.join("bin")));
+        assert!(is_runnable(&touch_executable(&t, "bin/codex")));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn finds_an_npm_symlink_in_the_home_folders_without_path() {
+        let t = Tmp::new();
+        // npm -g links bin/codex to the package's script; the link is what runs.
+        let target = touch_executable(&t, "home/.npm-global/lib/node_modules/@openai/codex/bin/codex.js");
+        let link = t.0.join("home/.npm-global/bin/codex");
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let p = find(CliKind::Codex, "", None, Some(&t.0.join("home")), None).unwrap();
+        assert_eq!(p, Program { exe: link, prefix_args: vec![] });
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn mac_fallback_dirs_cover_the_installers_newest_nvm_first() {
+        let t = Tmp::new();
+        let home = t.0.join("home");
+        for v in ["v9.11.2", "v22.3.0", "v18.20.1", "system"] {
+            fs::create_dir_all(home.join(".nvm/versions/node").join(v)).unwrap();
+        }
+        let dirs = fallback_dirs(Some(&home), None);
+        assert_eq!(
+            dirs,
+            vec![
+                home.join(".local/bin"),
+                home.join(".claude/local"),
+                home.join(".npm-global/bin"),
+                home.join(".nvm/versions/node/v22.3.0/bin"),
+                home.join(".volta/bin"),
+                home.join(".bun/bin"),
+                PathBuf::from("/opt/homebrew/bin"),
+                PathBuf::from("/usr/local/bin"),
+            ]
+        );
+        // No home: still Homebrew's folders.
+        assert_eq!(fallback_dirs(None, None), vec![PathBuf::from("/opt/homebrew/bin"), PathBuf::from("/usr/local/bin")]);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn child_path_adds_the_clis_folder_and_the_missing_install_folders() {
+        let fallback = [PathBuf::from("/Users/j/.local/bin"), PathBuf::from("/opt/homebrew/bin")];
+        let got = child_path(Path::new("/opt/homebrew/bin/claude"), Some(OsStr::new("/usr/bin:/bin")), &fallback);
+        assert_eq!(got, OsString::from("/usr/bin:/bin:/opt/homebrew/bin:/Users/j/.local/bin"));
+        // Already there: nothing twice.
+        let got = child_path(Path::new("/usr/bin/claude"), Some(OsStr::new("/opt/homebrew/bin:/usr/bin")), &fallback);
+        assert_eq!(got, OsString::from("/opt/homebrew/bin:/usr/bin:/Users/j/.local/bin"));
+        // No PATH at all.
+        assert_eq!(child_path(Path::new("/x/claude"), None, &[]), OsString::from("/x"));
     }
 
     #[test]
