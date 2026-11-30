@@ -93,8 +93,15 @@ export function initFileOpening(open: OpenHandler): () => void {
       if (e.payload.type === 'drop') onDrop(e.payload.paths)
     }),
   )
-  track(listen<string[]>('open-files', (e) => void openFiles(e.payload)))
-  void getLaunchFiles().then((files) => openFiles(files))
+  // The launch files only once open-files is listened to: after they are
+  // taken, files opened later (a second instance, Finder on macOS) arrive
+  // only as that event. Not taken when disposed meanwhile, so they wait
+  // for the next init.
+  const listening = listen<string[]>('open-files', (e) => void openFiles(e.payload))
+  track(listening)
+  void listening.then(() => {
+    if (!disposed) void getLaunchFiles().then((files) => openFiles(files))
+  })
 
   return () => {
     disposed = true

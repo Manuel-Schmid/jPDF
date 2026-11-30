@@ -16,16 +16,9 @@ use tauri::{Emitter, Manager};
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            let files = pdf_args(args);
-            if let Some(win) = app.get_webview_window("main") {
-                let _ = win.unminimize();
-                let _ = win.set_focus();
-            }
-            if !files.is_empty() {
-                let _ = app.emit("open-files", files);
-            }
-        }))
+        // Windows: opening a PDF while JuliePDF runs starts a second instance,
+        // which hands its arguments over here and exits.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| open_files(app, pdf_args(args))))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -54,7 +47,7 @@ pub fn run() {
         .manage(LastPlacement::default())
         // Empty until an AI run starts; nothing AI-related runs at startup.
         .manage(ai::CliRuns::default())
-        .manage(LaunchFiles(std::sync::Mutex::new(pdf_args(std::env::args().skip(1)))))
+        .manage(LaunchFiles::new(pdf_args(std::env::args().skip(1))))
         .invoke_handler(tauri::generate_handler![
             open_pdf,
             get_launch_files,
@@ -81,6 +74,13 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
+            // macOS hands PDFs opened from Finder (double-click, Open With)
+            // or dropped on the Dock icon over as an event, at startup and
+            // while running, never as arguments.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                open_files(app, commands::files::pdf_paths(urls));
+            }
             // A generation still running would outlive the app: stop its CLI
             // tree (it uses the user's plan) and remove its temp folder.
             // Nothing to do, and nothing done, when no run is live.
@@ -90,6 +90,18 @@ pub fn run() {
                 ai::run::remove_own_temp_dirs();
             }
         });
+}
+
+/// Brings the window to the front and opens `files`: queued with the launch
+/// files while the frontend is still starting, else sent as `open-files`.
+fn open_files(app: &tauri::AppHandle, files: Vec<String>) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+    }
+    if let Some(files) = app.state::<LaunchFiles>().deliver(files) {
+        let _ = app.emit("open-files", files);
+    }
 }
 
 /// `zoomHotkeysEnabled: false` (no Ctrl+wheel / Ctrl+± zoom of the whole UI)
