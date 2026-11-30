@@ -1,6 +1,8 @@
 pub mod ai;
 pub mod commands;
 pub mod error;
+#[cfg(target_os = "macos")]
+mod menu;
 pub mod pdf;
 
 use commands::files::{
@@ -15,13 +17,18 @@ use tauri::{Emitter, Manager};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         // Windows: opening a PDF while JuliePDF runs starts a second instance,
         // which hands its arguments over here and exits.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| open_files(app, pdf_args(args))))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_updater::Builder::new().build());
+    // macOS: our own menu bar, whose Quit goes through the window's close
+    // flow and which leaves ⌘W to the app (see menu.rs).
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(menu::build).on_menu_event(menu::on_event);
+    builder
         .setup(|app| {
             #[cfg(windows)]
             if let Some(window) = app.get_webview_window("main") {
@@ -80,6 +87,12 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Opened { urls } = &event {
                 open_files(app, commands::files::pdf_paths(urls));
+            }
+            // Quitting from the Dock or by logging out skips the window's
+            // close flow and can't be stopped: keep at least the placement.
+            #[cfg(target_os = "macos")]
+            if matches!(event, tauri::RunEvent::Exit) {
+                commands::window::save_on_exit(app);
             }
             // A generation still running would outlive the app: stop its CLI
             // tree (it uses the user's plan) and remove its temp folder.
