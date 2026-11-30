@@ -36,6 +36,11 @@ describe('SettingsDialog', () => {
     expect(screen.queryByRole('radiogroup', { name: 'Theme' })).toBeNull()
   })
 
+  it("says the System theme follows Windows' setting", () => {
+    setup()
+    expect(screen.getByText('System follows the Windows setting.')).toBeTruthy()
+  })
+
   it('arrow keys, Home and End move between categories', async () => {
     setup()
     const list = screen.getByRole('tablist')
