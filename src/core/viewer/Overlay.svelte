@@ -107,6 +107,7 @@
 
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte'
+  import { isPrimaryPress } from '../platform'
   import { selectionTint, textLayerFor } from './textLayers'
   import FreeTextLayer from './FreeTextLayer.svelte'
   import { isUpright, selectableBox } from '../../annotations/freetext/selectable'
@@ -515,7 +516,7 @@
   }
 
   function onPointerDown(e: PointerEvent) {
-    if (!tool || passThrough || !vp || e.button !== 0 || gesture || ignoreTouch(e)) return
+    if (!tool || passThrough || !vp || !isPrimaryPress(e) || gesture || ignoreTouch(e)) return
     ontoolpress?.()
     const pe = toPageEvent(e, vp)
     gesture = { pointerId: e.pointerId, pointerType: e.pointerType, tool, last: pe, erase: false }
@@ -584,14 +585,14 @@
     if (found === 'none') return
     const kind = found
     const covered = coveredAt(e)
-    if (e.button === 0 && !kind && covered && el.contains(covered)) {
+    if (isPrimaryPress(e) && !kind && covered && el.contains(covered)) {
       e.preventDefault()
       e.stopImmediatePropagation()
       annotationView.reveal(covered.getAttribute('data-reveal')!)
       return
     }
     if (!annotationView.hidden || ignoreTouch(e)) return
-    const handler = kind ? handlerFor(kind) : e.button === 0 ? tool : null
+    const handler = kind ? handlerFor(kind) : isPrimaryPress(e) ? tool : null
     if (handler) annotationView.show()
   }
 
@@ -740,7 +741,7 @@
 
   /** A press that went through to the text layer (not to the overlay or a text box editor). */
   function onPagePointerDown(e: PointerEvent) {
-    if (!tool?.passThroughAt || !hoverPassing || !passAt || !vp || e.button !== 0 || onPageUi(e) || ignoreTouch(e)) return
+    if (!tool?.passThroughAt || !hoverPassing || !passAt || !vp || !isPrimaryPress(e) || onPageUi(e) || ignoreTouch(e)) return
     const t = e.target
     if (t instanceof Node && el.contains(t)) return
     if (t instanceof HTMLElement && t.closest('textarea')) return

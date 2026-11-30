@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte'
+  import { isPrimaryPress } from '../core/platform'
   import Lock from '@lucide/svelte/icons/lock'
   import LockOpen from '@lucide/svelte/icons/lock-open'
   import Plus from '@lucide/svelte/icons/plus'
@@ -138,7 +139,8 @@
 
   function onPointerDown(id: string, e: PointerEvent) {
     suppressClick = false
-    if (e.button !== 0) return
+    // A right-click (also a Mac Ctrl-click) opens the button's menu instead.
+    if (!isPrimaryPress(e)) return
     drag = { id, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, active: false, from: 0, slot: 0, starts: [], centres: [], grab: 0, at: 0 }
     ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
   }
