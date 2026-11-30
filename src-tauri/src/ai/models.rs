@@ -289,14 +289,13 @@ mod tests {
         assert!(serde_json::to_string(&m).unwrap().contains(r#""isDefault":true"#));
     }
 
-    /// Windows only for now: the timeout kills the CLI with `taskkill`, which
-    /// macOS lacks (process-group kill on macOS: #188).
+    /// The timeout kills the CLI's tree: `taskkill` on Windows, its process group on macOS.
     #[test]
-    #[cfg(windows)]
     fn a_silent_cli_times_out_with_the_readable_message() {
-        let p = Program {
-            exe: "cmd.exe".into(),
-            prefix_args: vec!["/C".into(), "ping -n 20 127.0.0.1 >nul".into()],
+        let p = if cfg!(windows) {
+            Program { exe: "cmd.exe".into(), prefix_args: vec!["/C".into(), "ping -n 20 127.0.0.1 >nul".into()] }
+        } else {
+            Program { exe: "/bin/sh".into(), prefix_args: vec!["-c".into(), "sleep 20".into()] }
         };
         let t = Instant::now();
         let r = fetch_models(&p, CliKind::Claude, &ChildEnv::default(), Duration::from_millis(400));

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte'
+  import { isMac } from '../core/platform'
   import type { SettingsStore } from '../core/settings/settings.svelte'
   import Segmented from '../ui/Segmented.svelte'
   import { open as openDialog } from '@tauri-apps/plugin-dialog'
@@ -22,7 +23,10 @@
   const prefs = $derived(store.data.preferences)
   const cli = $derived<CliKind>(prefs.aiCli === 'codex' ? 'codex' : 'claude')
   const name = $derived(cli === 'codex' ? 'Codex' : 'Claude Code')
-  const exe = $derived(cli === 'codex' ? 'codex.exe' : 'claude.exe')
+  /** The executable's file name: no extension on macOS. */
+  const exe = $derived(`${cli === 'codex' ? 'codex' : 'claude'}${isMac ? '' : '.exe'}`)
+  /** An example path for the field, in the platform's form. */
+  const pathExample = $derived(isMac ? `/…/${exe}` : `C:\\…\\${exe}`)
   const path = $derived(cli === 'codex' ? prefs.aiCodexPath : prefs.aiClaudePath)
   const model = $derived(cli === 'codex' ? prefs.aiCodexModel : prefs.aiClaudeModel)
   const effort = $derived(cli === 'codex' ? prefs.aiCodexEffort : prefs.aiClaudeEffort)
@@ -161,7 +165,8 @@
         title: `Choose ${exe}`,
         multiple: false,
         directory: false,
-        filters: [{ name: name, extensions: ['exe', 'cmd'] }],
+        // A Mac CLI has no extension, so a filter would hide it.
+        ...(isMac ? {} : { filters: [{ name: name, extensions: ['exe', 'cmd'] }] }),
       })
       if (typeof picked === 'string') setPath(picked)
     } catch (e) {
@@ -308,7 +313,7 @@
           id="ai-path"
           type="text"
           spellcheck="false"
-          placeholder={`C:\\…\\${exe}`}
+          placeholder={pathExample}
           value={path}
           onchange={(e) => setPath(e.currentTarget.value)}
         />
