@@ -1,3 +1,4 @@
+import { isMac } from '../platform'
 import { isFineWheelDelta } from './viewerMath'
 
 /**
@@ -33,9 +34,13 @@ export function trackCtrlKey(target: Window): { held: () => boolean; dispose: ()
  * What a Ctrl+wheel event does in the viewer: a touchpad pinch (Ctrl not
  * physically held) and Ctrl + mouse wheel zoom; Ctrl + two-finger scroll on the
  * touchpad or a free-spin mouse (Ctrl held, fine-grained deltas) scrolls as if
- * Ctrl weren't held. Null for a plain wheel event, which scrolls natively.
+ * Ctrl weren't held. On macOS ⌘ + scroll zooms too, mouse wheel and touchpad
+ * alike: ⌘ is the Mac's main modifier, and a pinch arrives as gesture events
+ * there (gesturePinch), never as a wheel. Null for a plain wheel event, which
+ * scrolls natively.
  */
-export function ctrlWheelAction(e: WheelEvent, ctrlHeld: boolean): 'zoom' | 'scroll' | null {
+export function ctrlWheelAction(e: WheelEvent, ctrlHeld: boolean, mac = isMac): 'zoom' | 'scroll' | null {
+  if (mac && e.metaKey && !e.ctrlKey) return 'zoom'
   if (!e.ctrlKey) return null
   return ctrlHeld && isFineWheelDelta(e.deltaY, e.deltaMode) ? 'scroll' : 'zoom'
 }
