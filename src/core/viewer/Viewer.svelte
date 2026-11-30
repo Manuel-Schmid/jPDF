@@ -15,6 +15,7 @@
   import { blurAfterPointerClick, isSpacePanBlocked } from './spacePan'
   import { wheelZoomFactor, type PageMenuPoint } from './viewerMath'
   import { ctrlWheelAction, trackCtrlKey } from './ctrlKey'
+  import { trackGesturePinch } from './gesturePinch'
   import { pinchState, startPinch, type Pinch } from './touchPinch'
   import { settings } from '../settings/settings.svelte'
   import { fieldAi } from '../../ai/pageRegeneration'
@@ -267,12 +268,17 @@
     if (e.button === 1) e.preventDefault()
   }
 
-  // Touchpad pinch arrives as Ctrl+wheel; Ctrl + two-finger scroll looks the
+  // Touchpad pinch arrives as Ctrl+wheel on Windows; Ctrl + two-finger scroll looks the
   // same but scrolls instead (see ctrlWheelAction). Set up on mount.
   let ctrlKey: ReturnType<typeof trackCtrlKey> | undefined
 
   function onWheel(e: WheelEvent) {
     stopFlipAnimation()
+    // Should WebKit also report a pinch as Ctrl+wheel, the gesture already zooms.
+    if (gesturing && e.ctrlKey) {
+      e.preventDefault()
+      return
+    }
     const action = ctrlWheelAction(e, ctrlKey?.held() ?? false)
     if (!action) return
     // Cancelled either way, or WebView2 would zoom the whole UI.
@@ -285,17 +291,42 @@
       el.scrollLeft += e.deltaX
       return
     }
-    if (!preview) {
-      const r = el.getBoundingClientRect()
-      zoomAnchor = { x: e.clientX - r.left, y: e.clientY - r.top }
-      preview = {
-        scale: session.scale,
-        origin: { x: el.scrollLeft + zoomAnchor.x, y: el.scrollTop + zoomAnchor.y },
-      }
-    }
-    preview.scale = clampScale(preview.scale * wheelZoomFactor(e.deltaY, e.deltaMode))
+    const p = startPreview(e.clientX, e.clientY)
+    p.scale = clampScale(p.scale * wheelZoomFactor(e.deltaY, e.deltaMode))
     clearTimeout(commitTimer)
     commitTimer = setTimeout(commitZoom, WHEEL_COMMIT_MS)
+  }
+
+  /** The running zoom preview, started anchored at a client position if there is none. */
+  function startPreview(clientX: number, clientY: number): NonNullable<typeof preview> {
+    if (preview) return preview
+    const r = el.getBoundingClientRect()
+    zoomAnchor = { x: clientX - r.left, y: clientY - r.top }
+    preview = {
+      scale: session.scale,
+      origin: { x: el.scrollLeft + zoomAnchor.x, y: el.scrollTop + zoomAnchor.y },
+    }
+    return preview
+  }
+
+  // Touchpad pinch on macOS (gesture events, see gesturePinch): the same
+  // preview as Ctrl+wheel, anchored at the pointer, committed when the
+  // fingers lift. Two-finger scroll is plain wheel events and scrolls natively.
+  let gesturing = false
+  const gesturePinch = {
+    start(clientX: number, clientY: number) {
+      stopFlipAnimation()
+      gesturing = true
+      clearTimeout(commitTimer)
+      startPreview(clientX, clientY)
+    },
+    change(factor: number) {
+      if (preview) preview.scale = clampScale(preview.scale * factor)
+    },
+    end() {
+      gesturing = false
+      commitZoom()
+    },
   }
 
   // Touchscreen pinch (the WebView's own pinch is off, see base.css): the same
@@ -430,6 +461,7 @@
     })
     // Non-passive so preventDefault stops WebView2 from zooming the whole UI.
     el.addEventListener('wheel', onWheel, { passive: false })
+    const stopGesturePinch = trackGesturePinch(el, gesturePinch)
     // Non-passive so a pinch can stop native scrolling (only while two fingers are down).
     el.addEventListener('touchstart', onTouchStart, { passive: false })
     el.addEventListener('touchmove', onTouchMove, { passive: false })
@@ -462,6 +494,8 @@
       window.removeEventListener('click', blurAfterPointerClick)
       ro.disconnect()
       el.removeEventListener('wheel', onWheel)
+      stopGesturePinch()
+      gesturing = false
       el.removeEventListener('touchstart', onTouchStart)
       el.removeEventListener('touchmove', onTouchMove)
       el.removeEventListener('touchend', onTouchEnd)
