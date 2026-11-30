@@ -5,15 +5,22 @@
 //!
 //! Fullscreen is never restored: while fullscreen, `window_state` reports the
 //! placement the window had before it went fullscreen.
+//!
+//! Windows reads and sets the placement with Win32 (physical pixels). macOS
+//! uses Tauri's window APIs and stores points, the unit of the Mac's global
+//! screen space, which stays consistent across monitors with different
+//! scale factors (physical pixels don't). The saved format is the same.
 
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// The window's placement, as Windows' `GetWindowPlacement` reports it: the
-/// normal rectangle in physical pixels and workspace coordinates (screen
-/// coordinates offset by taskbars), even while the window is maximized.
+/// The window's placement: maximized or not, and its normal (un-maximized)
+/// rectangle. On Windows as `GetWindowPlacement` reports it, in physical
+/// pixels and workspace coordinates (screen coordinates offset by taskbars),
+/// even while the window is maximized. On macOS the outer position and inner
+/// size in points.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WindowState {
@@ -49,8 +56,9 @@ pub fn track(window: &tauri::Window, last: &LastPlacement) {
     if window.is_fullscreen().unwrap_or(false) {
         return;
     }
-    if let Some(s) = placement(window) {
-        *last.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(s);
+    let mut last = last.0.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(s) = placement(window, *last) {
+        *last = Some(s);
     }
 }
 
@@ -74,8 +82,10 @@ pub fn restore(window: &tauri::WebviewWindow, saved: Option<WindowState>) {
     }
 }
 
+/// `_prev` (the last placement recorded) is not needed: Windows reports the
+/// normal rectangle even while maximized.
 #[cfg(windows)]
-fn placement(window: &tauri::Window) -> Option<WindowState> {
+fn placement(window: &tauri::Window, _prev: Option<WindowState>) -> Option<WindowState> {
     use windows::Win32::UI::WindowsAndMessaging::{
         GetWindowPlacement, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
     };
@@ -91,9 +101,33 @@ fn placement(window: &tauri::Window) -> Option<WindowState> {
     Some(WindowState { maximized, x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top })
 }
 
+/// macOS: the outer position and inner size in points. Tauri reports only
+/// the current frame, so while the window is zoomed (maximized) the normal
+/// rectangle is the one recorded before (see [`keep_normal_rect`]).
 #[cfg(not(windows))]
-fn placement(_window: &tauri::Window) -> Option<WindowState> {
-    None
+fn placement(window: &tauri::Window, prev: Option<WindowState>) -> Option<WindowState> {
+    let scale = window.scale_factor().ok()?;
+    let pos = window.outer_position().ok()?.to_logical::<f64>(scale);
+    let size = window.inner_size().ok()?.to_logical::<f64>(scale);
+    let current = WindowState {
+        maximized: window.is_maximized().unwrap_or(false),
+        x: pos.x.round() as i32,
+        y: pos.y.round() as i32,
+        width: size.width.round() as i32,
+        height: size.height.round() as i32,
+    };
+    Some(keep_normal_rect(prev, current))
+}
+
+/// The placement to record: `current`, but while maximized with the normal
+/// rectangle of `prev` (the frame of a zoomed window is the screen, not
+/// what it un-zooms to). Opened maximized with nothing before: the frame.
+#[cfg(any(not(windows), test))]
+fn keep_normal_rect(prev: Option<WindowState>, current: WindowState) -> WindowState {
+    match prev {
+        Some(p) if current.maximized => WindowState { maximized: true, ..p },
+        _ => current,
+    }
 }
 
 /// Sets the normal rectangle while the window is still hidden, then maximizes
@@ -126,9 +160,61 @@ fn apply(window: &tauri::WebviewWindow, s: WindowState) -> bool {
     true
 }
 
+/// macOS: sets the size and position (points) while the window is still
+/// hidden, then zooms it if it was maximized. False when off-screen or failed.
 #[cfg(not(windows))]
-fn apply(_window: &tauri::WebviewWindow, _s: WindowState) -> bool {
-    false
+fn apply(window: &tauri::WebviewWindow, s: WindowState) -> bool {
+    use tauri::{LogicalPosition, LogicalSize};
+
+    // The monitors' rectangles in points: each converted with its own scale.
+    let monitors: Vec<Rect> = window
+        .available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| {
+            let pos = m.position().to_logical::<f64>(m.scale_factor());
+            let size = m.size().to_logical::<f64>(m.scale_factor());
+            Rect { x: pos.x, y: pos.y, width: size.width, height: size.height }
+        })
+        .collect();
+    if !title_bar_on_a_monitor(&s, &monitors) {
+        return false;
+    }
+    let sized = window.set_size(LogicalSize::new(f64::from(s.width), f64::from(s.height)));
+    let placed = window.set_position(LogicalPosition::new(f64::from(s.x), f64::from(s.y)));
+    if let Err(e) = sized.and(placed) {
+        eprintln!("Could not restore the window placement: {e}");
+        return false;
+    }
+    if s.maximized {
+        let _ = window.maximize();
+    }
+    true
+}
+
+/// A rectangle in points (a monitor's, on macOS).
+#[cfg(any(not(windows), test))]
+#[derive(Debug, Clone, Copy)]
+struct Rect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+/// Whether the top strip of the saved window (where the title bar is, to
+/// grab it) overlaps one of `monitors` by a usable amount: at least 32
+/// points across and some of its height.
+#[cfg(any(not(windows), test))]
+fn title_bar_on_a_monitor(s: &WindowState, monitors: &[Rect]) -> bool {
+    const STRIP: f64 = 32.0;
+    let (left, top) = (f64::from(s.x), f64::from(s.y));
+    let right = left + f64::from(s.width);
+    monitors.iter().any(|m| {
+        let across = right.min(m.x + m.width) - left.max(m.x);
+        let down = (top + STRIP).min(m.y + m.height) - top.max(m.y);
+        across >= STRIP && down > 0.0
+    })
 }
 
 /// Whether the top strip of the window (where the title bar is, to grab it)
@@ -171,6 +257,48 @@ mod tests {
         ] {
             assert_eq!(WindowState::from_settings(&v), None, "{v}");
         }
+    }
+
+    const fn state(maximized: bool, x: i32, y: i32, width: i32, height: i32) -> WindowState {
+        WindowState { maximized, x, y, width, height }
+    }
+
+    #[test]
+    fn a_zoomed_window_keeps_the_rectangle_it_unzooms_to() {
+        let normal = state(false, 200, 100, 1200, 800);
+        let zoomed = state(true, 0, 25, 1728, 1080);
+        assert_eq!(keep_normal_rect(Some(normal), zoomed), state(true, 200, 100, 1200, 800));
+        // Un-zoomed again: the current frame.
+        assert_eq!(keep_normal_rect(Some(zoomed), normal), normal);
+        // Opened zoomed with nothing recorded: the frame is all there is.
+        assert_eq!(keep_normal_rect(None, zoomed), zoomed);
+    }
+
+    /// A built-in 1728×1117 pt display with a 1920×1080 pt one to its left
+    /// (negative x, as macOS places a display left of the main one).
+    const MONITORS: [Rect; 2] = [
+        Rect { x: 0.0, y: 0.0, width: 1728.0, height: 1117.0 },
+        Rect { x: -1920.0, y: -200.0, width: 1920.0, height: 1080.0 },
+    ];
+
+    #[test]
+    fn a_window_whose_title_bar_is_on_a_monitor_is_restored() {
+        assert!(title_bar_on_a_monitor(&state(false, 200, 100, 1200, 800), &MONITORS));
+        // On the second display.
+        assert!(title_bar_on_a_monitor(&state(false, -1500, -100, 1200, 800), &MONITORS));
+        // Mostly off the right edge, but enough of the title bar to grab.
+        assert!(title_bar_on_a_monitor(&state(false, 1600, 100, 1200, 800), &MONITORS));
+    }
+
+    #[test]
+    fn a_window_left_on_an_unplugged_monitor_opens_centred() {
+        // Where the second display was, with only the built-in one left.
+        assert!(!title_bar_on_a_monitor(&state(false, -1500, -100, 1200, 800), &MONITORS[..1]));
+        // Title bar above every screen, though the window reaches down onto one.
+        assert!(!title_bar_on_a_monitor(&state(false, 200, -400, 1200, 800), &MONITORS[..1]));
+        // Only a sliver (under 32 pt) of the title bar on screen.
+        assert!(!title_bar_on_a_monitor(&state(false, 1710, 100, 1200, 800), &MONITORS[..1]));
+        assert!(!title_bar_on_a_monitor(&state(false, 200, 100, 1200, 800), &[]));
     }
 
     /// The command's JSON is what the frontend stores and `from_settings` reads.
