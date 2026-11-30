@@ -57,8 +57,8 @@ function palette(fallback: readonly RGB[]): Preference<RGB[]> {
   }
 }
 
-/** A chord as `chordFromEvent` writes it: optional Ctrl, Alt, Shift (in that order), then a key. */
-const CHORD = /^(Ctrl\+)?(Alt\+)?(Shift\+)?[^+]+$/
+/** A chord as `chordFromEvent` writes it: optional Ctrl, Control (macOS), Alt, Shift (in that order), then a key. */
+const CHORD = /^(Ctrl\+)?(Control\+)?(Alt\+)?(Shift\+)?[^+]+$/
 
 /**
  * Changed keyboard shortcuts (Settings → Shortcuts): command id → its keys

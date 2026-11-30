@@ -1,6 +1,14 @@
 import { toasts } from '../../ui/toasts.svelte'
+import { isMac, primaryModifier } from '../platform'
 import { commands, type CommandRegistry } from './commands'
 
+/**
+ * A key press as a chord of the catalog (`Ctrl+Alt+Shift+Key`). On macOS ⌘
+ * is the catalog's `Ctrl`, so every shortcut works with ⌘ without entries of
+ * its own; the physical Control key becomes `Control` (after `Ctrl`), which
+ * no Windows chord uses, so ⌃S doesn't save. Elsewhere ⌘'s counterpart, the
+ * Windows key, is ignored as before.
+ */
 export function chordFromEvent(e: KeyboardEvent): string {
   let key = e.key
   if (key === ' ') key = 'Space'
@@ -8,7 +16,8 @@ export function chordFromEvent(e: KeyboardEvent): string {
   else if (key.length === 1) key = key.toUpperCase()
 
   const parts: string[] = []
-  if (e.ctrlKey) parts.push('Ctrl')
+  if (primaryModifier(e)) parts.push('Ctrl')
+  if (isMac && e.ctrlKey) parts.push('Control')
   if (e.altKey) parts.push('Alt')
   if (e.shiftKey) parts.push('Shift')
   parts.push(key)
@@ -90,9 +99,9 @@ export class KeybindingRegistry {
     return [...live, ...(this.bindings.get(chord) ?? [])]
   }
 
-    handle(e: KeyboardEvent): boolean {
-    const bare = !e.ctrlKey && !e.altKey
-    // Bare keys (no Ctrl/Alt) are typing in an editable field or acting inside a
+  handle(e: KeyboardEvent): boolean {
+    const bare = !primaryModifier(e) && !e.altKey && !(isMac && e.ctrlKey)
+    // Bare keys (no Ctrl/⌘/Alt) are typing in an editable field or acting inside a
     // popup (a focused swatch must not delete the selection); F-keys and Escape still pass.
     if (bare && e.key !== 'Escape' && !/^F\d+$/.test(e.key) && (isEditableTarget(e.target) || isInsidePopup(e.target))) {
       return false

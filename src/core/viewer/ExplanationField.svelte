@@ -27,6 +27,7 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import X from '@lucide/svelte/icons/x'
   import type { Explanation } from '../session/model'
+  import { primaryModifier } from '../platform'
   import type { DocumentSession } from '../session/session.svelte'
   import { FIELD_BODY, FIELD_HEADER, NOTE_HEIGHT, type FieldState } from './explanationLayout'
 
@@ -126,7 +127,7 @@
 
   function onkeydown(e: KeyboardEvent) {
     // Undo/redo inside the text belong to the field, not to the document.
-    if (e.ctrlKey && ['z', 'y'].includes(e.key.toLowerCase())) e.stopPropagation()
+    if (primaryModifier(e) && ['z', 'y'].includes(e.key.toLowerCase())) e.stopPropagation()
     if (e.key === 'Escape') {
       e.stopPropagation()
       ;(e.currentTarget as HTMLTextAreaElement).blur()
