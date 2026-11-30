@@ -154,8 +154,8 @@ pub async fn ai_cli_models(cli: CliKind, custom_path: String, token: Option<Secr
     .await
 }
 
-/// Async and off the main thread: the kill runs `taskkill`, which would
-/// otherwise hitch the UI. The map lock is released before it runs.
+/// Async and off the main thread: on Windows the kill runs `taskkill`, which
+/// would otherwise hitch the UI. The map lock is released before it runs.
 #[tauri::command]
 pub async fn ai_cli_cancel(runs: State<'_, CliRuns>, request_id: u32) -> Result<(), AppError> {
     if let Some(token) = runs.cancel_target(request_id) {
