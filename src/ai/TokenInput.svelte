@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { looksLikeClaudeToken } from './cliSetup'
+  import { looksLikeClaudeToken, TERMINAL } from './cliSetup'
 
   // Pasting Claude's year-long sign-in token (`claude setup-token`). A
   // password field: the token is never shown, and it is saved only on Save
@@ -41,7 +41,7 @@
   {#if odd}
     <span class="odd" role="alert">
       That is not the token yet: a token starts with sk-ant-oat01-. If the browser showed you a code, paste that code into
-      the PowerShell window where setup-token is waiting; the token appears there afterwards.
+      the {TERMINAL} window where setup-token is waiting; the token appears there afterwards.
     </span>
   {/if}
 </div>
