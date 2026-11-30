@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte'
+  import { isPrimaryPress } from '../platform'
   import { firstOccurrences } from '../session/pages'
   import type { DocumentSession } from '../session/session.svelte'
   import { type Layout, visibleRange } from './layout'
@@ -130,7 +131,7 @@
   const outward = $derived(side === 'left' ? 1 : -1)
 
   function onHandleDown(e: PointerEvent) {
-    if (e.button !== 0 || !onresize) return
+    if (!isPrimaryPress(e) || !onresize) return
     e.preventDefault()
     ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
     drag = { x: e.clientX, width }

@@ -2,7 +2,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 // The whole file runs as on a Mac: ⌘ is the catalog's Ctrl.
-vi.mock('../../../src/core/platform', () => ({
+vi.mock('../../../src/core/platform', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/core/platform')>()),
   isMac: true,
   primaryModifier: (e: KeyboardEvent | MouseEvent) => e.metaKey,
 }))

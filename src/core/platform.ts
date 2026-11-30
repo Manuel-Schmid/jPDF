@@ -21,3 +21,17 @@ export const isMac = typeof navigator !== 'undefined' && isMacUserAgent(navigato
 export function primaryModifier(e: KeyboardEvent | MouseEvent): boolean {
   return isMac ? e.metaKey : e.ctrlKey
 }
+
+/**
+ * Whether a press is a plain primary click: the left button, except a
+ * Ctrl-click with the mouse or touchpad on macOS, which means right-click
+ * there (a `contextmenu` event follows). Pen and touch presses are taken as
+ * they come. Code that acts on a left press uses this, so a Mac right-click
+ * never also draws, selects or drags.
+ */
+export function isPrimaryPress(e: MouseEvent, mac = isMac): boolean {
+  if (e.button !== 0) return false
+  const type = (e as Partial<PointerEvent>).pointerType
+  const pointing = type !== 'pen' && type !== 'touch'
+  return !(mac && pointing && e.ctrlKey)
+}

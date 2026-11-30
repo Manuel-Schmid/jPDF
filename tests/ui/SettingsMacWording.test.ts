@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import type { CliInfo } from '../../src/ai/cliIpc'
 
 // The whole file runs as on a Mac: no Windows wording in Settings.
-vi.mock('../../src/core/platform', () => ({
+vi.mock('../../src/core/platform', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/core/platform')>()),
   isMac: true,
   primaryModifier: (e: KeyboardEvent | MouseEvent) => e.metaKey,
 }))

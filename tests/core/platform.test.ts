@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isMacUserAgent, primaryModifier } from '../../src/core/platform'
+import { isMacUserAgent, isPrimaryPress, primaryModifier } from '../../src/core/platform'
 
 describe('isMacUserAgent', () => {
   it('recognises the macOS WebKit webview', () => {
@@ -23,5 +23,28 @@ describe('primaryModifier (Windows)', () => {
   it('is Ctrl, not the Windows key', () => {
     expect(primaryModifier({ ctrlKey: true, metaKey: false } as KeyboardEvent)).toBe(true)
     expect(primaryModifier({ ctrlKey: false, metaKey: true } as KeyboardEvent)).toBe(false)
+  })
+})
+
+describe('isPrimaryPress', () => {
+  const press = (init: { button?: number; ctrlKey?: boolean; pointerType?: string }) =>
+    ({ button: 0, ctrlKey: false, ...init }) as unknown as MouseEvent
+
+  it('on macOS, a mouse or touchpad Ctrl-click is a right-click, not a primary press', () => {
+    expect(isPrimaryPress(press({}), true)).toBe(true)
+    expect(isPrimaryPress(press({ ctrlKey: true, pointerType: 'mouse' }), true)).toBe(false)
+    // A plain MouseEvent (no pointerType) counts as the mouse.
+    expect(isPrimaryPress(press({ ctrlKey: true }), true)).toBe(false)
+    expect(isPrimaryPress(press({ button: 2 }), true)).toBe(false)
+  })
+
+  it('on macOS, pen and touch presses with Ctrl stay primary', () => {
+    expect(isPrimaryPress(press({ ctrlKey: true, pointerType: 'pen' }), true)).toBe(true)
+    expect(isPrimaryPress(press({ ctrlKey: true, pointerType: 'touch' }), true)).toBe(true)
+  })
+
+  it('on Windows, Ctrl + left click stays a left click', () => {
+    expect(isPrimaryPress(press({ ctrlKey: true, pointerType: 'mouse' }), false)).toBe(true)
+    expect(isPrimaryPress(press({ button: 1 }), false)).toBe(false)
   })
 })
