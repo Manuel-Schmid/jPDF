@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
   DARK_OPACITY_FACTOR,
+  MAX_PATCH_CSS_PX,
   MAX_SAMPLES,
+  PATCH_CSS_PX,
   canvasOf,
+  patchFor,
+  patchForHeight,
   isDarkBackground,
   luminance,
   markStyle,
@@ -73,6 +77,21 @@ describe('rectSamples', () => {
   })
 })
 
+describe('patchFor / patchForHeight', () => {
+  it('grows with the line height, never below the default patch, capped', () => {
+    expect(patchForHeight(10)).toBe(PATCH_CSS_PX)
+    expect(patchForHeight(40)).toBeGreaterThan(PATCH_CSS_PX)
+    expect(patchForHeight(40)).toBeLessThan(40)
+    expect(patchForHeight(1000)).toBe(MAX_PATCH_CSS_PX)
+  })
+
+  it('uses the median height of the line rects; none: the default patch', () => {
+    expect(patchFor([])).toBe(PATCH_CSS_PX)
+    const line = (h: number) => ({ left: 0, top: 0, right: 100, bottom: h })
+    expect(patchFor([line(10), line(40), line(40)])).toBe(patchForHeight(40))
+  })
+})
+
 describe('bandSamples', () => {
   it('each point with the band edges above and below it', () => {
     expect(bandSamples([[10, 50]], 10)).toEqual([
@@ -128,6 +147,27 @@ describe('sampleDark', () => {
     const { canvas } = fakeCanvas((x) => (x % 4 === 0 ? 0 : 255))
     const pts = [...Array(16).keys()].map((i): [number, number] => [10 + i * 20, 10])
     expect(sampleDark(canvas, pts)).toBe(false)
+  })
+
+  /**
+   * A heading line (40 client px high): dark glyph stems 10 client px wide
+   * every 25 (40% ink), wider than the default patch, on light paper.
+   */
+  const heading = (ink: number, paper: number) => fakeCanvas((x) => (x % 50 < 20 ? ink : paper))
+  const headingRects = [{ left: 0, top: 0, right: 390, bottom: 40 }]
+  // Worst case: every sample on a stem (its centre at client x 5 + 25i).
+  const headingPoints = [...Array(15).keys()].map((i): [number, number] => [5 + i * 25, 20])
+
+  it('large bold text on light paper stays light with a patch sized to the line', () => {
+    const { canvas } = heading(30, 230)
+    // The default patch fits inside a stem: a quarter of the patches read as dark.
+    expect(sampleDark(canvas, headingPoints)).toBe(true)
+    expect(sampleDark(canvas, headingPoints, patchFor(headingRects))).toBe(false)
+  })
+
+  it('large light text on a dark slide still reads dark with a sized patch', () => {
+    const { canvas } = heading(240, 20)
+    expect(sampleDark(canvas, headingPoints, patchFor(headingRects))).toBe(true)
   })
 
   it(`reads at most ${MAX_SAMPLES} small patches however many points`, () => {
