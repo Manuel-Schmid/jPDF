@@ -27,21 +27,24 @@ tauri-plugin-single-instance = "2"
 png = "0.18"
 base64 = "0.23"
 tauri-plugin-clipboard-manager = "2"
-# Auto-update from GitHub releases. Windows TLS (SChannel) instead of rustls and
-# no zip support (only needed for v1-style update bundles), to keep it light.
+# Auto-update from GitHub releases. The OS's TLS (SChannel on Windows,
+# Security.framework on macOS) instead of rustls and no zip support (only
+# needed for v1-style update bundles), to keep it light.
 tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls", "system-proxy"] }
-
-# Same versions as Tauri's own WebView2 bindings (see Cargo.lock), used to enable touchpad pinch.
-[target.'cfg(windows)'.dependencies]
-webview2-com = "0.39"
-# Also used to restore the window's placement (tao already enables those features)
-# and to open web links (Win32_UI_Shell: ShellExecuteW).
-windows = { version = "0.62", features = ["Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_UI_Shell"] }
 lopdf = "0.47.0"
 tempfile = "3.27.0"
 chrono = "0.4.45"
 uuid = { version = "1.29.3", features = ["v4"] }
 flate2 = "1.1.11"
+
+# Windows-only crates. Everything above is needed on every platform; keep new
+# cross-platform crates in [dependencies], not after this header.
+[target.'cfg(windows)'.dependencies]
+# Same versions as Tauri's own WebView2 bindings (see Cargo.lock), used to enable touchpad pinch.
+webview2-com = "0.39"
+# Also used to restore the window's placement (tao already enables those features)
+# and to open web links (Win32_UI_Shell: ShellExecuteW).
+windows = { version = "0.62", features = ["Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_UI_Shell"] }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
