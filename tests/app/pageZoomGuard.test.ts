@@ -27,6 +27,16 @@ describe('guardPageZoom', () => {
     expect(wheel(el, false).defaultPrevented).toBe(false)
   })
 
+  it('cancels macOS touchpad pinch (Safari gesture events) anywhere in the UI', () => {
+    dispose = guardPageZoom(window)
+    const toolbar = document.body.appendChild(document.createElement('div'))
+    for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
+      const e = new Event(type, { bubbles: true, cancelable: true })
+      toolbar.dispatchEvent(e)
+      expect(e.defaultPrevented, type).toBe(true)
+    }
+  })
+
   it('stops guarding once disposed', () => {
     guardPageZoom(window)()
     const el = document.body.appendChild(document.createElement('div'))
