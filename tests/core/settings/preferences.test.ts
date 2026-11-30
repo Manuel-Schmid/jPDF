@@ -3,7 +3,7 @@ import { PAGE_COLORS, PREFERENCES, THEMES, TOOLBAR_POSITIONS, defaultPreferences
 import { PEN_PRESETS } from '../../../src/tools/pen/settings'
 import { MARKER_PRESETS } from '../../../src/tools/marker/settings'
 
-const AI = { aiEnabled: false, aiCli: 'claude', aiClaudeModel: 'opus', aiClaudeEffort: 'medium', aiCodexModel: '', aiCodexEffort: 'medium', aiPictures: 'useful', aiClaudePath: '', aiCodexPath: '', aiClaudeToken: '' }
+const AI = { aiEnabled: false, aiCli: 'claude', aiChatName: '', aiChatAttach: true, aiClaudeModel: 'opus', aiClaudeEffort: 'medium', aiCodexModel: '', aiCodexEffort: 'medium', aiPictures: 'useful', aiClaudePath: '', aiCodexPath: '', aiClaudeToken: '' }
 /** The palettes' built-in colours (Settings → Colours). */
 const COLOURS = { penPalette: PEN_PRESETS, markerPalette: MARKER_PRESETS }
 const PEN = { penSideButton: 'auto', penEraserButton: 'eraser' }
@@ -76,6 +76,8 @@ describe('AI preferences', () => {
   it('an unknown CLI falls back to claude; a known one is kept', () => {
     expect(readPreferences({ aiCli: 'gemini' }).aiCli).toBe('claude')
     expect(readPreferences({ aiCli: 'codex' }).aiCli).toBe('codex')
+    expect(readPreferences({ aiCli: 'chat' }).aiCli).toBe('chat')
+    expect(readPreferences({ aiChatName: 'Gemini', aiChatAttach: false })).toMatchObject({ aiChatName: 'Gemini', aiChatAttach: false })
   })
 
   it('text values keep strings up to their limit; longer or non-strings fall back', () => {

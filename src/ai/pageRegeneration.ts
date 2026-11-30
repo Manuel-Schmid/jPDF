@@ -8,13 +8,13 @@ import type { DocumentSession } from '../core/session/session.svelte'
 import type { Preferences } from '../core/settings/preferences'
 import type { FieldAi } from '../core/viewer/ExplanationField.svelte'
 import { toasts } from '../ui/toasts.svelte'
-import { cliConfigOf } from './config'
+import { aiConfigOf } from './config'
 import { generationRuns } from './runs.svelte'
 import { regeneratePage } from './startGeneration'
 
 /** Starts regenerating page `index` (0-based); a failure to start is reported, never thrown. */
 export function startPageRegeneration(session: DocumentSession, prefs: Preferences, index: number, instruction: string | null = null): void {
-  regeneratePage(session, cliConfigOf(prefs), index, instruction, prefs.aiPictures).catch((e) => {
+  regeneratePage(session, aiConfigOf(prefs), index, instruction, prefs.aiPictures).catch((e) => {
     console.error('Could not start regenerating the explanation', e)
     toasts.show('Could not start regenerating the explanation', 'error')
   })

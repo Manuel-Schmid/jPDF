@@ -14,7 +14,7 @@
   import Settings from '@lucide/svelte/icons/settings'
   import Undo2 from '@lucide/svelte/icons/undo-2'
   import AiControls from '../ai/AiControls.svelte'
-  import { cliConfigOf } from '../ai/config'
+  import { aiConfigOf } from '../ai/config'
   import { knownPictureSupport } from '../ai/pictureSupport.svelte'
   import { commands } from '../core/registry/commands'
   import { shortcutHint, withShortcut } from '../core/registry/shortcuts'
@@ -141,12 +141,12 @@
   </div>
   <div class="right">
     {#if session && settings.data.preferences.aiEnabled && !builderOpen}
-      {@const ai = cliConfigOf(settings.data.preferences)}
+      {@const ai = aiConfigOf(settings.data.preferences)}
       <AiControls
         {session}
         config={ai}
         pictures={settings.data.preferences.aiPictures}
-        readsPictures={knownPictureSupport(ai.cli, ai.path, ai.model) ?? true}
+        readsPictures={ai.cli === 'chat' || (knownPictureSupport(ai.cli, ai.path, ai.model) ?? true)}
         confirm={confirmAction}
       />
       <span class="divider"></span>

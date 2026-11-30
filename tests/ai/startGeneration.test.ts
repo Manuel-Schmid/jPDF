@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CliConfig } from '../../src/ai/cliIpc'
 import { generationRuns } from '../../src/ai/runs.svelte'
-import { regeneratePage, retryGeneration, startGeneration } from '../../src/ai/startGeneration'
+import type { ChatConfig } from '../../src/ai/config'
+import { fileMatchesPages, regeneratePage, retryGeneration, SAVE_FIRST, startGeneration } from '../../src/ai/startGeneration'
 import type { DocumentSession } from '../../src/core/session/session.svelte'
 
 // Like the real one, it ends the run it took over (here: as if finished).
@@ -16,6 +17,14 @@ const cliGenerator = vi.hoisted(() => vi.fn((..._args: unknown[]) => ({ tag: 'ge
 vi.mock('../../src/ai/cliGenerator', async (orig) => ({
   ...(await orig<typeof import('../../src/ai/cliGenerator')>()),
   cliGenerator,
+}))
+const switched = vi.hoisted(() => ({ value: false }))
+const chatGenerator = vi.hoisted(() =>
+  vi.fn((...args: unknown[]): { tag: string; args: unknown[]; switched: boolean } => ({ tag: 'chat', args, switched: switched.value })),
+)
+vi.mock('../../src/ai/chatGenerator', async (orig) => ({
+  ...(await orig<typeof import('../../src/ai/chatGenerator')>()),
+  chatGenerator,
 }))
 const known = vi.hoisted(() => vi.fn((..._args: unknown[]): boolean | undefined => undefined))
 const lookup = vi.hoisted(() => vi.fn(async (..._args: unknown[]): Promise<unknown> => []))
@@ -229,5 +238,92 @@ describe('regeneratePage', () => {
     })
     await startGeneration(session([null]), claude, { confirm: async () => true })
     expect(during).toBeNull()
+  })
+})
+
+describe('AI chat runs', () => {
+  const chat: ChatConfig = { cli: 'chat', name: 'Gemini', attach: true }
+  const chatSession = (pages: unknown[] = [{ kind: 'source', source: 0 }, { kind: 'source', source: 1 }], numPages = 2) =>
+    ({ id: 's1', explanations: [null, null], pages, path: 'C:\L.pdf', fileName: 'L.pdf', doc: { numPages } }) as unknown as DocumentSession
+  const deps = (more: Partial<Parameters<typeof startGeneration>[2]> = {}) => ({
+    confirm: vi.fn(async () => true),
+    save: vi.fn(async () => true),
+    setChatAttach: vi.fn(),
+    ...more,
+  })
+
+  afterEach(() => {
+    chatGenerator.mockClear()
+    switched.value = false
+  })
+
+  it('runs with the chat generator and its limits when the file has the pages shown', async () => {
+    const d = deps()
+    await startGeneration(chatSession(), chat, d)
+    expect(d.confirm).not.toHaveBeenCalled()
+    expect(chatGenerator).toHaveBeenCalledWith(expect.objectContaining({ attach: true, filePath: 'C:\L.pdf', fileName: 'L.pdf', name: 'Gemini' }))
+    expect(optionsOf(0).limits.maxPages).toBe(40)
+    expect(cliGenerator).not.toHaveBeenCalled()
+  })
+
+  it('asks to save first when the pages differ from the file, and runs once saved', async () => {
+    const s = chatSession([{ kind: 'source', source: 1 }, { kind: 'source', source: 0 }])
+    const d = deps({
+      save: vi.fn(async () => {
+        ;(s as unknown as { pages: unknown[] }).pages = [{ kind: 'source', source: 0 }, { kind: 'source', source: 1 }]
+        return true
+      }),
+    })
+    await startGeneration(s, chat, d)
+    expect(d.confirm).toHaveBeenCalledWith(SAVE_FIRST, 'Save and continue')
+    expect(d.save).toHaveBeenCalledOnce()
+    expect(generateExplanations).toHaveBeenCalledOnce()
+  })
+
+  it('never runs against a file that still differs: declined, or the save failed', async () => {
+    const differs = () => chatSession([{ kind: 'source', source: 0 }, { kind: 'blank' }], 1)
+    await startGeneration(differs(), chat, deps({ confirm: vi.fn(async () => false) }))
+    await startGeneration(differs(), chat, deps({ save: vi.fn(async () => false) }))
+    await startGeneration(differs(), chat, deps())
+    expect(generateExplanations).not.toHaveBeenCalled()
+  })
+
+  it('pasting text needs no saved file', async () => {
+    const d = deps()
+    await startGeneration(chatSession([{ kind: 'blank' }], 0), { ...chat, attach: false }, d)
+    expect(d.confirm).not.toHaveBeenCalled()
+    expect(optionsOf(0).limits.maxPages).toBe(30)
+  })
+
+  it('switching in the dialog remembers the choice and starts again the other way', async () => {
+    switched.value = true
+    const d = deps()
+    // The second run's generator does not switch again.
+    chatGenerator.mockImplementationOnce((...args: unknown[]) => {
+      const g = { tag: 'chat', args, switched: true }
+      switched.value = false
+      return g
+    })
+    await startGeneration(chatSession(), chat, d)
+    expect(d.setChatAttach).toHaveBeenCalledWith(false)
+    expect(chatGenerator.mock.calls.map((c) => (c[0] as { attach: boolean }).attach)).toEqual([true, false])
+    expect(generateExplanations).toHaveBeenCalledTimes(2)
+  })
+
+  it('regenerating a page goes through the chat too', async () => {
+    await regeneratePage(chatSession(), chat, 1, 'Simpler', 'useful', deps())
+    expect(optionsOf(0).pages).toEqual([1])
+    expect(optionsOf(0).revision?.instruction).toBe('Simpler')
+  })
+})
+
+describe('fileMatchesPages', () => {
+  const s = (pages: unknown[], numPages: number, path = 'a.pdf') => ({ path, pages, doc: { numPages } }) as never
+  it('only the file’s own pages in order count as matching', () => {
+    expect(fileMatchesPages(s([{ kind: 'source', source: 0 }, { kind: 'source', source: 1 }], 2))).toBe(true)
+    expect(fileMatchesPages(s([{ kind: 'source', source: 1 }, { kind: 'source', source: 0 }], 2))).toBe(false)
+    expect(fileMatchesPages(s([{ kind: 'source', source: 0 }], 2))).toBe(false)
+    expect(fileMatchesPages(s([{ kind: 'source', source: 0 }, { kind: 'blank' }], 1))).toBe(false)
+    expect(fileMatchesPages(s([{ kind: 'source', source: 0 }], 1, ''))).toBe(false)
   })
 })

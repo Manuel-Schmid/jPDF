@@ -554,3 +554,62 @@ describe('samePages', () => {
     expect(samePages(a, [a[0], { kind: 'blank', width: 1, height: 1, rotate: 0 }])).toBe(false)
   })
 })
+
+describe('generateExplanations with a generator that reads the file (an AI chat with the PDF attached)', () => {
+  function fileReader(script: Script) {
+    const { gen, requests } = fakeGenerator(script, false)
+    const prompts: { explain: number[]; context: unknown }[] = []
+    const reader: ExplanationGenerator = {
+      ...gen,
+      generate: gen.generate,
+      readsFile: true,
+      userPrompt: (input) => {
+        prompts.push({ explain: input.explain.map((p) => p.page), context: input.context })
+        return `ask ${input.explain.map((p) => p.page).join(',')}`
+      },
+    }
+    return { gen: reader, requests, prompts }
+  }
+
+  it('explains pages without text too, renders nothing and analyzes no page', async () => {
+    const s = fakeSession(['Intro', '', 'Cells'], { 1: IMAGE })
+    const { gen, requests, prompts } = fileReader(async (_req, onLine) => {
+      for (const p of [1, 2, 3]) onLine(JSON.stringify({ page: p, text: `t${p}` }))
+      return 'done'
+    })
+    await run(s, gen, new GenerationRuns())
+    expect(requests).toHaveLength(1)
+    expect(requests[0].user).toBe('ask 1,2,3')
+    expect(requests[0].pages).toEqual([1, 2, 3])
+    expect(requests[0].images).toEqual([])
+    expect(prompts[0].context).toBeNull()
+    expect(s.explanations.map((e) => e?.text)).toEqual(['t1', 't2', 't3'])
+    expect([...s.noTextPages]).toEqual([])
+    expect(pageShape).not.toHaveBeenCalled()
+    expect(renderPicture).not.toHaveBeenCalled()
+  })
+
+  it('a part of a longer run sends no context and says which part it is', async () => {
+    const s = fakeSession(['a', 'b', 'c', 'd'])
+    const { gen, requests, prompts } = fileReader(async (req, onLine) => {
+      for (const p of req.pages ?? []) onLine(JSON.stringify({ page: p, text: `t${p}` }))
+      return 'done'
+    })
+    await run(s, gen, new GenerationRuns(), undefined, { limits: { ...DEFAULT_LIMITS, maxPages: 2 } })
+    expect(requests.map((r) => r.part)).toEqual([
+      { index: 1, count: 2 },
+      { index: 2, count: 2 },
+    ])
+    expect(prompts.map((p) => p.context)).toEqual([null, null])
+  })
+
+  it('reads several answers run together on one line', async () => {
+    const s = fakeSession(['a', 'b'])
+    const { gen } = fileReader(async (_req, onLine) => {
+      onLine('{"page": 1, "text": "x"} {"page": 2, "text": "y"}')
+      return 'done'
+    })
+    await run(s, gen, new GenerationRuns())
+    expect(s.explanations.map((e) => e?.text)).toEqual(['x', 'y'])
+  })
+})

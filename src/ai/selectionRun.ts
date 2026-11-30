@@ -134,7 +134,7 @@ export async function explainSelection(
       note: generator.pictureNote,
     })
     const outcome = await generator.generate(
-      { system: SYSTEM_PROMPT, user, images: picture ? [picture] : [] },
+      { system: SYSTEM_PROMPT, user, images: picture ? [picture] : [], pages: [i + 1] },
       (line) => {
         const parsed = parseAnswerLine(line)
         if (parsed && parsed.page === i + 1 && answer === null) answer = parsed.text

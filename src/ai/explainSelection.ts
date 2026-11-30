@@ -6,20 +6,21 @@
 import type { DocumentSession } from '../core/session/session.svelte'
 import type { Preferences } from '../core/settings/preferences'
 import { toasts } from '../ui/toasts.svelte'
-import { cliConfigOf } from './config'
+import { aiConfigOf } from './config'
 import { generationRuns } from './runs.svelte'
 import type { SelectionTarget } from './selectionRun'
 
 export type { SelectionTarget }
 
 /**
- * Explains `target` with the CLI from the preferences; the answer is
+ * Explains `target` with the CLI or AI chat from the preferences (a chat
+ * gets the nearby page text pasted, not the PDF); the answer is
  * appended to its page's explanation. Does nothing while a generation of
  * the document is running. A failure to start is reported, never thrown.
  */
 export function startSelectionExplanation(session: DocumentSession, prefs: Preferences, target: SelectionTarget): void {
   if (generationRuns.isActive(session.id)) return
-  const config = cliConfigOf(prefs)
+  const config = aiConfigOf(prefs)
   const controller = new AbortController()
   // Shown at once (with Cancel), under the selection's page: its field spins.
   generationRuns.update(session.id, {
@@ -34,6 +35,12 @@ export function startSelectionExplanation(session: DocumentSession, prefs: Prefe
   })
   void (async () => {
     try {
+      if (config.cli === 'chat') {
+        const [{ explainSelection }, { chatGenerator }] = await Promise.all([import('./selectionRun'), import('./chatGenerator')])
+        const generator = chatGenerator({ attach: false, filePath: session.path, fileName: session.fileName, name: config.name, canSwitch: false })
+        await explainSelection(session, generator, target, { pictures: false, controller })
+        return
+      }
       const [{ explainSelection }, { cliGenerator }, { knownDefaultModel, knownPictureSupport }] = await Promise.all([
         import('./selectionRun'),
         import('./cliGenerator'),
