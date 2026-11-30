@@ -23,6 +23,7 @@
   import SwatchBook from '@lucide/svelte/icons/swatch-book'
   import RefreshCw from '@lucide/svelte/icons/refresh-cw'
   import Wrench from '@lucide/svelte/icons/wrench'
+  import { isMac } from '../core/platform'
   import X from '@lucide/svelte/icons/x'
   import type { Component } from 'svelte'
   import type { PageColors, ReopenAt, Theme, ToolbarPosition } from '../core/settings/preferences'
@@ -188,7 +189,7 @@
         <div class="row">
           <div class="text">
             <span class="label">Theme</span>
-            <span class="hint">System follows the Windows setting.</span>
+            <span class="hint">System follows the {isMac ? 'macOS' : 'Windows'} setting.</span>
           </div>
           <Segmented
             label="Theme"

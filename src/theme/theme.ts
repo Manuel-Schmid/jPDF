@@ -3,7 +3,7 @@ import type { Theme } from '../core/settings/preferences'
 /** The palette in use: the `data-theme` value on the root element (tokens.css). */
 export type AppliedTheme = 'dark' | 'light'
 
-/** Matches while Windows is set to the light app mode (WebView2 follows it). */
+/** Matches while the system (Windows or macOS) is in light mode; the webview follows it. */
 export const SYSTEM_LIGHT_QUERY = '(prefers-color-scheme: light)'
 
 export function resolveTheme(theme: Theme, systemLight: boolean): AppliedTheme {
@@ -15,7 +15,7 @@ export function resolveTheme(theme: Theme, systemLight: boolean): AppliedTheme {
  * Keeps `root`'s `data-theme` in line with the theme preference. Switching
  * only swaps CSS variables, so nothing (in particular no PDF page) re-renders.
  * `apply` reads `theme()`, so calling it from an effect re-applies on every
- * change; a change of the Windows theme re-applies on its own (it only makes a
+ * change; a change of the system theme re-applies on its own (it only makes a
  * difference for 'system').
  */
 export function createThemeSync(

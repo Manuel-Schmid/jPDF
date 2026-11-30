@@ -4,7 +4,7 @@ import type { RGB } from '../session/model'
 import { PEN_PRESETS } from '../../tools/pen/settings'
 import { MARKER_PRESETS } from '../../tools/marker/settings'
 
-/** Dark (the default), Light, or follow the Windows app theme. */
+/** Dark (the default), Light, or follow the system's app theme (Windows or macOS). */
 export const THEMES = ['dark', 'light', 'system'] as const
 export type Theme = (typeof THEMES)[number]
 

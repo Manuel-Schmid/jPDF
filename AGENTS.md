@@ -1,9 +1,10 @@
 # JuliePDF: guide for contributors and coding agents
 
-Personal Windows desktop PDF annotator (Tauri 2 + Svelte 5 + TypeScript, Rust
-backend with lopdf). Annotations are saved into the PDF as standard annotations
-with appearance streams, so they must look right in every other viewer. Design:
-`docs/superpowers/specs/2026-11-18-juliepdf-design.md`.
+Personal Windows and macOS desktop PDF annotator (Tauri 2 + Svelte 5 +
+TypeScript, Rust backend with lopdf). Annotations are saved into the PDF as
+standard annotations with appearance streams, so they must look right in every
+other viewer. Design: `docs/superpowers/specs/2026-11-18-juliepdf-design.md`
+(written for Windows only; macOS support came later, see the `macOS` label).
 
 This file is the shared source of instructions for every contributor and every
 coding agent (Claude Code, Codex, Cursor, Copilot …). Tool-specific files such
