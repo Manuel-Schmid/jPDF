@@ -9,6 +9,7 @@ use commands::files::{
 use commands::links::open_url;
 use commands::recovery::{delete_recovery, file_stamp, list_recovery, read_recovery_image, write_recovery};
 use commands::settings::{load_from, load_settings, save_settings, settings_path};
+use commands::updates::restart_app;
 use commands::window::{LastPlacement, WindowState, window_state};
 use tauri::{Emitter, Manager};
 
@@ -71,6 +72,7 @@ pub fn run() {
             delete_recovery,
             file_stamp,
             open_url,
+            restart_app,
             ai::ai_cli_info,
             ai::ai_cli_generate,
             ai::ai_cli_cancel,

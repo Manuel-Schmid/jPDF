@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core'
 import { check, type DownloadEvent } from '@tauri-apps/plugin-updater'
 import type { AvailableUpdate } from '../../app/updates.svelte'
 
@@ -15,8 +16,13 @@ export async function checkRelease(): Promise<AvailableUpdate | null> {
     // The plugin verifies the installer's signature against the public key
     // in tauri.conf.json before it can be installed.
     download: (progress) => update.download(downloadProgress(progress)),
-    // Windows: the installer runs passively and the app exits as it starts.
-    install: () => update.install(),
+    // Windows: the installer runs passively and the app exits as it starts,
+    // so the restart is never reached. macOS: the new .app replaces the old
+    // one while this version keeps running, so restart into it.
+    install: async () => {
+      await update.install()
+      await invoke('restart_app')
+    },
   }
 }
 
