@@ -87,7 +87,8 @@ export function createLinkLookup(
   return (page, p, tolerance) => {
     const entry = pages()?.[page]
     if (!entry) return undefined
-    if (entry.kind === 'blank') return null
+    // Empty pages and pages of another file (pasted) have no links.
+    if (entry.kind !== 'source') return null
     const links = loaded.get(entry)
     if (links === undefined) {
       const pending = getPage(entry.source)

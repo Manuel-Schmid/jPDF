@@ -5,6 +5,7 @@
  * page plan (see pagePlan).
  */
 import { normalizeRotation as normRotate } from '../geometry/textLayout'
+import type { Rect } from './model'
 
 export type PageEntry =
   | {
@@ -22,6 +23,30 @@ export type PageEntry =
       /** Absolute rotation. */
       rotate: number
     }
+  | ForeignPage
+
+/**
+ * A page of another file (pasted from another document, see pageClipboard):
+ * page `source` of the page source `file` (a snapshot of that file, see
+ * pageSources). Its file page's rotation, size and box are kept here, read
+ * when it was pasted, so the page list needs no second document to lay out.
+ */
+export interface ForeignPage {
+  kind: 'foreign'
+  /** Id of the page source (see pageSources). */
+  file: string
+  /** 0-based page index in that file. */
+  source: number
+  /** Extra rotation on top of the file page's /Rotate. */
+  rotate: number
+  /** The file page's own /Rotate. */
+  fileRotate: number
+  /** Size at scale 1 with the file page's /Rotate applied (as pdf.js reports it). */
+  width: number
+  height: number
+  /** The file page's unrotated user-space box (its crop box). */
+  box: Rect
+}
 
 export interface PageSize {
   width: number
@@ -32,6 +57,7 @@ export interface PageSize {
 export type PageSpec =
   | { kind: 'source'; index: number; rotate: number }
   | { kind: 'blank'; width: number; height: number; rotate: number }
+  | { kind: 'foreign'; file: string; index: number; rotate: number }
 
 /** The file's own page order: one unrotated source entry per page. */
 export function identityPages(numPages: number): PageEntry[] {
@@ -74,11 +100,13 @@ export function remapForDelete(at: number): (page: number) => number | null {
 /**
  * For each page, whether it is the first one showing its file page. Saving
  * keeps a file page's object (and its foreign annotations) there only;
- * later copies are new pages without them.
+ * later copies are new pages without them, and so are pages of another file
+ * (false: their file's own annotations are not drawn either).
  */
 export function firstOccurrences(pages: readonly PageEntry[]): boolean[] {
   const seen = new Set<number>()
   return pages.map((p) => {
+    if (p.kind === 'foreign') return false
     if (p.kind !== 'source') return true
     if (seen.has(p.source)) return false
     seen.add(p.source)
@@ -96,7 +124,8 @@ function turned(size: PageSize, rotate: number): PageSize {
  */
 export function pageSizesOf(pages: readonly PageEntry[], sourceSizes: readonly PageSize[]): PageSize[] {
   return pages.map((p) => {
-    if (p.kind === 'blank') return turned({ width: p.width, height: p.height }, p.rotate)
+    // A foreign page's size already has its file page's /Rotate applied.
+    if (p.kind !== 'source') return turned({ width: p.width, height: p.height }, p.rotate)
     const size = sourceSizes[p.source] ?? sourceSizes[0] ?? { width: 612, height: 792 }
     return normRotate(p.rotate) === 0 ? size : turned(size, p.rotate)
   })
@@ -104,9 +133,11 @@ export function pageSizesOf(pages: readonly PageEntry[], sourceSizes: readonly P
 
 /** The plan the writer builds the saved page tree from; `fileRotations[i]` is file page i's /Rotate. */
 export function pagePlan(pages: readonly PageEntry[], fileRotations: readonly number[]): PageSpec[] {
-  return pages.map((p) =>
-    p.kind === 'blank'
-      ? { kind: 'blank', width: p.width, height: p.height, rotate: normRotate(p.rotate) }
-      : { kind: 'source', index: p.source, rotate: normRotate((fileRotations[p.source] ?? 0) + p.rotate) },
-  )
+  return pages.map((p): PageSpec => {
+    if (p.kind === 'blank') return { kind: 'blank', width: p.width, height: p.height, rotate: normRotate(p.rotate) }
+    if (p.kind === 'foreign') {
+      return { kind: 'foreign', file: p.file, index: p.source, rotate: normRotate(p.fileRotate + p.rotate) }
+    }
+    return { kind: 'source', index: p.source, rotate: normRotate((fileRotations[p.source] ?? 0) + p.rotate) }
+  })
 }

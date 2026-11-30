@@ -12,9 +12,9 @@
 
 use lopdf::{Document, Object, ObjectId};
 
-use super::dto::{AnnotationDto, PageSpec};
+use super::dto::{AnnotationDto, PageSources, PageSpec};
 use super::load_document;
-use super::writer::{common_of, invalid, write_incremental_with_pages};
+use super::writer::{common_of, invalid, write_incremental_from};
 use crate::error::AppError;
 
 /// `original` without annotations (see the module doc). `flattened` are
@@ -26,12 +26,23 @@ pub fn without_annotations(
     flattened: &[AnnotationDto],
     pages: Option<&[PageSpec]>,
 ) -> Result<Vec<u8>, AppError> {
+    without_annotations_from(original, flattened, pages, &PageSources::new())
+}
+
+/// Like `without_annotations`; the plan's foreign pages (pasted from other
+/// documents) are imported from `sources`.
+pub fn without_annotations_from(
+    original: &[u8],
+    flattened: &[AnnotationDto],
+    pages: Option<&[PageSpec]>,
+    sources: &PageSources,
+) -> Result<Vec<u8>, AppError> {
     let flattened: Vec<AnnotationDto> = flattened.iter().filter(|a| common_of(a).flattened).cloned().collect();
     let written;
     let bytes = if flattened.is_empty() && pages.is_none() {
         original
     } else {
-        written = write_incremental_with_pages(original, &flattened, &[], pages)?.0;
+        written = write_incremental_from(original, &flattened, &[], pages, &[], None, sources)?.0;
         &written[..]
     };
     let mut doc = load_document(bytes)?;

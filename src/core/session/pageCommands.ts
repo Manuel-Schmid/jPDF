@@ -1,7 +1,7 @@
 import { frameSize, layoutLines, normalizeRotation } from '../geometry/textLayout'
 import type { PageExplanations } from './explanations'
 import type { Command } from './history.svelte'
-import { newId, type Annotation, type Rect } from './model'
+import { newId, type Annotation, type Explanation, type Rect } from './model'
 import {
   insertEntry, remapForDelete, remapForInsert, removeEntry, rotateEntry, type PageEntry,
 } from './pages'
@@ -201,6 +201,42 @@ export function duplicatePages(host: PageHost, indices: Iterable<number>): Comma
       s.remapPages((p) => (p > last + n ? p - n : p))
     },
     (ex) => spliced(ex, last + 1, list.map((i) => ex[i] ?? null)),
+  )
+}
+
+/** A page to paste: what it shows, its annotations (any page index) and its explanation. */
+export interface PastedPage {
+  entry: PageEntry
+  annotations: readonly Annotation[]
+  explanation: Explanation | null
+}
+
+/**
+ * Inserts `pasted` together after page `after` (-1: before the first page),
+ * with independent copies (new ids) of their annotations: one undo step.
+ * Null when there is nothing to paste or `after` is out of range.
+ */
+export function pastePages(host: PageHost, after: number, pasted: readonly PastedPage[]): Command | null {
+  const n = pasted.length
+  if (n === 0 || !Number.isInteger(after) || after < -1 || after >= host.pages.length) return null
+  const at = after + 1
+  let copies: Annotation[] | null = null
+  return pageCommand(
+    n === 1 ? 'Paste page' : 'Paste pages',
+    host,
+    (s, pages) => {
+      copies ??= pasted.flatMap((p, k) =>
+        p.annotations.map((a) => ({ ...a, id: newId(), page: at + k, sourceRef: null })),
+      )
+      s.remapPages((p) => (p >= at ? p + n : p))
+      copies.forEach((a) => s.add(a))
+      return spliced(pages, at, pasted.map((p) => ({ ...p.entry })))
+    },
+    (s) => {
+      copies?.forEach((a) => s.remove(a.id))
+      s.remapPages((p) => (p >= at + n ? p - n : p))
+    },
+    (ex) => spliced(ex, at, pasted.map((p) => p.explanation)),
   )
 }
 
