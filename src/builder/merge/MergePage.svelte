@@ -1,5 +1,6 @@
 <script lang="ts">
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
+  import { isPrimaryPress } from '../../core/platform'
   import Plus from '@lucide/svelte/icons/plus'
   import GripVertical from '@lucide/svelte/icons/grip-vertical'
   import Merge from '@lucide/svelte/icons/merge'
@@ -86,7 +87,7 @@
   let dragId = $state<number | null>(null)
 
   function startDrag(e: PointerEvent, id: number) {
-    if (e.button !== 0 || (e.target as Element).closest('.remove')) return
+    if (!isPrimaryPress(e) || (e.target as Element).closest('.remove')) return
     e.preventDefault()
     ;(e.currentTarget as HTMLElement).focus()
     dragId = id

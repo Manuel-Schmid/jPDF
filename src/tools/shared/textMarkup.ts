@@ -5,6 +5,7 @@ import { addAnnotations, compositeCommand, deleteAnnotations, mergeAnnotations, 
 import { cutQuadGroups, findMergeableTextMarkup, isTextMarkup, mergeHighlightQuads, sameStyle } from '../../core/geometry/merge'
 import { rectsToQuads, type ScreenRect } from '../../core/geometry/quads'
 import { settings } from '../../core/settings/settings.svelte'
+import { isPrimaryPress } from '../../core/platform'
 import { onTouchCancel, penNear } from '../../core/viewer/Overlay.svelte'
 import { pageTextLayers, textLayerFor, textLayers, type TextLayerPage } from '../../core/viewer/textLayers'
 import { startTextDrag, textReach, type TextDrag } from './textDrag'
@@ -223,8 +224,8 @@ export function listenForTextSelection(
     }
     pointerType = e.pointerType
     pointerId = e.pointerId
-    // Right-button presses (temporary eraser) never select text.
-    startedInText = e.button === 0 && t instanceof Node && active() && pressLayer(e, t) !== null
+    // Right-button presses (temporary eraser, a Mac Ctrl-click) never select text.
+    startedInText = isPrimaryPress(e) && t instanceof Node && active() && pressLayer(e, t) !== null
   }
   /**
    * Bubble phase, so a press the viewer took (Space or middle-button pan

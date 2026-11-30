@@ -1,4 +1,5 @@
 import type { Annotation, RGB } from '../session/model'
+import { isPrimaryPress } from '../platform'
 
 /**
  * Eyedropper pick mode (see ColorPicker): while it is on, the next primary
@@ -52,7 +53,7 @@ export function pickColor(): Promise<RGB | null> {
     const onDown = (e: PointerEvent) => {
       const t = e.target
       if (t instanceof Element && t.closest(EYEDROPPER_IGNORE)) return
-      const source = e.button === 0 ? sourceAt(e.clientX, e.clientY) : null
+      const source = isPrimaryPress(e) ? sourceAt(e.clientX, e.clientY) : null
       if (!source) {
         done(null)
         return
