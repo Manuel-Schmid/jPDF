@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isMacUserAgent } from '../../src/core/platform'
+import { isMacUserAgent, primaryModifier } from '../../src/core/platform'
 
 describe('isMacUserAgent', () => {
   it('recognises the macOS WebKit webview', () => {
@@ -16,5 +16,12 @@ describe('isMacUserAgent', () => {
     ).toBe(false)
     expect(isMacUserAgent('Mozilla/5.0 (win32) AppleWebKit/537.36 (KHTML, like Gecko) jsdom/26.1.0')).toBe(false)
     expect(isMacUserAgent('')).toBe(false)
+  })
+})
+
+describe('primaryModifier (Windows)', () => {
+  it('is Ctrl, not the Windows key', () => {
+    expect(primaryModifier({ ctrlKey: true, metaKey: false } as KeyboardEvent)).toBe(true)
+    expect(primaryModifier({ ctrlKey: false, metaKey: true } as KeyboardEvent)).toBe(false)
   })
 })

@@ -2,6 +2,7 @@
   import FileText from '@lucide/svelte/icons/file-text'
   import X from '@lucide/svelte/icons/x'
   import { fileNameOf } from '../core/session/session.svelte'
+  import { shortcutHint } from '../core/registry/shortcuts'
   import { folderOf, openedLabel, type RecentFile } from '../core/settings/recentFiles'
   import ContextMenu, { type MenuItem } from '../ui/ContextMenu.svelte'
   import Logo from './Logo.svelte'
@@ -21,6 +22,9 @@
     onRemoveRecent?: (path: string) => void
   } = $props()
 
+  /** The keys of Open (⌘O on macOS), as the user set them. */
+  const openKeys = $derived(shortcutHint('file.open'))
+
   /** Read once: the labels only need to be right when the start page is shown. */
   const now = Date.now()
 
@@ -38,7 +42,7 @@
 <div class="empty">
   <Logo size="lg" full />
   <button type="button" class="open" onclick={() => onOpen()}>Open PDF</button>
-  <p class="hint">or drop a file here · Ctrl+O</p>
+  <p class="hint">or drop a file here{openKeys ? ` · ${openKeys}` : ''}</p>
   {#if onMerge}
     <button type="button" class="link" onclick={() => onMerge()}>Merge PDFs…</button>
   {/if}

@@ -5,6 +5,7 @@
   import X from '@lucide/svelte/icons/x'
   import type { FindState } from './find.svelte'
   import { withShortcut } from '../core/registry/shortcuts'
+  import { primaryModifier } from '../core/platform'
 
   let { find }: { find: FindState } = $props()
 
@@ -37,7 +38,7 @@
       e.preventDefault()
       if (e.shiftKey) find.previous()
       else find.next()
-    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && 'azyxcv'.includes(e.key.toLowerCase())) {
+    } else if (primaryModifier(e) && !e.altKey && 'azyxcv'.includes(e.key.toLowerCase())) {
       // Text editing in the field, not the document's undo / select all / clipboard.
       e.stopPropagation()
     }

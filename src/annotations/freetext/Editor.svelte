@@ -2,6 +2,7 @@
   import { onDestroy, onMount } from 'svelte'
   import type { PageViewport } from 'pdfjs-dist'
   import type { TextEdit } from '../../core/registry/tools'
+  import { primaryModifier } from '../../core/platform'
   import { PLACEHOLDER, TEXT_PADDING } from '../../core/geometry/textLayout'
   import { rotateScreenPoint } from '../../core/geometry/rotation'
   import { cssColor, editorInsets, FREETEXT_FONT, fontStyle, fontWeight, screenBox } from './screen'
@@ -51,11 +52,11 @@
       return
     }
     // Text editing chords stay in the textarea (native undo, select all);
-    // Ctrl+B / Ctrl+I make the box bold / italic (not the app's Ctrl+B,
-    // the thumbnail sidebar); other chords (Ctrl+S, …) reach the app, which
-    // commits first.
+    // Ctrl+B / Ctrl+I (⌘ on macOS) make the box bold / italic (not the app's
+    // Ctrl+B, the thumbnail sidebar); other chords (Ctrl+S, …) reach the app,
+    // which commits first.
     const k = e.key.toLowerCase()
-    const chord = (e.ctrlKey || e.metaKey) && !e.altKey
+    const chord = primaryModifier(e) && !e.altKey
     if (chord && !e.shiftKey && (k === 'b' || k === 'i')) {
       e.preventDefault()
       e.stopPropagation()

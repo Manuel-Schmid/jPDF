@@ -89,6 +89,8 @@ function registerAll(): RecordingKeys {
 
 /** `Ctrl+Alt+Shift+Key`, modifiers in that order, each at most once. */
 const CHORD = /^(Ctrl\+)?(Alt\+)?(Shift\+)?[^+]+$/
+/** On macOS also the physical Control key, after `Ctrl` (⌘). */
+const MAC_CHORD = /^(Ctrl\+)?(Control\+)?(Alt\+)?(Shift\+)?[^+]+$/
 
 describe('shortcut catalog', () => {
   it('has unique ids, known groups and well-formed chords', () => {
@@ -100,6 +102,7 @@ describe('shortcut catalog', () => {
       expect(s.label.trim(), s.id).not.toBe('')
       expect(s.defaultChords.length, s.id).toBeGreaterThan(0)
       for (const c of [...s.defaultChords, ...(s.variants ?? [])]) expect(c, s.id).toMatch(CHORD)
+      for (const c of s.mac ?? []) expect(c, s.id).toMatch(MAC_CHORD)
     }
   })
 

@@ -127,6 +127,11 @@ describe('shortcutOverrides preference', () => {
     expect(readPreferences({ shortcutOverrides: o }).shortcutOverrides).toEqual(o)
   })
 
+  it("keeps macOS keys with the physical Control key (⌃Tab, ⌃⌘F)", () => {
+    const o = { 'tab.next': ['Control+Tab'], 'view.fullscreen': ['Ctrl+Control+Shift+F'] }
+    expect(readPreferences({ shortcutOverrides: o }).shortcutOverrides).toEqual(o)
+  })
+
   it('drops a malformed map as a whole', () => {
     for (const bad of [[], 'x', { a: 'Ctrl+K' }, { a: [1] }, { a: ['Ctrl+'] }, { a: ['x'.repeat(50)] }]) {
       expect(readPreferences({ shortcutOverrides: bad }).shortcutOverrides, JSON.stringify(bad)).toEqual({})

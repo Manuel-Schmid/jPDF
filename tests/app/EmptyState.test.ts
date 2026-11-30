@@ -10,6 +10,11 @@ describe('EmptyState', () => {
     expect(onOpen).toHaveBeenCalledOnce()
   })
 
+  it('quotes the Open key from the shortcut catalog', () => {
+    const { getByText } = render(EmptyState, { props: { onOpen: vi.fn() } })
+    expect(getByText('or drop a file here · Ctrl+O')).toBeTruthy()
+  })
+
   it('shows the full juliePDF logo', () => {
     const { getByText } = render(EmptyState, { props: { onOpen: vi.fn() } })
     expect(getByText('julie').className).toContain('logo-j')

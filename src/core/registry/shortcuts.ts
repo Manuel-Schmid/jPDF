@@ -5,7 +5,9 @@
  * (shortcutHint), so no other code names a command's keys.
  *
  * Chords use the format of `chordFromEvent` (`Ctrl+Alt+Shift+Key`, with
- * `Plus` and `Space` spelled out). Tool letters are not here: they come with
+ * `Plus` and `Space` spelled out). On macOS `Ctrl` is ⌘ (pressed and shown),
+ * so one catalog serves both platforms; `mac` replaces the defaults only
+ * where macOS keeps a key for itself (⌘Tab, F11). Tool letters are not here: they come with
  * each tool (`ToolDefinition.shortcut`) and the toolbar decides which apply.
  *
  * Customizing: the user's changes (the `shortcutOverrides` preference, App
@@ -14,6 +16,7 @@
  * registry reads keys at each key press (bindLive), so a change applies at
  * once everywhere: binding, Settings → Shortcuts and tooltips.
  */
+import { isMac } from '../platform'
 import type { KeybindingRegistry } from './keybindings'
 
 export type ShortcutGroup = 'files' | 'view' | 'selection' | 'tools' | 'study' | 'builder'
@@ -37,12 +40,20 @@ export interface ShortcutEntry {
   /** The keys shown and bound, best first. */
   defaultChords: readonly string[]
   /**
+   * The default keys on macOS, where `defaultChords` would clash with the
+   * system or its conventions (`Control` is the physical ⌃ key there).
+   */
+  mac?: readonly string[]
+  /**
    * Bound too but not shown: the same key on other keyboard layouts (on
    * Swiss/German keyboards "+" needs Shift, so Ctrl+Plus arrives as
    * Ctrl+Shift+Plus).
    */
   variants?: readonly string[]
-  /** When it applies, for a key that does different things in different situations. */
+  /**
+   * When it applies, for a key that does different things in different
+   * situations. A chord in braces (`{Ctrl+B}`) is shown as a key label.
+   */
   context?: string
   /**
    * Handled by a component's own key handler, not the registry: listed, never
@@ -62,8 +73,21 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
   { id: 'file.save', group: 'files', label: 'Save into the PDF', defaultChords: ['Ctrl+S'] },
   { id: 'file.saveAs', group: 'files', label: 'Save as', defaultChords: ['Ctrl+Shift+S'] },
   { id: 'tab.close', group: 'files', label: 'Close tab', defaultChords: ['Ctrl+W'] },
-  { id: 'tab.next', group: 'files', label: 'Next tab', defaultChords: ['Ctrl+Tab'] },
-  { id: 'tab.prev', group: 'files', label: 'Previous tab', defaultChords: ['Ctrl+Shift+Tab'] },
+  // ⌘Tab switches apps on macOS; ⌃Tab is the Mac browsers' tab key.
+  {
+    id: 'tab.next',
+    group: 'files',
+    label: 'Next tab',
+    defaultChords: ['Ctrl+Tab'],
+    mac: ['Control+Tab'],
+  },
+  {
+    id: 'tab.prev',
+    group: 'files',
+    label: 'Previous tab',
+    defaultChords: ['Ctrl+Shift+Tab'],
+    mac: ['Control+Shift+Tab'],
+  },
   { id: 'app.settings', group: 'files', label: 'Settings', defaultChords: ['Ctrl+,'] },
   { id: 'app.shortcuts', group: 'files', label: 'Keyboard shortcuts', defaultChords: ['F1'] },
 
@@ -97,9 +121,16 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
     group: 'view',
     label: 'Page thumbnails',
     defaultChords: ['Ctrl+B', 'F4'],
-    context: 'Ctrl+B: no text box selected',
+    context: '{Ctrl+B}: no text box selected',
   },
-  { id: 'view.fullscreen', group: 'view', label: 'Fullscreen', defaultChords: ['F11'] },
+  // F11 shows the desktop on macOS; ⌃⌘F is its fullscreen key.
+  {
+    id: 'view.fullscreen',
+    group: 'view',
+    label: 'Fullscreen',
+    defaultChords: ['F11'],
+    mac: ['Ctrl+Control+F'],
+  },
   {
     id: 'view.exitFullscreen',
     group: 'view',
@@ -117,7 +148,13 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
 
   // Selection & editing
   { id: 'edit.undo', group: 'selection', label: 'Undo', defaultChords: ['Ctrl+Z'] },
-  { id: 'edit.redo', group: 'selection', label: 'Redo', defaultChords: ['Ctrl+Y', 'Ctrl+Shift+Z'] },
+  {
+    id: 'edit.redo',
+    group: 'selection',
+    label: 'Redo',
+    defaultChords: ['Ctrl+Y', 'Ctrl+Shift+Z'],
+    mac: ['Ctrl+Shift+Z', 'Ctrl+Y'],
+  },
   { id: 'edit.copy', group: 'selection', label: 'Copy', defaultChords: ['Ctrl+C'] },
   { id: 'edit.cut', group: 'selection', label: 'Cut', defaultChords: ['Ctrl+X'] },
   { id: 'edit.paste', group: 'selection', label: 'Paste', defaultChords: ['Ctrl+V'] },
@@ -319,6 +356,11 @@ export function shortcutEntry(id: string): ShortcutEntry | undefined {
   return byId.get(id)
 }
 
+/** An entry's default keys on this platform. */
+export function defaultsOf(entry: ShortcutEntry): readonly string[] {
+  return (isMac && entry.mac) || entry.defaultChords
+}
+
 /** Command id → its keys as the user set them (empty: no shortcut). */
 export type ShortcutOverrides = Readonly<Record<string, readonly string[]>>
 
@@ -336,7 +378,7 @@ export function useShortcutOverrides(source: () => ShortcutOverrides): void {
 export function chordsIn(overrides: ShortcutOverrides, id: string): readonly string[] {
   const entry = byId.get(id)
   if (!entry) return []
-  return (!entry.fixed && !entry.hidden && overrides[id]) || entry.defaultChords
+  return (!entry.fixed && !entry.hidden && overrides[id]) || defaultsOf(entry)
 }
 
 /** The keys of a command, as shown; the one place that decides them. */
@@ -347,7 +389,7 @@ export function chordsFor(id: string): readonly string[] {
 /** The keys a command is bound to: as shown, plus the layout variants while it has its default keys. */
 function boundChords(entry: ShortcutEntry): readonly string[] {
   const own = entry.hidden ? undefined : overridesOf()[entry.id]
-  return own ?? [...entry.defaultChords, ...(entry.variants ?? [])]
+  return own ?? [...defaultsOf(entry), ...(entry.variants ?? [])]
 }
 
 /**
@@ -429,7 +471,8 @@ function withChords(
   chords: readonly string[],
 ): ShortcutOverrides {
   const { [id]: _old, ...rest } = overrides
-  const defaults = byId.get(id)?.defaultChords ?? []
+  const entry = byId.get(id)
+  const defaults = entry ? defaultsOf(entry) : []
   const same = chords.length === defaults.length && chords.every((c, i) => c === defaults[i])
   return same ? rest : { ...rest, [id]: [...chords] }
 }
@@ -466,7 +509,8 @@ export function removeChord(
 
 /** `id` back to its default keys. */
 export function resetShortcut(overrides: ShortcutOverrides, id: string): ShortcutOverrides {
-  return withChords(overrides, id, byId.get(id)?.defaultChords ?? [])
+  const entry = byId.get(id)
+  return withChords(overrides, id, entry ? defaultsOf(entry) : [])
 }
 
 const KEY_NAMES: Record<string, string> = {
@@ -479,16 +523,42 @@ const KEY_NAMES: Record<string, string> = {
   Plus: '+',
 }
 
-/** The key caps of a chord: `Ctrl+Shift+ArrowLeft` → `['Ctrl', 'Shift', '←']`. */
+/** macOS names: the modifier symbols (`Ctrl` is ⌘) and the delete keys as their caps show them. */
+const MAC_KEY_NAMES: Record<string, string> = {
+  ...KEY_NAMES,
+  Ctrl: '⌘',
+  Control: '⌃',
+  Alt: '⌥',
+  Shift: '⇧',
+  Backspace: '⌫',
+  Delete: '⌦',
+}
+
+/** The order macOS lists modifiers in (⌃⌥⇧⌘), whatever order the chord has them in. */
+const MAC_MODIFIER_ORDER = ['Control', 'Alt', 'Shift', 'Ctrl']
+
+/**
+ * The key caps of a chord: `Ctrl+Shift+ArrowLeft` → `['Ctrl', 'Shift', '←']`,
+ * on macOS `['⇧', '⌘', '←']`.
+ */
 export function keyCaps(chord: string): string[] {
   // Split on "+" between parts only: a chord's last part may itself be "+"-free
   // ("Plus" is spelled out), so a plain split is safe.
-  return chord.split('+').map((k) => KEY_NAMES[k] ?? k)
+  const parts = chord.split('+')
+  if (!isMac) return parts.map((k) => KEY_NAMES[k] ?? k)
+  const key = parts.pop()!
+  const mods = MAC_MODIFIER_ORDER.filter((m) => parts.includes(m))
+  return [...mods, key].map((k) => MAC_KEY_NAMES[k] ?? k)
 }
 
-/** A chord as text: `Ctrl+Shift+ArrowLeft` → `Ctrl+Shift+←`. */
+/** A chord as text: `Ctrl+Shift+ArrowLeft` → `Ctrl+Shift+←`, on macOS `⇧⌘←`. */
 export function chordLabel(chord: string): string {
-  return keyCaps(chord).join('+')
+  return keyCaps(chord).join(isMac ? '' : '+')
+}
+
+/** A context text with its `{chord}`s written as key labels. */
+export function contextLabel(context: string): string {
+  return context.replace(/\{([^}]+)\}/g, (_, chord: string) => chordLabel(chord))
 }
 
 /** A command's keys for a tooltip: `Ctrl+B / F4`; empty when it has none. */
@@ -542,7 +612,7 @@ export function shortcutSections(
       id: s.id,
       label: s.label,
       chords: chordsIn(overrides, s.id),
-      ...(s.context ? { context: s.context } : {}),
+      ...(s.context ? { context: contextLabel(s.context) } : {}),
       fixed: s.fixed === true,
     }))
     return { group, label, rows: [...toolRows, ...rows] }

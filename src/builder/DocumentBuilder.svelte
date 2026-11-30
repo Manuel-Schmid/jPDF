@@ -1,5 +1,6 @@
 <script lang="ts">
   import { withShortcut } from '../core/registry/shortcuts'
+  import { primaryModifier } from '../core/platform'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
   import { actionIcons } from '../ui/actionIcons'
   import { onMount } from 'svelte'
@@ -155,7 +156,7 @@
     // The merge view handles its own keys; an open menu handles Escape and arrows.
     if (view !== 'pages' || exportOpen) return
     const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement
-    const ctrl = e.ctrlKey || e.metaKey
+    const ctrl = primaryModifier(e)
     let handled = true
     if (e.key === 'Escape') {
       if (selectedCount > 0) sel = emptySelection
