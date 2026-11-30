@@ -16,14 +16,66 @@ use crate::pdf::writer::write_incremental_with_explanations;
 /// Windows ERROR_SHARING_VIOLATION: file is open in another process.
 const SHARING_VIOLATION: i32 = 32;
 
-/// `.pdf` paths passed on the command line at startup; handed out once.
+/// PDFs to open that arrived before the frontend could take them: the
+/// command line at startup (Windows) and files macOS hands over while the
+/// app is starting (Finder, Dock). The frontend takes them once
+/// (`get_launch_files`); files opened after that are handed back by
+/// `deliver` for the caller to emit as `open-files`. One lock decides
+/// between the two, so a file arriving during startup is never lost.
 #[derive(Default)]
-pub struct LaunchFiles(pub Mutex<Vec<String>>);
+pub struct LaunchFiles(Mutex<Launch>);
+
+#[derive(Default)]
+struct Launch {
+    files: Vec<String>,
+    /// The frontend has taken the launch files and listens for `open-files`.
+    taken: bool,
+}
+
+impl LaunchFiles {
+    pub fn new(files: Vec<String>) -> LaunchFiles {
+        LaunchFiles(Mutex::new(Launch { files, taken: false }))
+    }
+
+    /// The files waiting for the frontend; later ones come from `deliver`.
+    pub fn take(&self) -> Vec<String> {
+        let mut l = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        l.taken = true;
+        std::mem::take(&mut l.files)
+    }
+
+    /// Files opened while the app runs. Queued with the launch files (None)
+    /// until the frontend has taken those; afterwards returned for the caller
+    /// to emit. None for no files.
+    pub fn deliver(&self, files: Vec<String>) -> Option<Vec<String>> {
+        if files.is_empty() {
+            return None;
+        }
+        let mut l = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if l.taken {
+            return Some(files);
+        }
+        l.files.extend(files);
+        None
+    }
+}
 
 pub fn pdf_args<I: IntoIterator<Item = String>>(args: I) -> Vec<String> {
     args.into_iter()
         .filter(|a| a.to_lowercase().ends_with(".pdf"))
         .collect()
+}
+
+/// The local `.pdf` files among `urls` (macOS hands opened files over as
+/// `file://` URLs, percent-encoded), as paths; other schemes and files are
+/// skipped.
+pub fn pdf_paths(urls: &[tauri::Url]) -> Vec<String> {
+    let paths = urls
+        .iter()
+        .filter(|u| u.scheme() == "file")
+        .filter_map(|u| u.to_file_path().ok())
+        .map(|p| p.to_string_lossy().into_owned());
+    pdf_args(paths)
 }
 
 pub fn read_file(path: &str) -> Result<Vec<u8>, AppError> {
@@ -246,7 +298,7 @@ pub async fn path_exists(path: String) -> Result<bool, AppError> {
 
 #[tauri::command]
 pub fn get_launch_files(state: State<LaunchFiles>) -> Vec<String> {
-    std::mem::take(&mut *state.0.lock().unwrap())
+    state.take()
 }
 
 #[cfg(test)]
@@ -285,8 +337,39 @@ mod tests {
 
     #[test]
     fn launch_files_taken_once() {
-        let l = LaunchFiles(Mutex::new(vec!["a.pdf".into()]));
-        assert_eq!(std::mem::take(&mut *l.0.lock().unwrap()), vec!["a.pdf"]);
-        assert!(l.0.lock().unwrap().is_empty());
+        let l = LaunchFiles::new(vec!["a.pdf".into()]);
+        assert_eq!(l.take(), vec!["a.pdf"]);
+        assert!(l.take().is_empty());
+    }
+
+    #[test]
+    fn files_opened_before_the_frontend_asked_join_the_launch_files() {
+        let l = LaunchFiles::new(vec!["a.pdf".into()]);
+        assert_eq!(l.deliver(vec!["b.pdf".into()]), None);
+        assert_eq!(l.take(), vec!["a.pdf", "b.pdf"]);
+    }
+
+    #[test]
+    fn files_opened_after_the_frontend_asked_are_handed_back_to_emit() {
+        let l = LaunchFiles::default();
+        assert!(l.take().is_empty());
+        assert_eq!(l.deliver(vec!["c.pdf".into()]), Some(vec!["c.pdf".to_string()]));
+        // Nothing is queued once taken.
+        assert!(l.take().is_empty());
+        assert_eq!(l.deliver(vec![]), None);
+    }
+
+    #[test]
+    fn pdf_paths_from_file_urls() {
+        let dir = tempfile::tempdir().unwrap();
+        // A space and a non-ASCII letter are percent-encoded in the URL.
+        let pdf = dir.path().join("My Notes ä.PDF");
+        let txt = dir.path().join("notes.txt");
+        let urls = [
+            tauri::Url::from_file_path(&pdf).unwrap(),
+            tauri::Url::from_file_path(&txt).unwrap(),
+            tauri::Url::parse("https://example.com/a.pdf").unwrap(),
+        ];
+        assert_eq!(pdf_paths(&urls), vec![pdf.to_string_lossy().into_owned()]);
     }
 }

@@ -4,6 +4,9 @@ const h = vi.hoisted(() => ({
   dragCb: null as null | ((e: { payload: unknown }) => void),
   eventCb: null as null | ((e: { payload: string[] }) => void),
   launch: [] as string[],
+  launchAsked: false,
+  /** Resolves when the `open-files` listener is registered. */
+  listening: Promise.resolve(),
   picked: null as string | string[] | null,
 }))
 
@@ -17,6 +20,7 @@ vi.mock('@tauri-apps/api/webview', () => ({
 }))
 vi.mock('@tauri-apps/api/event', () => ({
   listen: async (_n: string, cb: (e: { payload: string[] }) => void) => {
+    await h.listening
     h.eventCb = cb
     return () => {}
   },
@@ -24,7 +28,10 @@ vi.mock('@tauri-apps/api/event', () => ({
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: async () => h.picked }))
 vi.mock('../../src/core/ipc/api', async (orig) => ({
   ...(await orig<typeof import('../../src/core/ipc/api')>()),
-  getLaunchFiles: async () => h.launch,
+  getLaunchFiles: async () => {
+    h.launchAsked = true
+    return h.launch
+  },
 }))
 
 import { toasts } from '../../src/ui/toasts.svelte'
@@ -36,7 +43,26 @@ describe('fileOpening', () => {
   beforeEach(() => {
     h.dragCb = h.eventCb = null
     h.launch = []
+    h.launchAsked = false
+    h.listening = Promise.resolve()
     h.picked = null
+  })
+
+  it('asks for the launch files only once open-files is listened to', async () => {
+    // Once the launch files are taken, files opened later (Finder, a second
+    // instance) arrive only as open-files events: none may be missed.
+    let ready!: () => void
+    h.listening = new Promise((r) => (ready = r))
+    h.launch = ['l.pdf']
+    const open = vi.fn(async () => {})
+    const dispose = initFileOpening(open)
+    await flush()
+    expect(h.launchAsked).toBe(false)
+    ready()
+    await flush()
+    expect(h.launchAsked).toBe(true)
+    expect(open).toHaveBeenCalledWith('l.pdf')
+    dispose()
   })
 
   it('pdfPaths keeps only .pdf files, case-insensitively', () => {
