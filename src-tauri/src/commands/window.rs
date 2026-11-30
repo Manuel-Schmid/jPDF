@@ -70,6 +70,38 @@ pub fn window_state(window: tauri::Window, last: tauri::State<'_, LastPlacement>
     *last.0.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// `settings` (settings.json's content) with its `window` field set to `s`;
+/// `None` when it isn't a settings object (never written by the frontend
+/// yet: nothing to add a placement to).
+#[cfg(any(target_os = "macos", test))]
+fn settings_with_window(mut settings: Value, s: WindowState) -> Option<Value> {
+    let window = serde_json::to_value(s).ok()?;
+    settings.as_object_mut()?.insert("window".to_string(), window);
+    Some(settings)
+}
+
+/// macOS: writes the last placement into settings.json as the app exits.
+/// Quitting from the Dock or by logging out ends the app without closing
+/// the window, so the frontend never saves it then (see `menu.rs`). After a
+/// normal close it writes the placement the frontend just saved.
+#[cfg(target_os = "macos")]
+pub fn save_on_exit(app: &tauri::AppHandle) {
+    use tauri::Manager;
+
+    use super::settings::{load_from, save_to, settings_path};
+
+    let Some(last) = *app.state::<LastPlacement>().0.lock().unwrap_or_else(|e| e.into_inner()) else {
+        return;
+    };
+    let Ok(path) = settings_path(app) else { return };
+    let Some(updated) = load_from(&path).ok().flatten().and_then(|v| settings_with_window(v, last)) else {
+        return;
+    };
+    if let Err(e) = save_to(&path, &updated) {
+        eprintln!("Could not save the window placement: {e}");
+    }
+}
+
 /// Applies a saved state to the hidden window and shows it. Without one, or
 /// when it is off-screen now (monitor unplugged, resolution changed), the
 /// window opens at its default size, centred. Always shows the window.
@@ -299,6 +331,19 @@ mod tests {
         // Only a sliver (under 32 pt) of the title bar on screen.
         assert!(!title_bar_on_a_monitor(&state(false, 1710, 100, 1200, 800), &MONITORS[..1]));
         assert!(!title_bar_on_a_monitor(&state(false, 200, 100, 1200, 800), &[]));
+    }
+
+    #[test]
+    fn the_exit_save_sets_only_the_window_field() {
+        let settings = json!({ "version": 2, "author": "J", "window": { "maximized": false, "x": 0, "y": 0, "width": 800, "height": 600 } });
+        let s = state(true, 200, 100, 1200, 800);
+        let updated = settings_with_window(settings, s).unwrap();
+        assert_eq!(updated["author"], "J");
+        assert_eq!(updated["version"], 2);
+        assert_eq!(WindowState::from_settings(&updated), Some(s));
+        // A file that isn't a settings object gets nothing added.
+        assert_eq!(settings_with_window(json!("broken"), s), None);
+        assert_eq!(settings_with_window(json!(null), s), None);
     }
 
     /// The command's JSON is what the frontend stores and `from_settings` reads.
