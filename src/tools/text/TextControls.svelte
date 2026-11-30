@@ -47,7 +47,8 @@
       max={FONT_SIZE_MAX}
       step={1}
       value={value.fontSize}
-      format={(v) => `${v} pt`}
+      unit="pt"
+      precision={1}
       onchange={(fontSize) => onchange({ fontSize })}
       oncommit={(fontSize) => oncommit({ fontSize })}
     />
@@ -96,7 +97,7 @@
       max={100}
       step={5}
       value={Math.round(bg.opacity * 100)}
-      format={(v) => `${v}%`}
+      unit="%"
       onchange={(v) => onchange({ background: { ...bg, opacity: v / 100 } })}
       oncommit={(v) => oncommit({ background: { ...bg, opacity: v / 100 } })}
     />

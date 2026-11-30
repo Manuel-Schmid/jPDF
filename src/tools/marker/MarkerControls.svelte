@@ -30,7 +30,7 @@
   max={100}
   step={5}
   value={Math.round(value.opacity * 100)}
-  format={(v) => `${v}%`}
+  unit="%"
   onchange={(v) => onchange({ opacity: v / 100 })}
   oncommit={(v) => oncommit({ opacity: v / 100 })}
 />
@@ -41,7 +41,8 @@
     max={40}
     step={1}
     value={value.width}
-    format={(v) => `${v} pt`}
+    unit="pt"
+    precision={1}
     onchange={(width) => onchange({ width })}
     oncommit={(width) => oncommit({ width })}
   />
