@@ -3,9 +3,10 @@
 [![CI](https://github.com/Manuel-Schmid/jPDF/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Manuel-Schmid/jPDF/actions/workflows/ci.yml?query=branch%3Amain)
 [![Latest release](https://img.shields.io/github/v/release/Manuel-Schmid/jPDF)](https://github.com/Manuel-Schmid/jPDF/releases/latest)
 
-A fast, lightweight PDF annotator for Windows. Highlight, draw and type notes on
-your PDFs, press **Ctrl+S**, and the annotations are saved into the file as
-standard PDF annotations, so they show up in every other PDF viewer too.
+A fast, lightweight PDF annotator for Windows and macOS. Highlight, draw and
+type notes on your PDFs, press **Ctrl+S** (**⌘S** on a Mac), and the
+annotations are saved into the file as standard PDF annotations, so they show
+up in every other PDF viewer too.
 
 ## How to use
 
@@ -24,15 +25,16 @@ Windows 11; on Windows 10 the installer fetches it if it's missing.
 
 #### On a Mac
 
-The Mac version is new: annotating and saving work as on Windows, but some
-things still behave the Windows way (shortcuts use `Ctrl`, not `⌘`, for
-now; progress is tracked under the
-[macOS label](https://github.com/Manuel-Schmid/jPDF/labels/macOS)).
+The Mac version is new (since 1.4.0) and works like the Windows one, with Mac
+keys: shortcuts use `⌘` where Windows uses `Ctrl`. Known gaps and Mac fixes are
+tracked under the [macOS label](https://github.com/Manuel-Schmid/jPDF/labels/macOS).
 
 1. From the [latest release](https://github.com/Manuel-Schmid/jPDF/releases/latest),
    download `JuliePDF_<version>_universal.dmg` (Apple Silicon and Intel).
 2. Open it and drag **JuliePDF** into **Applications**.
 3. Open it once as described below.
+4. Open a PDF with JuliePDF: press **⌘O**, drop a PDF on its Dock icon, or
+   right-click a PDF in Finder → **Open With → JuliePDF**.
 
 #### First launch on a Mac
 
@@ -86,6 +88,10 @@ with the arrow keys (1 pt; 10 pt with `Shift`).
 | `H` / `Q` | Hide annotations / memory mode |
 | `Space` + drag | Pan |
 | `F11` | Fullscreen |
+
+On a Mac, `⌘` takes the place of `Ctrl` (`⌘S` saves, `⌘Z` undoes), tabs switch
+with `⌃Tab` (⌘Tab switches apps), and fullscreen is `⌃⌘F`. `F1` shows every
+shortcut with the keys your computer uses.
 
 Saving appends to the file (incremental update), so the original page content
 is never rewritten.

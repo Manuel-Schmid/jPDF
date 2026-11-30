@@ -186,10 +186,12 @@
   })
   /**
    * Signed in with a long-lived token JuliePDF did not save: one set as
-   * CLAUDE_CODE_OAUTH_TOKEN in the user's Windows environment (read when
+   * CLAUDE_CODE_OAUTH_TOKEN in the user's environment (read when
    * JuliePDF started). Nothing to paste then.
    */
   const envToken = $derived(ready && !token && info?.authMethod === 'oauth_token')
+  /** Where such a token comes from, as the user knows it. */
+  const envName = isMac ? 'your environment' : 'your Windows environment'
 
   // Test: one tiny request through the same path as a real generation.
   let testing = $state(false)
@@ -280,7 +282,7 @@
             ? ', checking your saved token…'
             : ', signed in with your saved token'
           : envToken
-            ? ', signed in with a token from your Windows environment'
+            ? `, signed in with a token from ${envName}`
             : ''
         : token && tokenCheck === 'failed'
           ? ', but Claude rejected the saved token'
@@ -328,7 +330,7 @@
       <!-- Signed in already: a token can still replace a sign-in that expires. -->
       <span class="label-cell">Sign-in token</span>
       {#if envToken}
-        <span class="hint-cell">From your Windows environment (CLAUDE_CODE_OAUTH_TOKEN): nothing to set up here.</span>
+        <span class="hint-cell">From {envName} (CLAUDE_CODE_OAUTH_TOKEN): nothing to set up here.</span>
       {:else if token}
         <div class="token-saved">
           <span>Saved. It keeps Claude Code signed in for a year from when you created it.</span>
