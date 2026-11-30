@@ -69,4 +69,20 @@ describe('ctrlWheelAction', () => {
     expect(ctrlWheelAction(wheel(false), false)).toBe(null)
     expect(ctrlWheelAction(wheel(false, -100), true)).toBe(null)
   })
+
+  const cmdWheel = (deltaY: number, ctrlKey = false) => new WheelEvent('wheel', { metaKey: true, ctrlKey, deltaY })
+
+  it('on macOS, ⌘ + scroll zooms, mouse wheel and touchpad alike', () => {
+    expect(ctrlWheelAction(cmdWheel(-100), false, true)).toBe('zoom')
+    expect(ctrlWheelAction(cmdWheel(-4), false, true)).toBe('zoom')
+    // Plain scrolling still scrolls; Ctrl keeps its Windows meaning.
+    expect(ctrlWheelAction(wheel(false, -4), false, true)).toBe(null)
+    expect(ctrlWheelAction(wheel(true, -10), true, true)).toBe('scroll')
+    // ⌘ and Ctrl together: as Ctrl.
+    expect(ctrlWheelAction(cmdWheel(-10, true), true, true)).toBe('scroll')
+  })
+
+  it('on Windows, the Windows key changes nothing', () => {
+    expect(ctrlWheelAction(cmdWheel(-100), false, false)).toBe(null)
+  })
 })

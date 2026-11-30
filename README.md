@@ -90,8 +90,9 @@ with the arrow keys (1 pt; 10 pt with `Shift`).
 | `F11` | Fullscreen |
 
 On a Mac, `⌘` takes the place of `Ctrl` (`⌘S` saves, `⌘Z` undoes), tabs switch
-with `⌃Tab` (⌘Tab switches apps), and fullscreen is `⌃⌘F`. `F1` shows every
-shortcut with the keys your computer uses.
+with `⌃Tab` (⌘Tab switches apps), and fullscreen is `⌃⌘F`. Zoom by pinching on
+the touchpad or with `⌘` + scroll. `F1` shows every shortcut with the keys your
+computer uses.
 
 Saving appends to the file (incremental update), so the original page content
 is never rewritten.
