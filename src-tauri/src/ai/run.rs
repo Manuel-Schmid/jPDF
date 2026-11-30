@@ -16,6 +16,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 
 use super::args::{ChildEnv, CliKind};
+#[cfg(unix)]
+use super::discover::{child_path, fallback_dirs, home_dir};
 use super::discover::Program;
 use super::events::{Event, LineSplitter, parse_line};
 use crate::error::AppError;
@@ -91,7 +93,10 @@ impl Drop for TempDir {
 
 /// Spawns `program` with `args` appended to its prefix arguments: all three
 /// standard streams piped, a fresh temp dir as working dir, the `removals`
-/// env vars removed and no console window. Shared with the model lists.
+/// env vars removed and no console window. On macOS it starts its own
+/// process group (so [`kill_tree`] reaches everything it starts) and gets
+/// the install folders added to PATH (`discover::child_path`). Shared with the model
+/// lists.
 /// `files` (plain name, bytes) are written into the temp dir before the
 /// child starts, so the CLI can open them relative to its working dir.
 pub(crate) fn spawn_cli(
@@ -131,6 +136,13 @@ pub(crate) fn spawn_with_stderr(
     for name in &env.remove {
         cmd.env_remove(name);
     }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+        let fallback = fallback_dirs(home_dir().as_deref(), None);
+        cmd.env("PATH", child_path(&program.exe, std::env::var_os("PATH").as_deref(), &fallback));
+    }
     for (name, value) in &env.set {
         cmd.env(name, value);
     }
@@ -147,6 +159,7 @@ pub(crate) fn spawn_with_stderr(
 
 /// Kills `pid` and everything it started: an npm shim's `node`, and whatever
 /// the CLI itself spawned. Errors (already gone) are ignored.
+#[cfg(windows)]
 pub(crate) fn kill_tree(pid: u32) {
     let mut cmd = Command::new("taskkill");
     cmd.args(["/T", "/F", "/PID", &pid.to_string()])
@@ -159,6 +172,24 @@ pub(crate) fn kill_tree(pid: u32) {
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
     let _ = cmd.status();
+}
+
+/// Kills the process group of `pid` (the CLI started its own, see
+/// [`spawn_with_stderr`]), so its children go too. SIGKILL straight away,
+/// like `taskkill /F` on Windows: a cancelled run's output is thrown away
+/// anyway, and a group that is already gone gives an ignored ESRCH.
+#[cfg(unix)]
+pub(crate) fn kill_tree(pid: u32) {
+    // Never 0 or negative: kill(0) and kill(-1) would signal JuliePDF's own
+    // group or every process it may signal.
+    let Ok(pgid) = libc::pid_t::try_from(pid) else { return };
+    if pgid <= 1 {
+        return;
+    }
+    // SAFETY: kill only sends a signal; it touches no memory of ours.
+    unsafe {
+        libc::kill(-pgid, libc::SIGKILL);
+    }
 }
 
 #[derive(Default)]
@@ -537,6 +568,65 @@ pub(crate) fn output_within(program: &Program, args: &[String], env: &ChildEnv, 
     // Bounded: the process exited or was just force-killed.
     let _ = child.wait();
     out
+}
+
+#[cfg(all(test, unix))]
+mod unix_tests {
+    use super::*;
+
+    fn alive(pid: libc::pid_t) -> bool {
+        // SAFETY: signal 0 only checks that the process exists.
+        unsafe { libc::kill(pid, 0) == 0 }
+    }
+
+    #[test]
+    fn kill_tree_takes_the_clis_children_too() {
+        // The "CLI" starts a child of its own and reports its pid.
+        let p = Program {
+            exe: "/bin/sh".into(),
+            prefix_args: vec!["-c".into(), "sleep 30 & echo $!; wait".into()],
+        };
+        let (mut child, dir) = spawn_cli(&p, &[], &ChildEnv::default(), &[]).unwrap();
+        let mut line = String::new();
+        BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+        let grandchild: libc::pid_t = line.trim().parse().unwrap();
+        assert!(alive(grandchild));
+
+        kill_tree(child.id());
+        let status = child.wait().unwrap();
+        assert!(!status.success());
+        // The orphaned sleep is reaped by launchd / init shortly after.
+        let t = Instant::now();
+        while alive(grandchild) && t.elapsed() < Duration::from_secs(5) {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!alive(grandchild), "the CLI's child survived the cancel");
+        let path = dir.0.clone();
+        drop(dir);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn kill_tree_never_signals_its_own_group() {
+        // 0 and 1 would mean JuliePDF's own group or every process: refused.
+        kill_tree(0);
+        kill_tree(1);
+        kill_tree(u32::MAX);
+    }
+
+    #[test]
+    fn the_cli_runs_with_the_install_folders_on_path() {
+        let p = Program { exe: "/bin/sh".into(), prefix_args: vec!["-c".into(), "echo \"$PATH\"".into()] };
+        let (mut child, _dir) = spawn_cli(&p, &[], &ChildEnv::default(), &[]).unwrap();
+        let mut out = String::new();
+        child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
+        child.wait().unwrap();
+        let dirs: Vec<&str> = out.trim().split(':').collect();
+        assert!(dirs.contains(&"/opt/homebrew/bin"), "{out}");
+        assert!(dirs.contains(&"/usr/local/bin"), "{out}");
+        // The CLI's own folder.
+        assert!(dirs.contains(&"/bin"), "{out}");
+    }
 }
 
 #[cfg(all(test, windows))]
