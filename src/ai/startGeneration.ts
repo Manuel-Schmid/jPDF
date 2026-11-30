@@ -1,15 +1,17 @@
 /**
  * Starting a generation from the UI: asks before overwriting existing
  * explanations, then loads the generation code (only now: nothing of it
- * loads while AI features are unused) and runs it with the local CLI.
- * This file must keep no static import of generate.ts, cliGenerator.ts,
- * cliCache.ts or cliIpc.ts, since the (eagerly loaded) status bar reaches it.
+ * loads while AI features are unused) and runs it with the local CLI or an
+ * AI chat. This file must keep no static import of generate.ts,
+ * cliGenerator.ts, chatGenerator.ts, cliCache.ts or cliIpc.ts, since the
+ * (eagerly loaded) status bar reaches it.
  */
 import type { DocumentSession } from '../core/session/session.svelte'
 import { hasAnyExplanation } from '../core/session/explanations'
 import type { Preferences } from '../core/settings/preferences'
 import { generationAction } from './action'
 import type { CliConfig } from './cliIpc'
+import type { AiConfig, ChatConfig } from './config'
 import type { Revision } from './prompt'
 import { generationRuns } from './runs.svelte'
 
@@ -18,14 +20,21 @@ type PictureMode = Preferences['aiPictures']
 
 export interface StartDeps {
   confirm(message: string, confirmLabel: string): Promise<boolean>
+  /** Saves the document (the AI chat reads the file); default: the app's save. */
+  save?(session: DocumentSession): Promise<boolean>
+  /** Remembers whether the PDF is attached to the AI chat; default: the preference. */
+  setChatAttach?(attach: boolean): void
 }
 
+/** What an AI chat run may ask (a CLI run asks nothing once started); confirm defaults to the app's dialog. */
+export type ChatDeps = Partial<StartDeps>
+
 /** "Add/Regenerate explanations": the whole document, after confirming an overwrite. */
-export async function startGeneration(session: DocumentSession, config: CliConfig, deps: StartDeps, pictures: PictureMode = 'useful'): Promise<void> {
+export async function startGeneration(session: DocumentSession, config: AiConfig, deps: StartDeps, pictures: PictureMode = 'useful'): Promise<void> {
   if (generationRuns.isActive(session.id)) return
   const action = generationAction(hasAnyExplanation(session.explanations))
   if (action.confirm && !(await deps.confirm(action.confirm, 'Regenerate'))) return
-  await run(session, config, pictures)
+  await (config.cli === 'chat' ? runChat(session, config, deps) : run(session, config, pictures))
 }
 
 /**
@@ -36,22 +45,105 @@ export async function startGeneration(session: DocumentSession, config: CliConfi
  */
 export async function regeneratePage(
   session: DocumentSession,
-  config: CliConfig,
+  config: AiConfig,
   index: number,
   instruction: string | null = null,
   pictures: PictureMode = 'useful',
+  deps: ChatDeps = {},
 ): Promise<void> {
   if (generationRuns.isActive(session.id) || !session.pages[index]) return
   const revision: Revision = { instruction: instruction?.trim() || null, current: session.explanations[index]?.text || null }
-  await run(session, config, pictures, [index], revision)
+  await (config.cli === 'chat' ? runChat(session, config, deps, [index], revision) : run(session, config, pictures, [index], revision))
 }
 
 /** Retry: the pages a stopped run is missing, continuing from the first one (with a one-page run's instruction). */
-export async function retryGeneration(session: DocumentSession, config: CliConfig, pictures: PictureMode = 'useful'): Promise<void> {
+export async function retryGeneration(session: DocumentSession, config: AiConfig, pictures: PictureMode = 'useful', deps: ChatDeps = {}): Promise<void> {
   const stopped = generationRuns.get(session.id)
   const pages = stopped?.retry ?? []
   if (pages.length === 0 || generationRuns.isActive(session.id)) return
-  await run(session, config, pictures, pages, stopped?.revision?.revision)
+  const revision = stopped?.revision?.revision
+  await (config.cli === 'chat' ? runChat(session, config, deps, pages, revision) : run(session, config, pictures, pages, revision))
+}
+
+/**
+ * Whether the file on disk has the pages the session shows, in the same
+ * order (rotation aside): only then do page positions sent to a chat that
+ * reads the file name the same pages. Annotation changes don't matter.
+ */
+export function fileMatchesPages(session: Pick<DocumentSession, 'path' | 'pages' | 'doc'>): boolean {
+  return (
+    session.path !== '' &&
+    session.pages.length === session.doc.numPages &&
+    session.pages.every((p, i) => p.kind === 'source' && p.source === i)
+  )
+}
+
+/** Asked before a chat reads a file whose pages differ from the session's. */
+export const SAVE_FIRST =
+  'The AI chat reads the PDF file, so the file must have the pages you see here. Save your page changes first?'
+
+async function defaultConfirm(message: string, label: string): Promise<boolean> {
+  const { confirmAction } = await import('../ui/ConfirmDialog.svelte')
+  return confirmAction(message, label)
+}
+
+async function defaultSave(session: DocumentSession): Promise<boolean> {
+  const { saveSession } = await import('../app/saveFlow')
+  return saveSession(session)
+}
+
+async function defaultSetChatAttach(attach: boolean): Promise<void> {
+  const { settings } = await import('../core/settings/settings.svelte')
+  settings.setPreference('aiChatAttach', attach)
+}
+
+/**
+ * A run through an AI chat (see chatGenerator.ts). With the PDF attached
+ * the file must match the session first (saving if the user agrees). When
+ * the user switches between attaching and pasting text in the dialog, the
+ * choice is remembered and the run starts again that way.
+ */
+async function runChat(session: DocumentSession, config: ChatConfig, deps: ChatDeps, pages?: number[], revision?: Revision): Promise<void> {
+  const id = session.id
+  if (config.attach && !fileMatchesPages(session)) {
+    if (!(await (deps.confirm ?? defaultConfirm)(SAVE_FIRST, 'Save and continue'))) return
+    const saved = await (deps.save ?? defaultSave)(session)
+    // Still different (the save failed or was refused): never send positions against another file.
+    if (!saved || !fileMatchesPages(session) || generationRuns.isActive(id)) return
+  }
+  const controller = new AbortController()
+  generationRuns.update(id, {
+    status: 'preparing', done: 0, total: session.pages.length, message: null, retry: [], controller,
+    revision: revision && pages?.length === 1 ? { page: pages[0], revision } : null,
+  })
+  const ours = () => generationRuns.get(id)?.controller === controller
+  let switched = false
+  try {
+    const [{ generateExplanations }, { chatGenerator, chatLimits }] = await Promise.all([import('./generate'), import('./chatGenerator')])
+    if (!ours()) return
+    const generator = chatGenerator({
+      attach: config.attach,
+      filePath: session.path,
+      fileName: session.fileName,
+      name: config.name,
+    })
+    await generateExplanations(session, generator, { pages, limits: chatLimits(config.attach), controller, revision })
+    switched = generator.switched
+  } catch (e) {
+    if (ours() && generationRuns.isActive(id)) {
+      generationRuns.update(id, { status: 'stopped', message: 'Could not start generating explanations.', retry: pages ?? [], controller: null })
+    }
+    throw e
+  }
+  if (!switched) return
+  const attach = !config.attach
+  if (deps.setChatAttach) deps.setChatAttach(attach)
+  else await defaultSetChatAttach(attach)
+  // The switch is offered only before the run's first answer, so nothing
+  // arrived yet: the same pages start again (a full run plans its pages
+  // anew, as attaching explains pages without text and pasting text skips them).
+  if (generationRuns.isActive(id)) return
+  await runChat(session, { ...config, attach }, deps, pages, revision)
 }
 
 /** Resolves when `p` settles or `signal` aborts, whichever comes first (never rejects). */

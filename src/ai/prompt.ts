@@ -189,3 +189,46 @@ export function selectionPrompt(input: SelectionInput): string {
   )
   return parts.join('\n\n')
 }
+
+/** The system prompt's sentence about what the model gets, which a chat with the PDF attached replaces. */
+export const CONTEXT_SENTENCE = 'You get the text of the whole document for context, and pictures of some pages.'
+const FILE_SENTENCE = 'The document is attached as a PDF file: read its text and look at its pages, pictures included.'
+
+/**
+ * One text to paste into an AI chat, which has no system prompt field: the
+ * instructions, then the request. `attached`: the PDF is attached to the
+ * chat, so the instructions say so instead of promising page text.
+ */
+export function chatPrompt(system: string, user: string, attached: boolean): string {
+  const instructions = attached ? system.replace(CONTEXT_SENTENCE, FILE_SENTENCE) : system
+  return `${instructions}\n\n${user}`
+}
+
+/** A request to a chat with the PDF attached: which pages, by position in the file. */
+export interface AttachedInput {
+  /** Page positions in the file to explain (1-based), ascending. */
+  pages: readonly number[]
+  /** The file's page count. */
+  total: number
+  /** The attached file's name, so the model can tell it has the right one. */
+  fileName: string
+  revision?: Revision | null
+}
+
+/**
+ * The user message for a chat that has the PDF attached: no page text (the
+ * file carries it, and the prompt stays short enough to paste), pages named
+ * by their position in the file rather than the numbers printed on them,
+ * and the page count as a check that the right file is attached.
+ */
+export function attachedPrompt(input: AttachedInput): string {
+  const { pages, total, fileName } = input
+  const which = pages.length === total ? `all ${total} pages` : pages.length === 1 ? `page ${pages[0]}` : `pages ${pageRanges(pages)}`
+  const ask =
+    `Explain ${which} of the attached PDF file "${fileName}" (one JSON line per page: ${pages.length} lines). ` +
+    `The file has ${total} pages. Page numbers are positions in the file (page 1 is the first page of the file), ` +
+    'not the numbers printed on the slides. ' +
+    `If the attached file does not have ${total} pages, answer only that the wrong file seems to be attached.`
+  const note = input.revision ? revisionNote(input.revision) : ''
+  return note ? `${ask}\n\n${note}` : ask
+}

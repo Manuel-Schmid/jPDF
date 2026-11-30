@@ -108,9 +108,14 @@ export const PREFERENCES = {
   penSideButton: oneOf(PEN_BUTTON_ACTIONS, DEFAULT_PEN_BUTTONS.side),
   /** What the pen's eraser end, or a second button reported as one, does (Settings → Toolbar). */
   penEraserButton: oneOf(PEN_BUTTON_ACTIONS, DEFAULT_PEN_BUTTONS.end),
-  /** Page explanations through a local AI CLI (Settings → AI); off until the user turns it on. */
+  /** Page explanations through a local AI CLI or any AI chat (Settings → AI); off until the user turns it on. */
   aiEnabled: flag(false),
-  aiCli: oneOf(['claude', 'codex'], 'claude'),
+  /** Who writes them: Claude Code, Codex, or any AI chat by copy & paste ('chat'). */
+  aiCli: oneOf(['claude', 'codex', 'chat'], 'claude'),
+  /** The AI chat's name, recorded with its explanations (e.g. "Gemini"); empty: "chat". */
+  aiChatName: text('', 40),
+  /** Whether the PDF is attached to the AI chat (false: the prompt carries the page text instead). */
+  aiChatAttach: flag(true),
   aiClaudeModel: text('opus', 200),
   aiClaudeEffort: text('medium', 20),
   /** Empty: the CLI's own default model. */

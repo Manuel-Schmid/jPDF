@@ -5,6 +5,7 @@
   import { guardBrowserBehavior } from './app/browserGuard'
   import ConfirmClose from './app/ConfirmClose.svelte'
   import ConfirmDialog from './ui/ConfirmDialog.svelte'
+  import { chatDialog } from './ai/chatRequest.svelte'
   import RestorePrompt, { askToRestore } from './app/RestorePrompt.svelte'
   import { recovery, restoreRecovered, trackPointerDown } from './app/recovery.svelte'
   import { deleteRecovery, fileStamp, listRecovery, readRecoveryImage } from './core/ipc/api'
@@ -605,6 +606,12 @@
 </div>
 <ConfirmClose />
 <ConfirmDialog />
+<!-- The AI chat dialog (copy & paste) loads only once a chat run asks something. -->
+{#if chatDialog.pending}
+  {#await import('./ai/ChatDialog.svelte') then { default: ChatDialog }}
+    <ChatDialog />
+  {/await}
+{/if}
 <RestorePrompt />
 <UpdatePrompt />
 {#if settingsOpen}

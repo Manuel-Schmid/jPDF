@@ -8,7 +8,7 @@
   import type { DocumentSession } from '../core/session/session.svelte'
   import { toasts } from '../ui/toasts.svelte'
   import { generationAction } from './action'
-  import type { CliConfig } from './cliIpc'
+  import type { AiConfig } from './config'
   import type { Preferences } from '../core/settings/preferences'
   import { generationRuns } from './runs.svelte'
   import { retryGeneration, startGeneration } from './startGeneration'
@@ -27,7 +27,7 @@
     confirm,
   }: {
     session: DocumentSession
-    config: CliConfig
+    config: AiConfig
     /** Which pages get a picture (the Page pictures setting). */
     pictures?: Preferences['aiPictures']
     /** Whether the chosen model reads pictures (false: only text is sent; unknown counts as yes). */
@@ -38,7 +38,7 @@
   const run = $derived(generationRuns.get(session.id))
   const action = $derived(generationAction(hasAnyExplanation(session.explanations)))
 
-  const cliName = $derived(config.cli === 'codex' ? 'Codex' : 'Claude')
+  const cliName = $derived(config.cli === 'codex' ? 'Codex' : config.cli === 'chat' ? 'chat' : 'Claude')
 
   // "Starting <CLI>…" covers only the CLI's start-up: a first request can
   // take minutes, and by then "Explaining 0/N" says more. A boolean derived,
@@ -53,6 +53,20 @@
     return () => clearTimeout(timer)
   })
   const cliTitle = $derived(config.cli === 'codex' ? 'Codex CLI' : 'Claude Code')
+  /** The button's tooltip: what runs, and what leaves the computer. */
+  const startTitle = $derived(
+    config.cli === 'chat'
+      ? `${action.label} with your AI chat by copy & paste (AI, Beta): ${
+          config.attach ? 'you attach the PDF to the chat' : "you paste the document's text into the chat"
+        }`
+      : `${action.label} with ${cliTitle}, ${config.model || 'default model'} (AI, Beta): ${
+          readsPictures
+            ? "the document's text and page pictures are sent to the provider"
+            : "only the document's text is sent to the provider (this model can't read pictures)"
+        }`,
+  )
+  /** In a chat run the user is the one working: the dialog shows the request, not a spinner count. */
+  const waitingForChat = $derived(config.cli === 'chat' && run?.status === 'running' && run.done === 0)
 
   function report(e: unknown) {
     console.error('Could not start the explanation generation', e)
@@ -67,6 +81,8 @@
       ? `Preparing pages ${run.done}/${run.total}`
       : run.pictures
         ? `Preparing pictures ${run.pictures.done}/${run.pictures.total}`
+        : waitingForChat
+        ? 'Waiting for the chat…'
         : run.done === 0 && starting
         ? `Starting ${cliName}…`
         : `Explaining ${run.done}/${run.total}`}
@@ -96,9 +112,7 @@
   <button
     type="button"
     class="text"
-    title="{action.label} with {cliTitle}, {config.model || 'default model'} (AI, Beta): {readsPictures
-      ? "the document's text and page pictures are sent to the provider"
-      : "only the document's text is sent to the provider (this model can't read pictures)"}"
+    title={startTitle}
     onclick={() => startGeneration(session, config, { confirm }, pictures).catch(report)}
   >
     <Sparkles size={14} /> {action.label}

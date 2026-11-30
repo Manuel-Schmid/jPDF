@@ -395,3 +395,20 @@ describe('Settings → AI panel', () => {
     })
   })
 })
+
+describe('AiSettingsPanel with any AI chat', () => {
+  it('looks for no CLI, and offers attaching the PDF and the chat name', async () => {
+    ipc.cliInfo.mockClear()
+    const store = new SettingsStore({ load: async () => null, save: async () => {} }, createToolRegistry())
+    store.setPreference('aiEnabled', true)
+    store.setPreference('aiCli', 'chat')
+    render(AiSettingsPanel, { props: { store } })
+    expect(screen.getByText(/attach this PDF and paste the prompt/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Test' })).toBeNull()
+    expect(screen.queryByLabelText('Model')).toBeNull()
+    await fireEvent.change(screen.getByLabelText('Chat name'), { target: { value: ' Gemini ' } })
+    expect(store.data.preferences.aiChatName).toBe('Gemini')
+    expect(ipc.cliInfo).not.toHaveBeenCalled()
+    cleanup()
+  })
+})

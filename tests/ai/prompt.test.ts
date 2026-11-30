@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SYSTEM_PROMPT, pageRanges, revisionNote, userPrompt, type PromptInput } from '../../src/ai/prompt'
+import { attachedPrompt, chatPrompt, CONTEXT_SENTENCE, SYSTEM_PROMPT, pageRanges, revisionNote, userPrompt, type PromptInput } from '../../src/ai/prompt'
 
 const pg = (...n: number[]) => n.map((page) => ({ page, text: `text ${page}` }))
 
@@ -110,5 +110,34 @@ describe('pageRanges', () => {
   it('names the context around one missing page as two runs', () => {
     const pages = [1, 2, 3, 4, ...Array.from({ length: 51 }, (_, i) => i + 6)]
     expect(pageRanges(pages)).toBe('1–4, 6–56')
+  })
+})
+
+describe('chat prompts', () => {
+  it('the sentence a chat with the PDF attached replaces is in the system prompt', () => {
+    expect(SYSTEM_PROMPT).toContain(CONTEXT_SENTENCE)
+    const attached = chatPrompt(SYSTEM_PROMPT, 'Explain page 1.', true)
+    expect(attached).not.toContain(CONTEXT_SENTENCE)
+    expect(attached).toContain('The document is attached as a PDF file')
+    expect(attached.endsWith('\n\nExplain page 1.')).toBe(true)
+  })
+
+  it('pasting text keeps the instructions as they are', () => {
+    expect(chatPrompt(SYSTEM_PROMPT, 'u', false)).toBe(`${SYSTEM_PROMPT}\n\nu`)
+  })
+
+  it('names pages by position in the file, gives the page count and sends no text', () => {
+    const p = attachedPrompt({ pages: [1, 2, 3, 5], total: 40, fileName: 'L3.pdf' })
+    expect(p).toContain('Explain pages 1–3, 5 of the attached PDF file "L3.pdf" (one JSON line per page: 4 lines).')
+    expect(p).toContain('The file has 40 pages.')
+    expect(p).toContain('not the numbers printed on the slides')
+    expect(attachedPrompt({ pages: [1, 2], total: 2, fileName: 'a.pdf' })).toContain('Explain all 2 pages')
+    expect(attachedPrompt({ pages: [7], total: 9, fileName: 'a.pdf' })).toContain('Explain page 7 ')
+  })
+
+  it('a revision adds the current explanation and the request', () => {
+    const p = attachedPrompt({ pages: [7], total: 9, fileName: 'a.pdf', revision: { instruction: 'Simpler', current: 'Old.' } })
+    expect(p).toContain('Old.')
+    expect(p).toContain('Simpler')
   })
 })
