@@ -34,8 +34,6 @@
     oncommit(r.style, r.memory)
   }
 
-  const pct = (v: number) => `${v}%`
-  const pt = (v: number) => `${v} pt`
   const stroke = $derived(strokeOnly ? 'Line' : 'Border')
 </script>
 
@@ -66,7 +64,8 @@
       max={20}
       step={0.5}
       value={b.width}
-      format={pt}
+      unit="pt"
+      precision={1}
       onchange={(width) => onchange({ ...style, border: { ...b, width } })}
       oncommit={(width) => commit({ ...style, border: { ...b, width } })}
     />
@@ -76,7 +75,7 @@
       max={100}
       step={5}
       value={Math.round(b.opacity * 100)}
-      format={pct}
+      unit="%"
       onchange={(v) => onchange({ ...style, border: { ...b, opacity: v / 100 } })}
       oncommit={(v) => commit({ ...style, border: { ...b, opacity: v / 100 } })}
     />
@@ -108,7 +107,7 @@
       max={100}
       step={5}
       value={Math.round(f.opacity * 100)}
-      format={pct}
+      unit="%"
       onchange={(v) => onchange({ ...style, fill: { ...f, opacity: v / 100 } })}
       oncommit={(v) => commit({ ...style, fill: { ...f, opacity: v / 100 } })}
     />
