@@ -22,6 +22,35 @@ standard PDF annotations, so they show up in every other PDF viewer too.
 Requires Windows 10 or 11 (64-bit). The WebView2 runtime it uses ships with
 Windows 11; on Windows 10 the installer fetches it if it's missing.
 
+#### On a Mac
+
+The Mac version is new: annotating and saving work as on Windows, but some
+things still behave the Windows way (shortcuts use `Ctrl`, not `⌘`, for
+now; progress is tracked under the
+[macOS label](https://github.com/Manuel-Schmid/jPDF/labels/macOS)).
+
+1. From the [latest release](https://github.com/Manuel-Schmid/jPDF/releases/latest),
+   download `JuliePDF_<version>_universal.dmg` (Apple Silicon and Intel).
+2. Open it and drag **JuliePDF** into **Applications**.
+3. Open it once as described below.
+
+#### First launch on a Mac
+
+The Mac app isn't notarized by Apple (that needs a paid developer account),
+so macOS blocks it the first time. Allow it once; after that it opens
+normally, and updates install without this step.
+
+- If macOS says it **can't verify** JuliePDF: click **Done**, open **System
+  Settings → Privacy & Security**, scroll down and click **Open Anyway** next
+  to JuliePDF, then confirm.
+- If macOS says JuliePDF **is damaged and can't be opened**: nothing is
+  broken, macOS says this about downloaded apps it can't verify. Open
+  **Terminal** and run:
+
+  ```sh
+  xattr -cr /Applications/JuliePDF.app
+  ```
+
 ### Updates
 
 JuliePDF checks for a new version a few seconds after it starts and asks
@@ -69,7 +98,7 @@ Needs [Node.js](https://nodejs.org/) and [Rust](https://rustup.rs/) (plus the
 ```powershell
 npm ci
 npm run tauri dev     # run in development
-npm run tauri build   # installer in src-tauri/target/release/bundle/nsis/
+npm run tauri build   # installer in src-tauri/target/release/bundle/nsis/ (.dmg in bundle/dmg/ on a Mac)
 ```
 
 Tests: `npx vitest run` (TypeScript) and `cargo test` in `src-tauri/` (Rust).
@@ -88,8 +117,19 @@ Releases are built, signed and published by GitHub Actions
    git push origin v1.2.3
    ```
 
-The workflow checks that the tag matches the version, then publishes the
-release with the installer, its `.sig` and `latest.json`. The release notes
+The workflow checks that the tag matches the version and creates a draft
+release. It builds the Windows installer, then the universal macOS app
+(`.dmg` to install, `.app.tar.gz` for updates), each with its `.sig`, and
+adds both to one `latest.json`. Only when `latest.json` has a signed entry
+for Windows and both Mac architectures does it publish the release, which
+installed copies then update to. If a job fails, the draft stays unpublished
+and nobody sees it: fix the cause and re-run the failed jobs, or delete the
+draft and the tag and tag again.
+
+The Mac app is ad-hoc signed (`signingIdentity: "-"` in
+`src-tauri/tauri.macos.conf.json`), not signed with an Apple Developer ID or
+notarized, hence the [first-launch steps](#first-launch-on-a-mac). The
+updater's own signature (below) covers both platforms. The release notes
 (`scripts/releaseNotes.ts`) list the user-facing commits on `main` since the
 previous tag and are shown in the update prompt. Preview them with
 `node scripts/releaseNotes.ts v1.2.3` once the tag exists locally.

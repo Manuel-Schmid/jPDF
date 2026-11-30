@@ -143,8 +143,9 @@ matters for agents:
   then the tag `vx.y.z` pushed on its merge commit. The tag runs
   `.github/workflows/release.yml`, which fails if the tag and version differ.
 - Never create, edit or upload release assets by hand: the workflow publishes
-  the installer, its `.sig` and `latest.json` together, and installed copies
-  trust only that set.
+  the Windows installer, the macOS app, their `.sig` files and one
+  `latest.json` together (as a draft until all are there), and installed
+  copies trust only that set.
 - Release notes (shown in the update prompt) are the squash-merge subjects on
   `main` since the previous tag, without `chore:`, `docs:`, `test:`, `ci:`,
   `build:`, `refactor:` and `style:` ones (`scripts/releaseNotes.ts`). So

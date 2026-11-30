@@ -1,6 +1,12 @@
 # Builds, signs and publishes a release when a version tag (v1.2.3) is pushed;
-# see README → Releasing. The release gets the installer, its signature and
-# latest.json, which installed copies read to find and verify updates.
+# see README → Releasing. The release gets the Windows installer, the macOS
+# app (.dmg, and .app.tar.gz for updates), their signatures and latest.json,
+# which installed copies read to find and verify updates.
+#
+# The release stays a draft until every build is on it: installed copies read
+# releases/latest, which never points at a draft, so nobody is offered a
+# release that is still missing a platform. If a job fails, delete the draft
+# and push the tag again (see README → Releasing).
 name: Release
 
 on:
@@ -10,10 +16,16 @@ on:
 permissions:
   contents: write
 
+env:
+  TAG: ${{ github.ref_name }}
+
 jobs:
-  release:
-    name: Build and publish
-    runs-on: windows-latest
+  prepare:
+    name: Draft release
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.draft.outputs.id }}
+      notes: ${{ steps.notes.outputs.body }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,10 +39,59 @@ jobs:
         shell: pwsh
         run: |
           $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
-          if ("v$version" -ne '${{ github.ref_name }}') {
-            throw "Tag ${{ github.ref_name }} does not match version $version in src-tauri/tauri.conf.json"
+          if ("v$version" -ne $env:TAG) {
+            throw "Tag $env:TAG does not match version $version in src-tauri/tauri.conf.json"
           }
 
+      # The notes script only uses Node built-ins: no npm ci needed here.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # Plain-text notes (scripts/releaseNotes.ts): the builds pass them to
+      # tauri-action as `notes` in latest.json, which the in-app update prompt
+      # shows. The release page gets them plus the first-launch note for Macs,
+      # which doesn't belong in the update prompt.
+      - name: Release notes
+        id: notes
+        run: |
+          node scripts/releaseNotes.ts "$TAG" > notes.txt
+          {
+            echo 'body<<RELEASE_NOTES_EOF'
+            cat notes.txt
+            echo 'RELEASE_NOTES_EOF'
+          } >> "$GITHUB_OUTPUT"
+          {
+            cat notes.txt
+            echo
+            echo '---'
+            echo
+            echo '**Windows:** download `JuliePDF_*_x64-setup.exe`. **Mac:** download `JuliePDF_*_universal.dmg`.'
+            echo 'The Mac app isn'\''t notarized by Apple: the first time you open it, see [First launch on a Mac](https://github.com/${{ github.repository }}#first-launch-on-a-mac).'
+          } > body.md
+
+      # A draft left by an earlier, failed run of this tag is reused, so
+      # re-running the workflow works.
+      - name: Create the draft release
+        id: draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          id=$(gh api "repos/${{ github.repository }}/releases" --paginate \
+            --jq ".[] | select(.tag_name == \"$TAG\" and .draft) | .id" | head -n1)
+          if [ -z "$id" ]; then
+            id=$(gh api "repos/${{ github.repository }}/releases" -X POST \
+              -f tag_name="$TAG" -f name="JuliePDF $TAG" -F body=@body.md \
+              -F draft=true --jq .id)
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+  windows:
+    name: Build for Windows
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -40,20 +101,6 @@ jobs:
         with:
           workspaces: src-tauri
       - run: npm ci
-
-      # Plain-text notes (scripts/releaseNotes.ts): tauri-action uses them as
-      # the release body and as `notes` in latest.json, which the in-app
-      # update prompt shows.
-      - name: Release notes
-        id: notes
-        shell: bash
-        run: |
-          {
-            echo 'body<<RELEASE_NOTES_EOF'
-            node scripts/releaseNotes.ts '${{ github.ref_name }}'
-            echo 'RELEASE_NOTES_EOF'
-          } >> "$GITHUB_OUTPUT"
-
       - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -61,11 +108,71 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: JuliePDF ${{ github.ref_name }}
-          releaseBody: ${{ steps.notes.outputs.body }}
-          releaseDraft: false
+          releaseId: ${{ needs.prepare.outputs.release_id }}
+          # Only `notes` in latest.json: the release body is set by `prepare`.
+          releaseBody: ${{ needs.prepare.outputs.notes }}
           uploadUpdaterJson: true
           updaterJsonPreferNsis: true
           # Signed update artifacts only here, so local builds need no key.
           args: --config src-tauri/tauri.release.conf.json
+
+  # After Windows, not alongside it: tauri-action reads the release's
+  # latest.json, adds its platforms and uploads it again, so two jobs doing
+  # that at once could drop each other's entries.
+  macos:
+    name: Build for macOS
+    needs: [prepare, windows]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      # One universal app for Apple Silicon and Intel Macs.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      # Ad-hoc signed, not notarized (no Apple Developer account, see
+      # tauri.macos.conf.json and README → First launch on a Mac).
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          releaseId: ${{ needs.prepare.outputs.release_id }}
+          releaseBody: ${{ needs.prepare.outputs.notes }}
+          uploadUpdaterJson: true
+          args: --target universal-apple-darwin --config src-tauri/tauri.release.conf.json
+
+  publish:
+    name: Check and publish
+    needs: [prepare, windows, macos]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RELEASE: repos/${{ github.repository }}/releases/${{ needs.prepare.outputs.release_id }}
+    steps:
+      # Every platform installed copies ask for must be in latest.json, with
+      # a signature, before the release becomes the one they read.
+      - name: latest.json lists every platform
+        run: |
+          asset=$(gh api "$RELEASE/assets" --jq '.[] | select(.name == "latest.json") | .id')
+          [ -n "$asset" ] || { echo "latest.json is missing from the release"; exit 1; }
+          gh api -H 'Accept: application/octet-stream' \
+            "repos/${{ github.repository }}/releases/assets/$asset" > latest.json
+          cat latest.json
+          for p in windows-x86_64 darwin-aarch64 darwin-x86_64; do
+            jq -e --arg p "$p" '.platforms[$p].signature | length > 0' latest.json > /dev/null \
+              || { echo "latest.json has no signed entry for $p"; exit 1; }
+          done
+          jq -e --arg v "${TAG#v}" '.version == $v' latest.json > /dev/null \
+            || { echo "latest.json is not for version ${TAG#v}"; exit 1; }
+
+      - name: Publish the release
+        run: gh api "$RELEASE" -X PATCH -F draft=false -f make_latest=true --silent

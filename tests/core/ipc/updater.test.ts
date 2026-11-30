@@ -2,10 +2,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const check = vi.fn()
 vi.mock('@tauri-apps/plugin-updater', () => ({ check: (...args: unknown[]) => check(...args) }))
+const invoke = vi.fn()
+vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(...args) }))
 
 import { checkRelease, downloadProgress } from '../../../src/core/ipc/updater'
 
-beforeEach(() => check.mockReset())
+beforeEach(() => {
+  check.mockReset()
+  invoke.mockReset()
+})
 
 describe('downloadProgress', () => {
   it('reports the received fraction of the announced size', () => {
@@ -49,8 +54,20 @@ describe('checkRelease', () => {
     expect(progress.mock.calls.map((c) => c[0])).toEqual([0, 1])
     await u.install()
     expect(install).toHaveBeenCalledOnce()
+    // macOS keeps running the old version after the install: restart into the new one.
+    expect(invoke).toHaveBeenCalledWith('restart_app')
+    expect(install.mock.invocationCallOrder[0]).toBeLessThan(invoke.mock.invocationCallOrder[0])
 
     check.mockResolvedValue({ version: '1.0.5', body: '   ', download, install })
     expect((await checkRelease())!.notes).toBeUndefined()
+  })
+
+  it('does not restart when the install failed', async () => {
+    const install = vi.fn(async () => {
+      throw new Error('disk full')
+    })
+    check.mockResolvedValue({ version: '1.0.4', body: '', download: vi.fn(), install })
+    await expect((await checkRelease())!.install()).rejects.toThrow('disk full')
+    expect(invoke).not.toHaveBeenCalled()
   })
 })
