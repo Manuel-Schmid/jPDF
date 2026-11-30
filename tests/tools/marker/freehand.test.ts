@@ -96,6 +96,22 @@ describe('marker freehand handler', () => {
       expect(committed()[0].blend).toBe('normal')
     })
 
+    it('a wide stroke along large bold text on light paper keeps multiply', () => {
+      // Dark stems 10 client px wide every 25 (40% ink), light paper between.
+      const el = document.createElement('div')
+      el.append(fakeCanvas((x) => (x % 50 < 20 ? 30 : 230)).canvas)
+      document.body.append(el)
+      document.elementsFromPoint = () => [el]
+      // Width 14 at zoom 3: a 42 px band, as wide as the heading's line.
+      const zoomed = (pdf: Point, x: number) => ({ ...ev(pdf, at(x, 20)), vp: { scale: 3 } as never })
+      const { handler, committed } = setup()
+      // Every point on a stem centre (client x 105 + 25i).
+      handler.onPointerDown!(zoomed([0, 0], 105))
+      for (let x = 130; x <= 280; x += 25) handler.onPointerMove!(zoomed([x / 10, 0], x))
+      handler.onPointerUp!(zoomed([30, 0], 305))
+      expect(committed()[0]).toMatchObject({ blend: 'multiply', opacity: 0.4 })
+    })
+
     it('a white page keeps multiply at the set opacity', () => {
       page(-1)
       const { handler, committed } = setup()

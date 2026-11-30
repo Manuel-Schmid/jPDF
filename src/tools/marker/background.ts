@@ -28,19 +28,42 @@ export const DARK_OPACITY_FACTOR = 0.4
 /** Most patches read per mark. */
 export const MAX_SAMPLES = 16
 /**
- * Patch edge (CSS px; canvas px follow the render scale, 3..16): its median
- * is the background unless glyph ink covers most of the patch.
+ * Smallest patch edge (CSS px; canvas px follow the render scale): its median
+ * is the background unless glyph ink covers most of the patch. Body text.
  */
 export const PATCH_CSS_PX = 6
+/**
+ * Patch edge per CSS px of line height (see patchForHeight): large or bold
+ * text has stems wider than PATCH_CSS_PX, so a fixed patch on a stem reads
+ * the ink, not the paper (a heading on light paper then counted as dark).
+ * A patch over half the line spans stems and the gaps between them.
+ */
+export const PATCH_PER_LINE = 0.6
+/** Largest patch edge (CSS px). */
+export const MAX_PATCH_CSS_PX = 32
+/** Most pixels read along a patch edge: larger patches are read with a stride. */
+const MAX_PATCH_STEPS = 24
 
 /** Relative luminance of 8-bit sRGB values (Rec. 709 weights), 0..1. */
 export const luminance = (r: number, g: number, b: number): number =>
   (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
 
-/** Median luminance of RGBA pixels. */
-export function medianLuminance(rgba: ArrayLike<number>): number {
+/**
+ * Median luminance of RGBA pixels; with `width` and `step` > 1, of every
+ * `step`-th pixel in each direction of a `width`-pixel-wide image.
+ */
+export function medianLuminance(rgba: ArrayLike<number>, width = 0, step = 1): number {
   const l: number[] = []
-  for (let i = 0; i + 3 < rgba.length; i += 4) l.push(luminance(rgba[i], rgba[i + 1], rgba[i + 2]))
+  if (step <= 1 || width <= 0) {
+    for (let i = 0; i + 3 < rgba.length; i += 4) l.push(luminance(rgba[i], rgba[i + 1], rgba[i + 2]))
+  } else {
+    const height = Math.floor(rgba.length / 4 / width)
+    for (let y = 0; y < height; y += step)
+      for (let x = 0; x < width; x += step) {
+        const i = (y * width + x) * 4
+        l.push(luminance(rgba[i], rgba[i + 1], rgba[i + 2]))
+      }
+  }
   if (l.length === 0) return 1
   l.sort((a, b) => a - b)
   return l[l.length >> 1]
@@ -60,6 +83,18 @@ export function spread<T>(items: readonly T[], max: number): T[] {
   const out: T[] = []
   for (let i = 0; i < max; i++) out.push(items[Math.round((i * (items.length - 1)) / (max - 1))])
   return out
+}
+
+/** Patch edge (CSS px) for text `height` CSS px high: PATCH_PER_LINE of it, within PATCH_CSS_PX..MAX_PATCH_CSS_PX. */
+export function patchForHeight(height: number): number {
+  if (!Number.isFinite(height)) return PATCH_CSS_PX
+  return Math.min(MAX_PATCH_CSS_PX, Math.max(PATCH_CSS_PX, Math.round(height * PATCH_PER_LINE)))
+}
+
+/** Patch edge (CSS px) for marking text in these line boxes: by their median height (mixed sizes: the usual one). */
+export function patchFor(rects: readonly ScreenRect[]): number {
+  const heights = rects.map((r) => r.bottom - r.top).filter((h) => h > 0).sort((a, b) => a - b)
+  return heights.length === 0 ? PATCH_CSS_PX : patchForHeight(heights[heights.length >> 1])
 }
 
 /** Sample points (client px) inside text line boxes: background between glyphs, upper part and middle. */
@@ -114,12 +149,13 @@ export function pageCanvasAt(x: number, y: number): HTMLCanvasElement | null {
 
 /**
  * Whether `canvas` is dark under the client points (at most MAX_SAMPLES of
- * them, a PATCH_CSS_PX square each). Null when nothing could be read: no canvas or
- * 2D context, or every point off the canvas.
+ * them, a `patchCss` CSS px square each: see patchFor for text). Null when
+ * nothing could be read: no canvas or 2D context, or every point off the canvas.
  */
 export function sampleDark(
   canvas: HTMLCanvasElement | null,
   points: readonly Point[],
+  patchCss = PATCH_CSS_PX,
 ): boolean | null {
   if (!canvas || canvas.width === 0 || canvas.height === 0) return null
   const box = canvas.getBoundingClientRect()
@@ -133,8 +169,12 @@ export function sampleDark(
   if (!ctx) return null
   const sx = canvas.width / box.width
   const sy = canvas.height / box.height
-  const size = Math.min(16, Math.max(3, Math.round(PATCH_CSS_PX * sx)), canvas.width, canvas.height)
+  const css = Math.min(MAX_PATCH_CSS_PX, Math.max(PATCH_CSS_PX, patchCss))
+  // Canvas px follow the render scale: at least 3, at most what a 3× render gives.
+  const size = Math.min(MAX_PATCH_CSS_PX * 3, Math.max(3, Math.round(css * sx)), canvas.width, canvas.height)
   const half = size >> 1
+  // A large patch is read with a stride: at most MAX_PATCH_STEPS² pixels each.
+  const step = Math.ceil(size / MAX_PATCH_STEPS)
   const patches: number[] = []
   for (const [cx, cy] of spread(points, MAX_SAMPLES)) {
     const x = Math.floor((cx - box.left) * sx)
@@ -143,7 +183,7 @@ export function sampleDark(
     const px = Math.min(Math.max(0, x - half), canvas.width - size)
     const py = Math.min(Math.max(0, y - half), canvas.height - size)
     try {
-      patches.push(medianLuminance(ctx.getImageData(px, py, size, size).data))
+      patches.push(medianLuminance(ctx.getImageData(px, py, size, size).data, size, step))
     } catch {
       return null
     }

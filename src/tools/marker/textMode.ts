@@ -6,7 +6,7 @@ import { toasts } from '../../ui/toasts.svelte'
 import { listenForTextSelection as onTextSelected, markupFromSelection } from '../shared/textMarkup'
 import type { MarkerSettings } from './settings'
 import { highlightsCommand } from './merging'
-import { canvasOf, markStyle, rectSamples, sampleDark } from './background'
+import { canvasOf, markStyle, patchFor, rectSamples, sampleDark } from './background'
 
 export const FALLBACK_HINT = 'markerFallback'
 export const FALLBACK_MESSAGE = 'No selectable text on this page — using freehand marker'
@@ -28,7 +28,7 @@ export function listenForTextSelection(ctx: ToolContext, settings: () => MarkerS
         // On a dark page multiply would vanish: normal blend, lower opacity
         // (read once per page here, at commit). Light pages keep the default
         // (no `blend`: multiply).
-        const dark = sampleDark(canvasOf(layer.parentElement), rectSamples(rects)) === true
+        const dark = sampleDark(canvasOf(layer.parentElement), rectSamples(rects), patchFor(rects)) === true
         const look = markStyle(dark, s.opacity)
         return {
           id: newId(),
