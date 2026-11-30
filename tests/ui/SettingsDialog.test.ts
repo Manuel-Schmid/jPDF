@@ -20,6 +20,15 @@ const selectedTab = () =>
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
 
+/**
+ * The AI and Shortcuts panels are imported when their tab opens, which in a
+ * test compiles them on the spot: more than waitFor's default second when a
+ * full run keeps every worker busy (#209). Real time, even with fake timers;
+ * the tests get room for it beyond vitest's own 5 s default.
+ */
+const LAZY_PANEL = { timeout: 5000 }
+const LAZY_TEST_MS = 10_000
+
 describe('SettingsDialog', () => {
   it('groups settings into seven categories; clicking one shows only its panel', async () => {
     setup()
@@ -60,17 +69,17 @@ describe('SettingsDialog', () => {
     await fireEvent.click(screen.getByRole('tab', { name: 'AI (Beta)' }))
     expect(selectedTab()).toBe('AI (Beta)')
     expect(screen.getByRole('tabpanel', { name: 'AI (Beta)' })).toBeTruthy()
-    await vi.waitFor(() => expect(screen.getByRole('radiogroup', { name: 'Page explanations' })).toBeTruthy())
-  })
+    await vi.waitFor(() => expect(screen.getByRole('radiogroup', { name: 'Page explanations' })).toBeTruthy(), LAZY_PANEL)
+  }, LAZY_TEST_MS)
 
   it('has a Shortcuts tab whose list loads on demand, and can open on it', async () => {
     setup('shortcuts')
     expect(selectedTab()).toBe('Shortcuts')
     // Focus starts on the selected tab, not on the first one (out of the Tab order).
     expect(document.activeElement?.textContent?.trim()).toBe('Shortcuts')
-    await vi.waitFor(() => expect(screen.getByRole('heading', { name: 'Files & tabs' })).toBeTruthy())
+    await vi.waitFor(() => expect(screen.getByRole('heading', { name: 'Files & tabs' })).toBeTruthy(), LAZY_PANEL)
     expect(screen.getByText('Open a PDF')).toBeTruthy()
-  })
+  }, LAZY_TEST_MS)
 
   it('shows the theme choice with Dark checked by default', () => {
     setup()
