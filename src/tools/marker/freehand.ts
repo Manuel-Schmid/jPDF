@@ -5,7 +5,7 @@ import type { PagePointerEvent, ToolContext, ToolHandler } from '../../core/regi
 import { createStrokeCapture, straightLine } from '../shared/strokeCapture'
 import type { MarkerSettings } from './settings'
 import { markerStrokeCommand } from './merging'
-import { MAX_SAMPLES, bandSamples, markStyle, pageCanvasAt, sampleDark, spread } from './background'
+import { MAX_SAMPLES, bandSamples, markStyle, pageCanvasAt, patchForHeight, sampleDark, spread } from './background'
 
 export { straightLine }
 
@@ -60,7 +60,8 @@ export function createFreehandHandler(ctx: ToolContext, settings: () => MarkerSe
       // The press and the band around it (half the stroke width each way).
       radius = (settings().width * (e.vp.scale ?? 1)) / 2
       const r = radius
-      dark = sampleDark(canvas, [...bandSamples([p], r), [p[0] - r, p[1]], [p[0] + r, p[1]]]) === true
+      // Patches sized to the band, which is about as high as the text it marks.
+      dark = sampleDark(canvas, [...bandSamples([p], r), [p[0] - r, p[1]], [p[0] + r, p[1]]], patchForHeight(2 * r)) === true
       capture.onPointerDown!(e)
     },
     onPointerMove(e) {
@@ -72,7 +73,11 @@ export function createFreehandHandler(ctx: ToolContext, settings: () => MarkerSe
         client.push(at(e))
         // Spread over the stroke first, then each kept point's band: the
         // whole length is sampled, not just its start.
-        const confirmed = sampleDark(canvas, bandSamples(spread(client, Math.ceil(MAX_SAMPLES / 3)), radius))
+        const confirmed = sampleDark(
+          canvas,
+          bandSamples(spread(client, Math.ceil(MAX_SAMPLES / 3)), radius),
+          patchForHeight(2 * radius),
+        )
         if (confirmed !== null) dark = confirmed
       }
       client = []

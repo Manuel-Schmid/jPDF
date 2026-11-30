@@ -121,6 +121,24 @@ describe('marker text mode', () => {
     expect(h.opacity).toBe(0.4)
   })
 
+  it('large bold text on light paper: multiply (glyph stems are not a dark background)', () => {
+    // A 40 px heading line: dark stems 10 client px wide every 25 (40% ink),
+    // placed so the line's sample points fall on stems.
+    const a = layer(0, [{ text: 'Lernziele heute', rect: [5, 0, 405, 40] }])
+    const page = document.createElement('div')
+    page.append(fakeCanvas((x) => (x % 50 < 20 ? 30 : 230)).canvas, a.el)
+    document.body.append(page)
+    cleanup.push(a.unregister)
+    const { handler, committed } = setup()
+    cleanup.push(() => handler.onDeactivate!())
+    pointerDown(a.el.firstChild as Element)
+    select(a.el.firstChild!.firstChild!, 0, a.el.firstChild!.firstChild!, 9)
+    pointerUp()
+    const [h] = committed() as HighlightAnnotation[]
+    expect(h).not.toHaveProperty('blend')
+    expect(h.opacity).toBe(0.4)
+  })
+
   it('a selection across two pages commits one command with one highlight per page', () => {
     const a = layer(0, [
       { text: 'Hello ', rect: [10, 100, 50, 110] },
