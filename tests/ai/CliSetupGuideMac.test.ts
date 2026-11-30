@@ -12,7 +12,7 @@ vi.mock('../../src/core/ipc/clipboard', () => clipboard)
 vi.mock('../../src/core/ipc/api', () => ({ openUrl: vi.fn(async () => {}) }))
 
 import CliSetupGuide from '../../src/ai/CliSetupGuide.svelte'
-import { CLI_SETUP, TERMINAL } from '../../src/ai/cliSetup'
+import { CLI_SETUP, setupTokenCommand, signInCommand, TERMINAL } from '../../src/ai/cliSetup'
 
 const MISSING: CliInfo = { found: false, path: null, version: null, signedIn: null, authMethod: null, desktop: false }
 const SIGNED_OUT: CliInfo = { found: true, path: '/Users/j/.local/bin/claude', version: '2.1.331', signedIn: false, authMethod: null, desktop: false }
@@ -58,6 +58,19 @@ describe('the AI setup guide on macOS', () => {
     expect(within(g).getByText('claude setup-token')).toBeTruthy()
     expect(within(g).getByText('claude auth login')).toBeTruthy()
     expect(g.textContent).not.toContain('PowerShell')
+  })
+
+  it("calls the desktop app's copy by its full path, quoted for Terminal", () => {
+    const exe = '/Users/j/Library/Application Support/Claude/claude-code/2.1.247/claude.app/Contents/MacOS/claude'
+    const app: CliInfo = { ...SIGNED_OUT, path: exe, desktop: true }
+    expect(setupTokenCommand(app)).toBe(`'${exe}' setup-token`)
+    expect(signInCommand(app)).toBe(`'${exe}' auth login`)
+    // A quote in the path (in the user's name) is escaped the shell's way.
+    expect(setupTokenCommand({ ...app, path: "/Users/o'neil/claude" })).toBe(`'/Users/o'\\''neil/claude' setup-token`)
+    const g = guide('claude', app)
+    expect(g.textContent).toContain('the copy inside the Claude desktop app')
+    expect(within(g).getByText(`'${exe}' setup-token`)).toBeTruthy()
+    expect(g.textContent).not.toContain('& "')
   })
 
   it("the token field says the browser's code goes into the Terminal window", async () => {
