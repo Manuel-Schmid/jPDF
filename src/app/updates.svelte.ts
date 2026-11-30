@@ -7,7 +7,7 @@ export interface AvailableUpdate {
   notes?: string
   /** Downloads the installer and checks its signature; `progress` gets 0..1, or null while the size is unknown. */
   download(progress: (fraction: number | null) => void): Promise<void>
-  /** Runs the downloaded installer; on Windows the app exits as it starts. */
+  /** Installs the download and ends the app: Windows exits as the installer starts, macOS restarts into the new version. */
   install(): Promise<void>
 }
 

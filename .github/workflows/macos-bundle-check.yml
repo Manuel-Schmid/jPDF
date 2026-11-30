@@ -1,0 +1,33 @@
+# TEMPORARY (PR for #182, removed before merge): builds the universal macOS
+# bundle the release workflow will build, without uploading anything or using
+# secrets, to check bundling and the ad-hoc signature before a real release.
+name: macOS bundle check
+
+on:
+  pull_request:
+
+jobs:
+  bundle:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: npm run tauri build -- --target universal-apple-darwin
+      - name: Inspect the bundle
+        run: |
+          cd src-tauri/target/universal-apple-darwin/release/bundle
+          ls -la macos dmg
+          codesign -dv --verbose=2 macos/JuliePDF.app 2>&1
+          codesign --verify --deep --strict --verbose=2 macos/JuliePDF.app
+          lipo -info macos/JuliePDF.app/Contents/MacOS/*
+          plutil -p macos/JuliePDF.app/Contents/Info.plist | grep -E "CFBundle(Identifier|ShortVersionString|DocumentTypes)|LSMinimumSystemVersion" -A1
