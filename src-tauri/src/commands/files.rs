@@ -115,7 +115,13 @@ pub fn save_to_path_with_explanations(
 
 /// Atomically replaces `target` with `bytes`: temp file in the target's
 /// directory, flushed, then renamed over it. On any error `target` is left untouched.
+/// A read-only `target` is refused on every platform: Windows won't rename
+/// over it, but macOS checks only the directory and would replace it (and
+/// drop its read-only flag), so this checks the flag itself first.
 pub fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), AppError> {
+    if std::fs::metadata(target).is_ok_and(|m| m.permissions().readonly()) {
+        return Err(write_error(target, io::ErrorKind::PermissionDenied.into()));
+    }
     let dir = match target.parent() {
         Some(d) if !d.as_os_str().is_empty() => d,
         _ => Path::new("."),

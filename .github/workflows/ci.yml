@@ -1,5 +1,6 @@
-# Runs the same checks a contributor runs locally (see AGENTS.md), on Windows
-# because the app and its PDF backend only target Windows.
+# Runs the same checks a contributor runs locally (see AGENTS.md), on Windows,
+# the main platform. The Rust backend is also checked on macOS so the macOS
+# build doesn't quietly break; the TypeScript checks are platform-independent.
 name: CI
 
 on:
@@ -29,6 +30,25 @@ jobs:
   backend:
     name: Rust (clippy + cargo test)
     runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: src-tauri
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+
+  # A separate job, not a matrix of `backend`: a matrix would rename the
+  # Windows check that the CI ruleset requires by name.
+  backend-macos:
+    name: Rust on macOS (clippy + cargo test)
+    runs-on: macos-latest
     defaults:
       run:
         working-directory: src-tauri

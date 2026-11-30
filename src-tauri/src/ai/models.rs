@@ -289,7 +289,10 @@ mod tests {
         assert!(serde_json::to_string(&m).unwrap().contains(r#""isDefault":true"#));
     }
 
+    /// Windows only for now: the timeout kills the CLI with `taskkill`, which
+    /// macOS lacks (process-group kill on macOS: #188).
     #[test]
+    #[cfg(windows)]
     fn a_silent_cli_times_out_with_the_readable_message() {
         let p = Program {
             exe: "cmd.exe".into(),
@@ -314,13 +317,22 @@ mod tests {
         let answer = dir.join("answer.jsonl");
         std::fs::write(&noise, "warning: something\r\n".repeat(50_000)).unwrap();
         std::fs::write(&answer, format!("{}\n", one_line(CLAUDE))).unwrap();
-        let p = Program {
-            exe: "cmd.exe".into(),
-            prefix_args: vec![
-                "/C".into(),
-                // `rem` swallows the model-list arguments appended after it.
-                format!("type {} 1>&2 & type {} & rem", noise.display(), answer.display()),
-            ],
+        let p = if cfg!(windows) {
+            Program {
+                exe: "cmd.exe".into(),
+                prefix_args: vec![
+                    "/C".into(),
+                    // `rem` swallows the model-list arguments appended after it.
+                    format!("type {} 1>&2 & type {} & rem", noise.display(), answer.display()),
+                ],
+            }
+        } else {
+            Program {
+                exe: "sh".into(),
+                // The model-list arguments appended after the script become
+                // its `$0`, `$1` … and are ignored.
+                prefix_args: vec!["-c".into(), format!("cat '{}' 1>&2; cat '{}'", noise.display(), answer.display())],
+            }
         };
         let r = fetch_models(&p, CliKind::Claude, &ChildEnv::default(), Duration::from_secs(10));
         let _ = std::fs::remove_dir_all(&dir);
