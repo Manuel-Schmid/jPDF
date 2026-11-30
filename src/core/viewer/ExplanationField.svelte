@@ -196,7 +196,7 @@
       <textarea
         aria-label={label}
         placeholder="Write what this page says…"
-        spellcheck="true"
+        spellcheck="false"
         style:height="{FIELD_BODY}px"
         value={text}
         oninput={(e) => (draft = e.currentTarget.value)}
