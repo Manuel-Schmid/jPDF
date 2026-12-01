@@ -5,6 +5,18 @@ export interface TextLayerPage {
   /** 0-based, matches Annotation.page. */
   page: number
   toPdf(clientX: number, clientY: number): Point
+  /** PDF space → client coordinates (the inverse of toPdf). */
+  toClient?(x: number, y: number): Point
+  /**
+   * Where the selected characters `start`..`end` of a text node of this
+   * layer really are on the page: the start of the first and the end of the
+   * last non-blank one on the baseline, in PDF space (see glyphs.ts), or
+   * null when unknown (not loaded yet, or no glyph matched). The first call
+   * starts loading the page's glyphs.
+   */
+  textEdges?(node: Text, start: number, end: number): [Point, Point] | null
+  /** Starts loading what textEdges needs (once), e.g. when a selection starts. */
+  prepareTextEdges?(): void
   /**
    * The text of the page's text boxes (FreeText), stacked above the page's
    * own text layer (see FreeTextLayer): a drag that starts there stays in
