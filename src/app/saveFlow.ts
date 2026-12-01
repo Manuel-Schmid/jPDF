@@ -253,6 +253,16 @@ export async function confirmCloseAll(sessions: readonly DocumentSession[]): Pro
   return true
 }
 
+/**
+ * Save as the user means it (Ctrl+S, the status bar, the tab menu): commits
+ * an open edit, then writes only if that left anything unsaved. True when
+ * nothing is left unsaved.
+ */
+export async function saveChanges(s: DocumentSession): Promise<boolean> {
+  s.commitPendingEdit()
+  return !s.dirty || (await saveSession(s))
+}
+
 /** Registers `file.save` (Ctrl+S) and `file.saveAs` (Ctrl+Shift+S). */
 export function registerSaveCommands(
   active: () => DocumentSession | null,
@@ -267,8 +277,7 @@ export function registerSaveCommands(
       enabled,
       run: async () => {
         const s = active()
-        s?.commitPendingEdit()
-        if (s?.dirty) await saveSession(s)
+        if (s) await saveChanges(s)
       },
     }),
     bindShortcut(keybindings, 'file.save'),
