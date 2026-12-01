@@ -144,6 +144,12 @@ describe('SettingsDialog', () => {
     expect(screen.getByRole('button', { name: /^Default/ }).getAttribute('aria-pressed')).toBe('true')
   })
 
+  it('offers sharing the toolbar as a code below the presets', () => {
+    setup('toolbar')
+    expect(screen.getByRole('button', { name: 'Copy toolbar code' })).toBeTruthy()
+    expect(screen.getByRole('textbox', { name: 'Paste a toolbar code' })).toBeTruthy()
+  })
+
   it('picking a preset replaces the toolbar, saves, and its toast can undo it', async () => {
     const { store, save } = setup('toolbar')
     await store.load()
