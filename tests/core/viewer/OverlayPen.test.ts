@@ -64,6 +64,9 @@ function penHover(type = 'pointermove', over: Record<string, unknown> = {}) {
 
 afterEach(() => vi.restoreAllMocks())
 
+/** The side button like the right mouse button (no longer the default). */
+const AUTO = { side: 'auto', end: 'eraser' } as const
+
 describe('Overlay: pen eraser end', () => {
   it('erases with the pen eraser, whatever the tool, not reaching the tool or the right-button eraser', async () => {
     const tool = spy()
@@ -101,23 +104,23 @@ describe('Overlay: pen eraser end', () => {
     expect(tool.events).toEqual([])
   })
 
-  it('the barrel button still acts as the right button (temporary eraser)', async () => {
+  it('on Auto, the barrel button still acts as the right button (temporary eraser)', async () => {
     const eraser = spy()
     const penEraser = spy()
-    const { svg } = mount({ tool: null, eraser: eraser.handler, penEraser: penEraser.handler })
+    const { svg } = mount({ tool: null, eraser: eraser.handler, penEraser: penEraser.handler, penButtons: AUTO })
     await fireEvent.pointerDown(svg, { pointerType: 'pen', button: 2, buttons: 2, pointerId: 7, clientX: 20, clientY: 20 })
     await fireEvent.pointerUp(svg, { pointerType: 'pen', button: 2, buttons: 0, pointerId: 7, clientX: 20, clientY: 20 })
     expect(eraser.kinds()).toEqual(['down', 'up'])
     expect(penEraser.events).toEqual([])
   })
-  describe('with a text-selecting tool (marker text mode, underline, strike-out)', () => {
+  describe('with a text-selecting tool (marker text mode, underline, strike-out) and the side button on Auto', () => {
     const textTool = (): ToolHandler => ({ textSelection: () => ({ color: null }) })
     const side = (over: Record<string, unknown> = {}) => ({ pointerType: 'pen', button: 2, buttons: 2, pointerId: 7, clientX: 20, clientY: 20, ...over })
 
     it('the barrel button erases with the pen eraser, on the text too, and opens no page menu', async () => {
       const onpagemenu = vi.fn()
       const penEraser = spy()
-      const { svg, page, text } = mount({ tool: textTool(), eraser: null, penEraser: penEraser.handler, onpagemenu })
+      const { svg, page, text } = mount({ tool: textTool(), eraser: null, penEraser: penEraser.handler, penButtons: AUTO, onpagemenu })
       const unregister = registerTextLayer(text, { page: 0, toPdf: (x, y) => [x, y] })
       const bubbled = vi.fn()
       page.addEventListener('pointerdown', bubbled)
@@ -133,7 +136,7 @@ describe('Overlay: pen eraser end', () => {
 
     it('letting go of the barrel button with the tip still down ends the erase', async () => {
       const penEraser = spy()
-      const { svg } = mount({ tool: textTool(), eraser: null, penEraser: penEraser.handler })
+      const { svg } = mount({ tool: textTool(), eraser: null, penEraser: penEraser.handler, penButtons: AUTO })
       await fireEvent.pointerDown(svg, side())
       await fireEvent.pointerMove(svg, side({ button: -1, buttons: 1, clientX: 40 }))
       expect(penEraser.kinds()).toEqual(['down', 'up'])

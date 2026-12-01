@@ -13,7 +13,7 @@ describe('penButtonAction', () => {
   const pen = (button: number, buttons: number) => ({ pointerType: 'pen', button, buttons })
   const erase = (button: 'end' | 'side') => ({ button, action: 'erase' })
 
-  describe('by default (side: auto, eraser end: eraser)', () => {
+  describe('by default (side: lasso, eraser end: eraser)', () => {
     it("erases with the pen's eraser end whatever the tool", () => {
       expect(penButtonAction(pen(5, 32), false)).toEqual(erase('end'))
       expect(penButtonAction(pen(5, 32), true)).toEqual(erase('end'))
@@ -21,10 +21,9 @@ describe('penButtonAction', () => {
       expect(penButtonAction(pen(-1, 32), true)).toEqual(erase('end'))
     })
 
-    it("erases with the pen's side button in text-selecting tools only", () => {
-      expect(penButtonAction(pen(2, 2), true)).toEqual(erase('side'))
-      // Other tools: the temporary eraser or the page menu, as before.
-      expect(penButtonAction(pen(2, 2), false)).toBeNull()
+    it("lassoes with the pen's side button whatever the tool", () => {
+      expect(penButtonAction(pen(2, 2), false)).toEqual({ button: 'side', action: 'lasso' })
+      expect(penButtonAction(pen(2, 2), true)).toEqual({ button: 'side', action: 'lasso' })
     })
 
     it('leaves the pen tip, the mouse and touch alone', () => {
@@ -43,6 +42,13 @@ describe('penButtonAction', () => {
       expect(penButtonAction(pen(2, 2), textSelecting, { side: 'eraser', end: 'lasso' })).toEqual(erase('side'))
       expect(penButtonAction(pen(5, 32), textSelecting, { side: 'eraser', end: 'lasso' })).toEqual({ button: 'end', action: 'lasso' })
     }
+  })
+
+  it("a side button on auto erases in text-selecting tools only", () => {
+    const auto = { side: 'auto', end: 'eraser' } as const
+    expect(penButtonAction(pen(2, 2), true, auto)).toEqual(erase('side'))
+    // Other tools: the temporary eraser or the page menu, like the right mouse button.
+    expect(penButtonAction(pen(2, 2), false, auto)).toBeNull()
   })
 
   it('an eraser end on auto erases', () => {
