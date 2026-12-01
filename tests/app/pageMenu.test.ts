@@ -360,3 +360,36 @@ describe('pageMenuItems explanations', () => {
     expect(pageMenuItems(1, actions()).some((i) => /explanation/i.test(i.label))).toBe(false)
   })
 })
+
+describe('pageMenuItems page clipboard', () => {
+  const clipboard = (count: number) => ({ count, copy: vi.fn(), paste: vi.fn() })
+  const labels = (count: number) =>
+    pageMenuItems(3, actions(), undefined, undefined, undefined, undefined, clipboard(count)).map((i) => i.label)
+
+  it('offers "Copy page" after "Duplicate page", and "Paste" only while pages are copied', () => {
+    expect(labels(0).slice(2, 4)).toEqual(['Duplicate page 3', 'Copy page 3'])
+    expect(labels(0)).not.toContain('Paste page after page 3')
+    expect(labels(1).slice(2, 5)).toEqual(['Duplicate page 3', 'Copy page 3', 'Paste page after page 3'])
+    expect(labels(2)).toContain('Paste 2 pages after page 3')
+  })
+
+  it('copies the clicked page and pastes after it (0-based)', () => {
+    const c = clipboard(1)
+    const items = pageMenuItems(3, actions(), undefined, undefined, undefined, undefined, c)
+    item(items, 'Copy page 3').run()
+    item(items, 'Paste page after page 3').run()
+    expect(c.copy).toHaveBeenCalledWith(2)
+    expect(c.paste).toHaveBeenCalledWith(2)
+    expect(item(items, 'Copy page 3').icon).toBe(actionIcons.copyPage)
+    expect(item(items, 'Paste page after page 3').icon).toBe(actionIcons.pastePage)
+  })
+
+  it('reports a failed paste with a toast', async () => {
+    const c = clipboard(1)
+    c.paste.mockRejectedValue(new Error('gone'))
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    item(pageMenuItems(1, actions(), undefined, undefined, undefined, undefined, c), 'Paste page after page 1').run()
+    await vi.waitFor(() => expect(toasts.items.at(-1)?.message).toBe('Could not paste the page'))
+    err.mockRestore()
+  })
+})

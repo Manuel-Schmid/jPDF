@@ -59,6 +59,9 @@ describe('sourceViewport', () => {
 
 describe('renderKey', () => {
   const src = (source: number, rotate = 0): PageEntry => ({ kind: 'source', source, rotate })
+  const foreign = (file: string): PageEntry => ({
+    kind: 'foreign', file, source: 0, rotate: 0, fileRotate: 0, width: 10, height: 20, box: [0, 0, 10, 20],
+  })
 
   it('differs per rotation, source, annotation drawing and position', () => {
     const keys = [
@@ -68,6 +71,9 @@ describe('renderKey', () => {
       renderKey('s', 1, 1.5, src(0), false),
       renderKey('s', 2, 1.5, src(0), true),
       renderKey('s', 1, 1.5, { kind: 'blank', width: 10, height: 20, rotate: 0 }, true),
+      // A page of another file: never the file page with the same index.
+      renderKey('s', 1, 1.5, foreign('src1'), true),
+      renderKey('s', 1, 1.5, foreign('src2'), true),
     ]
     expect(new Set(keys).size).toBe(keys.length)
   })

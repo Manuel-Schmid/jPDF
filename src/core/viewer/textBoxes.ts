@@ -71,7 +71,8 @@ export function createTextLookup(
   return (page, p, tolerance) => {
     const entry = pages()?.[page]
     if (!entry) return null
-    if (entry.kind === 'blank') return false
+    // Empty pages and pages of another file (pasted, see TextLayer) have no text.
+    if (entry.kind !== 'source') return false
     const boxes = loaded.get(entry)
     if (boxes === undefined) {
       const pending = getPage(entry.source)

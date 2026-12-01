@@ -1,6 +1,8 @@
 import type { PageViewport, PDFPageProxy } from 'pdfjs-dist'
 import { normalizeRotation } from '../geometry/textLayout'
 import type { PageEntry } from '../session/pages'
+import { pageSourceDoc } from './pageSources'
+import type { PdfDoc } from './pdfEngine'
 
 /**
  * How a page of the page list is displayed: page components take the entry
@@ -12,7 +14,24 @@ export function entryOf(pageNumber: number, entry: PageEntry | undefined): PageE
 }
 
 /**
- * Viewport of a source entry: the file page's own /Rotate plus the entry's
+ * The pdf.js document an entry's page is in: `doc` (the session's) for a
+ * page of the file, the page source's for a page of another file (loaded on
+ * first use, see pageSources); null for an empty page.
+ */
+export function entryDoc(doc: PdfDoc, entry: PageEntry): Promise<PdfDoc> | null {
+  if (entry.kind === 'blank') return null
+  return entry.kind === 'foreign' ? pageSourceDoc(entry.file) : Promise.resolve(doc)
+}
+
+/** The pdf.js page an entry shows, with its document (see entryDoc); null for an empty page. */
+export async function entryPage(doc: PdfDoc, entry: PageEntry): Promise<{ doc: PdfDoc; page: PDFPageProxy } | null> {
+  if (entry.kind === 'blank') return null
+  const d = entry.kind === 'foreign' ? await pageSourceDoc(entry.file) : doc
+  return { doc: d, page: await d.getPage(entry.source + 1) }
+}
+
+/**
+ * Viewport of a source (or foreign) entry: the file page's own /Rotate plus the entry's
  * extra rotation (the default viewport when there is none).
  */
 export function sourceViewport(page: PDFPageProxy, entry: PageEntry, scale: number): PageViewport {
@@ -71,9 +90,12 @@ export function blankViewport(width: number, height: number, scale: number, rota
  * the page part (see RenderCache) from the rest.
  */
 export function renderKey(cacheId: string, pageNumber: number, rs: number, entry: PageEntry, annotations: boolean): string {
+  const r = normalizeRotation(entry.rotate)
   const what =
     entry.kind === 'source'
-      ? `s${entry.source}r${normalizeRotation(entry.rotate)}`
-      : `b${entry.width}x${entry.height}r${normalizeRotation(entry.rotate)}`
+      ? `s${entry.source}r${r}`
+      : entry.kind === 'foreign'
+        ? `f${entry.file}p${entry.source}r${r}`
+        : `b${entry.width}x${entry.height}r${r}`
   return `${cacheId}:${pageNumber}@${rs}#${what}${annotations ? '' : 'n'}`
 }

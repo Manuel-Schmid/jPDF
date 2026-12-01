@@ -7,11 +7,12 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::error::AppError;
-use crate::pdf::dto::{AnnotationDto, DeleteRef, DocumentData, ExplanationDto, PageOrder, PageSpec};
-use crate::pdf::export::without_annotations;
+use super::page_sources::PageSourceStore;
+use crate::pdf::dto::{AnnotationDto, DeleteRef, DocumentData, ExplanationDto, PageOrder, PageSources, PageSpec};
+use crate::pdf::export::without_annotations_from;
 use crate::pdf::load_document;
 use crate::pdf::merge::merge_loaded;
-use crate::pdf::writer::write_incremental_with_explanations;
+use crate::pdf::writer::write_incremental_from;
 
 /// Windows ERROR_SHARING_VIOLATION: file is open in another process.
 const SHARING_VIOLATION: i32 = 32;
@@ -165,8 +166,24 @@ pub fn save_to_path_with_explanations(
     orders: &[PageOrder],
     explanations: Option<&[Option<ExplanationDto>]>,
 ) -> Result<SaveResult, AppError> {
+    save_to_path_from(source, target, upserts, deletes, pages, orders, explanations, &PageSources::new())
+}
+
+/// `save_to_path_with_explanations` whose page plan may have pages pasted
+/// from other documents, imported from `sources`.
+#[allow(clippy::too_many_arguments)]
+pub fn save_to_path_from(
+    source: &Path,
+    target: &Path,
+    upserts: &[AnnotationDto],
+    deletes: &[DeleteRef],
+    pages: Option<&[PageSpec]>,
+    orders: &[PageOrder],
+    explanations: Option<&[Option<ExplanationDto>]>,
+    sources: &PageSources,
+) -> Result<SaveResult, AppError> {
     let original = read_file(&source.to_string_lossy())?;
-    let (bytes, refs) = write_incremental_with_explanations(&original, upserts, deletes, pages, orders, explanations)?;
+    let (bytes, refs) = write_incremental_from(&original, upserts, deletes, pages, orders, explanations, sources)?;
     write_atomic(target, &bytes)?;
     Ok(SaveResult { refs })
 }
@@ -222,8 +239,20 @@ pub fn export_to_path(
     flattened: &[AnnotationDto],
     pages: Option<&[PageSpec]>,
 ) -> Result<(), AppError> {
+    export_to_path_from(source, target, flattened, pages, &PageSources::new())
+}
+
+/// `export_to_path` whose page plan may have pages pasted from other
+/// documents, imported from `sources`.
+pub fn export_to_path_from(
+    source: &Path,
+    target: &Path,
+    flattened: &[AnnotationDto],
+    pages: Option<&[PageSpec]>,
+    sources: &PageSources,
+) -> Result<(), AppError> {
     let original = read_file(&source.to_string_lossy())?;
-    write_atomic(target, &without_annotations(&original, flattened, pages)?)
+    write_atomic(target, &without_annotations_from(&original, flattened, pages, sources)?)
 }
 
 pub(crate) async fn blocking<T: Send + 'static>(
@@ -239,6 +268,8 @@ pub async fn open_pdf(path: String) -> Result<tauri::ipc::Response, AppError> {
     blocking(move || read_file(&path).map(tauri::ipc::Response::new)).await
 }
 
+// One argument per field the frontend sends, plus the page sources.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn save_pdf(
     source_path: String,
@@ -248,9 +279,11 @@ pub async fn save_pdf(
     pages: Option<Vec<PageSpec>>,
     orders: Option<Vec<PageOrder>>,
     explanations: Option<Vec<Option<ExplanationDto>>>,
+    page_sources: State<'_, PageSourceStore>,
 ) -> Result<SaveResult, AppError> {
+    let sources = page_sources.for_plan(pages.as_deref())?;
     blocking(move || {
-        save_to_path_with_explanations(
+        save_to_path_from(
             Path::new(&source_path),
             Path::new(&target_path),
             &upserts,
@@ -258,6 +291,7 @@ pub async fn save_pdf(
             pages.as_deref(),
             orders.as_deref().unwrap_or_default(),
             explanations.as_deref(),
+            &sources,
         )
     })
     .await
@@ -278,9 +312,11 @@ pub async fn export_without_annotations(
     target_path: String,
     flattened: Vec<AnnotationDto>,
     pages: Option<Vec<PageSpec>>,
+    page_sources: State<'_, PageSourceStore>,
 ) -> Result<(), AppError> {
+    let sources = page_sources.for_plan(pages.as_deref())?;
     blocking(move || {
-        export_to_path(Path::new(&source_path), Path::new(&target_path), &flattened, pages.as_deref())
+        export_to_path_from(Path::new(&source_path), Path::new(&target_path), &flattened, pages.as_deref(), &sources)
     })
     .await
 }

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { History } from '../../../src/core/session/history.svelte'
 import type { Annotation, FreeTextAnnotation, ImageAnnotation } from '../../../src/core/session/model'
 import {
-  deletePage, deletePages, duplicatePage, duplicatePages, insertBlankPage, rotatePage, rotatePages, type PageHost,
+  deletePage, deletePages, duplicatePage, duplicatePages, insertBlankPage, pastePages, rotatePage, rotatePages,
+  type PageHost,
 } from '../../../src/core/session/pageCommands'
 import { identityPages, type PageEntry } from '../../../src/core/session/pages'
 import { AnnotationStore } from '../../../src/core/session/store.svelte'
@@ -283,5 +284,57 @@ describe('rotatePages', () => {
     expect(host.pages.map((p) => p.rotate)).toEqual([270, 0, 0, 270, 0])
     history.undo()
     expect(host.pages).toBe(before)
+  })
+})
+
+describe('pastePages', () => {
+  const foreignEntry: PageEntry = {
+    kind: 'foreign', file: 'src1', source: 4, rotate: 90, fileRotate: 0, width: 400, height: 600, box: [0, 0, 400, 600],
+  }
+
+  it('inserts the pages after the target with copies of their annotations and explanations; undo and redo', () => {
+    const { store, host, history, snapshot } = setup()
+    host.explanations = [null, null, null]
+    const before = snapshot()
+    const explanation = { text: 'pasted', model: null, createdAt: 't' }
+    history.execute(pastePages(host, 1, [
+      { entry: foreignEntry, annotations: [hl('x', 7, '30R')], explanation },
+      { entry: { kind: 'blank', width: 10, height: 20, rotate: 0 }, annotations: [], explanation: null },
+    ])!)
+    expect(host.pages).toEqual([
+      { kind: 'source', source: 0, rotate: 0 }, { kind: 'source', source: 1, rotate: 0 },
+      foreignEntry, { kind: 'blank', width: 10, height: 20, rotate: 0 },
+      { kind: 'source', source: 2, rotate: 0 },
+    ])
+    expect(host.explanations).toEqual([null, null, explanation, null, null])
+    // The copy has a new id, no file ref, and sits on the pasted page; d moved down.
+    const copy = store.byPage(2)
+    expect(copy).toHaveLength(1)
+    expect(copy[0].id).not.toBe('x')
+    expect(copy[0].sourceRef).toBeNull()
+    expect(layout(store)).toEqual(['a@0', 'b@0', 'c@1', `${copy[0].id}@2`, 'd@4'])
+
+    history.undo()
+    expect(snapshot()).toEqual(before)
+    expect(host.explanations).toEqual([null, null, null])
+    history.redo()
+    expect(layout(store)).toEqual(['a@0', 'b@0', 'c@1', `${copy[0].id}@2`, 'd@4'])
+  })
+
+  it('pastes before the first page with -1 and refuses nothing to paste or an unknown page', () => {
+    const { store, host, history } = setup()
+    expect(pastePages(host, 0, [])).toBeNull()
+    expect(pastePages(host, 3, [{ entry: foreignEntry, annotations: [], explanation: null }])).toBeNull()
+    history.execute(pastePages(host, -1, [{ entry: foreignEntry, annotations: [], explanation: null }])!)
+    expect(host.pages[0]).toEqual(foreignEntry)
+    expect(layout(store)).toEqual(['a@1', 'b@1', 'c@2', 'd@3'])
+  })
+
+  it('gives each paste its own annotation ids', () => {
+    const { store, host, history } = setup()
+    const page = { entry: foreignEntry, annotations: [hl('x', 0)], explanation: null }
+    history.execute(pastePages(host, 0, [page])!)
+    history.execute(pastePages(host, 0, [page])!)
+    expect(new Set([...store.byPage(1), ...store.byPage(2)].map((a) => a.id)).size).toBe(2)
   })
 })

@@ -84,3 +84,28 @@ describe('pagePlan', () => {
     ])
   })
 })
+
+describe('pages of another file (foreign)', () => {
+  /** A landscape page shown upright with its own /Rotate 90 (pdf.js size 600 x 400). */
+  const foreign = (rotate = 0): PageEntry => ({
+    kind: 'foreign', file: 'src1', source: 2, rotate, fileRotate: 90, width: 600, height: 400, box: [0, 0, 400, 600],
+  })
+
+  it('never keep their file annotations and are never the file order', () => {
+    expect(firstOccurrences([src(0), foreign()])).toEqual([true, false])
+    expect(isIdentity([src(0), foreign()], 2)).toBe(false)
+  })
+
+  it('use their own size, swapped for an odd extra quarter turn', () => {
+    expect(pageSizesOf([foreign(), foreign(90), foreign(180)], [A4])).toEqual([
+      { width: 600, height: 400 }, { width: 400, height: 600 }, { width: 600, height: 400 },
+    ])
+  })
+
+  it('save as foreign pages with their file /Rotate plus the extra rotation', () => {
+    expect(pagePlan([foreign(270), src(0)], [0])).toEqual([
+      { kind: 'foreign', file: 'src1', index: 2, rotate: 0 },
+      { kind: 'source', index: 0, rotate: 0 },
+    ])
+  })
+})

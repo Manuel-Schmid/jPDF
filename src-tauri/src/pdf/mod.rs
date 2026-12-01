@@ -7,6 +7,7 @@ pub mod explanations;
 pub mod export;
 pub mod fmt;
 pub mod image;
+mod import;
 pub mod merge;
 pub mod reader;
 pub mod winansi;
