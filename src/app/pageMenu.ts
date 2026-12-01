@@ -4,7 +4,7 @@ import type { History } from '../core/session/history.svelte'
 import { isEditable, type Annotation } from '../core/session/model'
 import type { AnnotationStore } from '../core/session/store.svelte'
 import { actionIcons } from '../ui/actionIcons'
-import type { MenuItem } from '../ui/ContextMenu.svelte'
+import { menuGroup, type MenuItem } from '../ui/ContextMenu.svelte'
 import { toasts } from '../ui/toasts.svelte'
 
 /** The page operations of a document (DocumentSession); pages are 0-based. */
@@ -113,7 +113,9 @@ const Z_ORDER_ITEMS: { how: ZOrder; icon: MenuItem['icon'] }[] = [
 /**
  * Items of the page context menu (right-click with select, lasso or
  * the text-selection marker) for `page` (1-based) of the document `actions`
- * belongs to. Each operation is one undo step. "Insert image" pastes the
+ * belongs to. The selection's stacking orders share one "Arrange" row, the
+ * two flatten actions one "Flatten" row and the ways to add an explanation
+ * one "Explanation" row, each opening a submenu (see menuGroup). Each operation is one undo step. "Insert image" pastes the
  * clipboard image (`paste`); it is disabled while there is none. "Paste
  * annotation" pastes copied annotations where the page was clicked, while
  * there are any. With
@@ -175,32 +177,37 @@ export function pageMenuItems(
         { label: what('Duplicate'), icon: actionIcons.duplicate, run: attempt('duplicate the selection on', selection.duplicate, 'Could not duplicate') },
         { label: what('Copy'), icon: actionIcons.copy, run: attempt('copy the selection on', selection.copy, 'Could not copy') },
         { label: what('Cut'), icon: actionIcons.cut, run: attempt('cut the selection on', selection.cut, 'Could not cut') },
-        ...Z_ORDER_ITEMS.map(({ how, icon }, k) => ({
-          label: Z_ORDER_LABELS[how],
-          icon,
-          separatorBefore: k === 0,
-          disabled: !selection.canRestack(how),
-          run: attempt('restack the selection on', () => selection.restack(how), 'Could not change the order'),
-        })),
+        ...menuGroup(
+          'Arrange',
+          actionIcons.arrange,
+          Z_ORDER_ITEMS.map(({ how, icon }) => ({
+            label: Z_ORDER_LABELS[how],
+            icon,
+            disabled: !selection.canRestack(how),
+            run: attempt('restack the selection on', () => selection.restack(how), 'Could not change the order'),
+          })),
+          { separatorBefore: true },
+        ),
         { label: what('Flatten'), icon: actionIcons.flatten, separatorBefore: true, run: attempt('flatten the selection on', selection.flatten, 'Could not flatten the selection') },
         { label: what('Delete'), icon: actionIcons.delete, danger: true, run: attempt('delete the selection on', selection.delete, 'Could not delete') },
       ]
+  const explain: MenuItem[] = ai?.explainText
+    ? [{
+        label: 'Explain selected text',
+        icon: actionIcons.generateExplanation,
+        separatorBefore: selectionItems.length > 0,
+        disabled: ai.busy,
+        run: () => ai.explainText!(i),
+      }]
+    : []
   return [
     ...selectionItems,
-    ...(ai?.explainText
-      ? [{
-          label: 'Explain selected text',
-          icon: actionIcons.generateExplanation,
-          separatorBefore: selectionItems.length > 0,
-          disabled: ai.busy,
-          run: () => ai.explainText!(i),
-        }]
-      : []),
+    ...explain,
     {
       label: 'Insert image',
       icon: actionIcons.insertImage,
       // Apart from the selection's actions and "Explain selected text" above it.
-      separatorBefore: selectionItems.length > 0 || !!ai?.explainText,
+      separatorBefore: selectionItems.length > 0 || explain.length > 0,
       disabled: !paste?.image,
       run: attempt(
         'insert the image on',
@@ -220,8 +227,8 @@ export function pageMenuItems(
     ...clipboardItems(page, attempt, clipboard),
     { label: 'Rotate right', icon: actionIcons.rotateRight, run: attempt('rotate', () => actions.rotatePage(i, 90)) },
     { label: 'Rotate left', icon: actionIcons.rotateLeft, run: attempt('rotate', () => actions.rotatePage(i, -90)) },
-    ...flattenItems,
-    ...explanationItems(i, actions, attempt, ai),
+    ...menuGroup('Flatten', actionIcons.flatten, flattenItems),
+    ...menuGroup('Explanation', actionIcons.explanation, explanationItems(i, actions, attempt, ai)),
     {
       label: `Delete page ${page}`,
       icon: actionIcons.delete,
