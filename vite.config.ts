@@ -19,8 +19,8 @@ function pdfjsAssets(): Plugin {
  * pdf.js's legacy build, for every `import … from 'pdfjs-dist'`. The modern
  * build needs Safari 26.2 (`Map.getOrInsertComputed` when rendering; the
  * global `Iterator`, Safari 18.4, as soon as it loads), and on a Mac the app
- * draws in the installed Safari's WebKit: on macOS Ventura (Safari 18.6 at
- * most) no PDF rendered and the window stayed empty. The legacy build is the
+ * draws in the system WebKit: on macOS Ventura (older than Safari 17.4, even
+ * with Safari 18.6 installed) the window stayed empty. The legacy build is the
  * same code with polyfills that install only when a feature is missing, so
  * WebView2 on Windows keeps its native code paths. Types still come from
  * 'pdfjs-dist' (identical API). The worker is chosen in
@@ -33,8 +33,8 @@ export const pdfjsAlias = { find: /^pdfjs-dist$/, replacement: 'pdfjs-dist/legac
  * set for `beforeBuildCommand`); undefined keeps Vite's default.
  *
  * macOS: Safari 14.1, so private class members (`#field`, `#method()`) are
- * rewritten into plain functions. In Safari 18.6's JavaScriptCore (macOS
- * Ventura) pdf.js's `PDFWorker` constructor found its private method
+ * rewritten into plain functions. In the system WebKit on macOS Ventura
+ * (older than Safari 17.4) pdf.js's `PDFWorker` constructor found its private method
  * `#initialize` undefined, so no PDF opened (#264). Costs some speed in
  * pdf.js's private field access, on Macs only. Windows (WebView2) keeps
  * native private members.
@@ -50,7 +50,8 @@ export const PDF_WORKER_ASSET = /(^|\/)pdf\.worker\.min-[\w-]+\.mjs$/
  * Applies the build target to the pdf.js worker too. It is shipped as a file
  * (`?url`), which Vite copies without transforming; bundling it as a worker
  * instead would drop its exports, which pdf.js's main-thread fallback
- * imports. So the asset is replaced by a library build of the same worker:
+ * imports. So the asset is replaced by a library build of the same worker
+ * with the WebKit polyfills in front (`src/core/viewer/pdfWorkerEntry.js`):
  * exports kept, the transform's helpers bundled in. Only when there is a
  * target, so Windows ships pdf.js's file as it is.
  */
@@ -72,7 +73,7 @@ function pdfWorkerTarget(target: string | undefined): Plugin {
           write: false,
           target,
           lib: {
-            entry: 'node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs',
+            entry: 'src/core/viewer/pdfWorkerEntry.js',
             formats: ['es'],
             fileName: 'pdf.worker',
           },
