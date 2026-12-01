@@ -1,11 +1,37 @@
 <script lang="ts">
   import Plus from '@lucide/svelte/icons/plus'
   import X from '@lucide/svelte/icons/x'
+  import { revealFile } from '../core/ipc/api'
+  import { isMac } from '../core/platform'
   import { commands } from '../core/registry/commands'
+  import ContextMenu, { type MenuItem } from '../ui/ContextMenu.svelte'
+  import { toasts } from '../ui/toasts.svelte'
+  import { tabMenuItems } from './tabMenu'
   import { scrollToReveal, wheelToScroll } from './tabStrip'
   import { tabs } from './tabs.svelte'
 
   let strip: HTMLDivElement | undefined = $state()
+
+  const folder = isMac ? 'Finder' : 'Explorer'
+
+  /** The right-click menu of a tab; its items are built only when it opens. */
+  let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null)
+
+  function onContextMenu(e: MouseEvent, id: string) {
+    e.preventDefault()
+    menu = {
+      x: e.clientX,
+      y: e.clientY,
+      items: tabMenuItems(tabs, id, {
+        folder,
+        reveal: (path) =>
+          revealFile(path).catch((err) => {
+            console.error('Could not show the file', err)
+            toasts.show(`Could not show the file in ${folder}`, 'error')
+          }),
+      }),
+    }
+  }
 
   /** Scrolls the strip (without animation) so the active tab is fully visible. */
   function revealActive() {
@@ -65,6 +91,7 @@
         onauxclick={(e) => {
           if (e.button === 1) void tabs.close(s.id)
         }}
+        oncontextmenu={(e) => onContextMenu(e, s.id)}
       >
         <span class="name">{s.fileName}</span>
         <button
@@ -95,6 +122,10 @@
     <Plus size={16} />
   </button>
 </div>
+
+{#if menu}
+  <ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />
+{/if}
 
 <style>
   /* Tabs shrink first, like a browser; below their minimum width the strip

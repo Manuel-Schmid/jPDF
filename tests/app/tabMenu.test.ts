@@ -1,0 +1,83 @@
+import { describe, expect, it, vi } from 'vitest'
+import { tabMenuItems } from '../../src/app/tabMenu'
+import { TabsStore } from '../../src/app/tabs.svelte'
+import type { DocumentSession } from '../../src/core/session/session.svelte'
+import type { MenuItem } from '../../src/ui/ContextMenu.svelte'
+
+let n = 0
+function fake(path: string): DocumentSession {
+  return { id: `m${++n}`, path, dispose: vi.fn(async () => {}) } as unknown as DocumentSession
+}
+
+function store(...paths: string[]) {
+  const t = new TabsStore()
+  const list = paths.map(fake)
+  for (const s of list) t.add(s)
+  return { t, ids: list.map((s) => s.id) }
+}
+
+const reveal = () => ({ folder: 'Explorer', reveal: vi.fn() })
+const item = (items: MenuItem[], label: string) => items.find((i) => i.label === label)!
+const disabled = (items: MenuItem[]) => items.filter((i) => i.disabled).map((i) => i.label)
+/** Lets the closeMany started by an item's run() finish. */
+const settle = () => new Promise((r) => setTimeout(r, 0))
+
+describe('tabMenuItems', () => {
+  it('lists the close entries, then Reveal after a separator, labelled with the platform', () => {
+    const { t, ids } = store('a', 'b')
+    const items = tabMenuItems(t, ids[0], { folder: 'Finder', reveal: vi.fn() })
+    expect(items.map((i) => i.label)).toEqual([
+      'Close',
+      'Close others',
+      'Close tabs to the left',
+      'Close tabs to the right',
+      'Close all',
+      'Reveal in Finder',
+    ])
+    expect(item(items, 'Reveal in Finder').separatorBefore).toBe(true)
+  })
+
+  it('disables the entries that would close nothing', () => {
+    const { t, ids } = store('a', 'b', 'c')
+    expect(disabled(tabMenuItems(t, ids[0], reveal()))).toEqual(['Close tabs to the left'])
+    expect(disabled(tabMenuItems(t, ids[1], reveal()))).toEqual([])
+    expect(disabled(tabMenuItems(t, ids[2], reveal()))).toEqual(['Close tabs to the right'])
+    const one = store('only')
+    expect(disabled(tabMenuItems(one.t, one.ids[0], reveal()))).toEqual([
+      'Close others',
+      'Close tabs to the left',
+      'Close tabs to the right',
+    ])
+  })
+
+  it('acts on the right-clicked tab, not the active one', async () => {
+    const { t, ids } = store('a', 'b', 'c', 'd')
+    t.activeId = ids[0]
+    item(tabMenuItems(t, ids[2], reveal()), 'Close tabs to the right').run()
+    await settle()
+    expect(t.sessions.map((s) => s.path)).toEqual(['a', 'b', 'c'])
+    item(tabMenuItems(t, ids[2], reveal()), 'Close tabs to the left').run()
+    await settle()
+    expect(t.sessions.map((s) => s.path)).toEqual(['c'])
+  })
+
+  it('Close closes that tab; Close others and Close all close the rest', async () => {
+    const { t, ids } = store('a', 'b', 'c')
+    item(tabMenuItems(t, ids[1], reveal()), 'Close').run()
+    await settle()
+    expect(t.sessions.map((s) => s.path)).toEqual(['a', 'c'])
+    item(tabMenuItems(t, ids[0], reveal()), 'Close others').run()
+    await settle()
+    expect(t.sessions.map((s) => s.path)).toEqual(['a'])
+    item(tabMenuItems(t, ids[0], reveal()), 'Close all').run()
+    await settle()
+    expect(t.sessions).toEqual([])
+  })
+
+  it("reveals the tab's file", () => {
+    const { t, ids } = store('C:\\docs\\a.pdf', 'C:\\docs\\b.pdf')
+    const r = reveal()
+    item(tabMenuItems(t, ids[1], r), 'Reveal in Explorer').run()
+    expect(r.reveal).toHaveBeenCalledExactlyOnceWith('C:\\docs\\b.pdf')
+  })
+})
