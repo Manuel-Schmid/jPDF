@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   ASCENT, boxHeight, boxRect, defaultBoxWidth, frameOrigin, frameSize, layoutLines, LINE_HEIGHT, lineX, measureHelvetica,
-  measureHelveticaBold, measurer, minBoxWidth, pageBoxRect, PLACEHOLDER, screenDx, TEXT_PADDING, wrapText,
+  measureHelveticaBold, measurer, minBoxWidth, pageBoxRect, PLACEHOLDER, screenDx, shiftScreenOrigin, TEXT_PADDING, wrapText,
 } from '../../../src/core/geometry/textLayout'
 
 const half = (s: string, size: number) => s.length * size * 0.5
@@ -97,6 +97,13 @@ describe('rotated pages', () => {
       expect(frameOrigin(r, rot)).toEqual([100, 500])
       expect(frameSize(r, rot)).toEqual({ width: 200, height: 32 })
     }
+  })
+
+  it('shiftScreenOrigin moves left and up on screen on every rotation', () => {
+    expect(shiftScreenOrigin([100, 500], 1.5, 7.5, 0)).toEqual([98.5, 507.5])
+    expect(shiftScreenOrigin([100, 500], 1.5, 7.5, 90)).toEqual([92.5, 498.5])
+    expect(shiftScreenOrigin([100, 500], 1.5, 7.5, 180)).toEqual([101.5, 492.5])
+    expect(shiftScreenOrigin([100, 500], 1.5, 7.5, 270)).toEqual([107.5, 501.5])
   })
 })
 
