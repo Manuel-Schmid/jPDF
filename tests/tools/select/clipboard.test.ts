@@ -11,7 +11,7 @@ import { blankViewport } from '../../../src/core/viewer/pageSource'
 import '../../../src/annotations'
 import { DUPLICATE_OFFSET } from '../../../src/tools/select/commands'
 import {
-  AnnotationClipboard, clipboardText, placePasted, registerClipboardCommands, spotAt,
+  AnnotationClipboard, clipboardText, pasteAnnotations, placePasted, registerClipboardCommands, spotAt,
   type ClipboardTarget, type PasteSpot, type SystemClipboard,
 } from '../../../src/tools/select/clipboard'
 
@@ -56,7 +56,7 @@ function setup(sessionId = 's1', sys = fakeSystem(), clip = new AnnotationClipbo
   const keys = new KeybindingRegistry(cmds)
   const dispose = registerClipboardCommands(() => target, sys, clip, cmds, keys)
   return {
-    store, history, state, cmds, keys, sys, clip, pasteImage, dispose,
+    store, history, state, cmds, keys, sys, clip, pasteImage, dispose, target,
     committed: () => committed, setSpot: (s: PasteSpot | null) => (spot = s),
   }
 }
@@ -83,6 +83,35 @@ describe('placePasted', () => {
     const small = placePasted([box], 0, [0, 0, 50, 50], 0) as ShapeAnnotation[]
     expect(small[0].rect[0]).toBeCloseTo(0)
     expect(small[0].rect[3]).toBeCloseTo(50)
+  })
+})
+
+describe('pasteAnnotations (the page menu: at the click point)', () => {
+  it("puts the copies' top-left corner at the point, as one undo step, and selects them", async () => {
+    const t = setup()
+    t.state.selection = ['b']
+    await t.cmds.execute('edit.copy')
+    expect(t.clip.count).toBe(1)
+    const before = t.store.all()
+    pasteAnnotations(t.target, t.clip, 1, blankViewport(600, 800, 1, 0), [300, 500])
+    const [c] = added(t.store, before) as ShapeAnnotation[]
+    expect(c.page).toBe(1)
+    expect(c.rect).toEqual([300, 450, 400, 500])
+    expect(t.state.selection).toEqual([c.id])
+    expect(t.committed()).toBe(1)
+    t.history.undo()
+    expect(t.store.all()).toHaveLength(before.length)
+  })
+
+  it('keeps them on the page near an edge', async () => {
+    const t = setup()
+    t.state.selection = ['b']
+    await t.cmds.execute('edit.copy')
+    const before = t.store.all()
+    pasteAnnotations(t.target, t.clip, 0, blankViewport(600, 800, 1, 0), [580, 20])
+    const [c] = added(t.store, before) as ShapeAnnotation[]
+    expect(c.rect[2]).toBeCloseTo(600)
+    expect(c.rect[1]).toBeCloseTo(0)
   })
 })
 
