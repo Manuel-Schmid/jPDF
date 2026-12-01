@@ -161,4 +161,57 @@ describe('TabsStore', () => {
     t.prev()
     expect(t.activeId).toBeNull()
   })
+
+  describe('closing several tabs (tab menu)', () => {
+    function four(guard?: (s: DocumentSession) => Promise<boolean>) {
+      const t = new TabsStore(guard)
+      const list = [fake('a'), fake('b'), fake('c'), fake('d')]
+      for (const s of list) t.add(s)
+      return { t, ids: list.map((s) => s.id) }
+    }
+
+    it('closeTargets picks the others, the ones to the left / right, or all, in strip order', () => {
+      const { t, ids } = four()
+      const [a, b, c, d] = ids
+      expect(t.closeTargets(b, 'others')).toEqual([a, c, d])
+      expect(t.closeTargets(b, 'left')).toEqual([a])
+      expect(t.closeTargets(b, 'right')).toEqual([c, d])
+      expect(t.closeTargets(b, 'all')).toEqual(ids)
+    })
+
+    it('closeTargets is empty at the edges and with a single tab', () => {
+      const { t, ids } = four()
+      expect(t.closeTargets(ids[0], 'left')).toEqual([])
+      expect(t.closeTargets(ids[3], 'right')).toEqual([])
+      const one = new TabsStore()
+      const a = fake('a')
+      one.add(a)
+      expect(one.closeTargets(a.id, 'others')).toEqual([])
+      expect(one.closeTargets(a.id, 'all')).toEqual([a.id])
+      expect(one.closeTargets('missing', 'others')).toEqual([])
+    })
+
+    it('closeMany closes every tab and leaves the right-clicked one active', async () => {
+      const { t, ids } = four()
+      t.activeId = ids[3]
+      expect(await t.closeMany(t.closeTargets(ids[1], 'others'))).toBe(true)
+      expect(t.sessions.map((s) => s.id)).toEqual([ids[1]])
+      expect(t.activeId).toBe(ids[1])
+    })
+
+    it('closeMany prompts each tab and stops at a cancelled prompt, keeping it and the rest', async () => {
+      const guard = vi.fn(async (s: DocumentSession) => s.path !== 'c')
+      const { t, ids } = four(guard)
+      expect(await t.closeMany(t.closeTargets(ids[0], 'right'))).toBe(false)
+      // b closed, c refused, d never asked.
+      expect(guard.mock.calls.map(([s]) => s.path)).toEqual(['b', 'c'])
+      expect(t.sessions.map((s) => s.path)).toEqual(['a', 'c', 'd'])
+    })
+
+    it('closeMany skips tabs that are already gone', async () => {
+      const { t, ids } = four()
+      expect(await t.closeMany(['missing', ids[0]])).toBe(true)
+      expect(t.sessions).toHaveLength(3)
+    })
+  })
 })

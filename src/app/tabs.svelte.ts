@@ -7,6 +7,9 @@ import { confirmAndClose } from './saveFlow'
 /** Decides whether a session may close (e.g. after a Save / Don't save prompt). */
 export type CloseGuard = (s: DocumentSession) => Promise<boolean>
 
+/** Which tabs a "close …" action of the tab menu closes, relative to one tab. */
+export type CloseScope = 'others' | 'left' | 'right' | 'all'
+
 export class TabsStore {
   sessions = $state<DocumentSession[]>([])
   activeId = $state<string | null>(null)
@@ -55,6 +58,41 @@ export class TabsStore {
     generationRuns.clear(removed.id)
     await removed.dispose()
     return true
+  }
+
+  /**
+   * Closes the tabs in `ids` one after another, each through the close guard.
+   * Stops at the first one that stays open (its prompt was cancelled), so it
+   * and the ones after it are kept. False if any tab stayed open.
+   */
+  async closeMany(ids: readonly string[]): Promise<boolean> {
+    for (const id of ids) {
+      // Gone already (closed elsewhere while a prompt was open): nothing to do.
+      if (!this.sessions.some((s) => s.id === id)) continue
+      if (!(await this.close(id))) return false
+    }
+    return true
+  }
+
+  /**
+   * The ids of the tabs a "close …" action on tab `id` closes, in strip
+   * order: the ones besides it, to its left, to its right, or all of them.
+   * Empty when there are none (the menu entry is then disabled).
+   */
+  closeTargets(id: string, which: CloseScope): string[] {
+    const ids = this.sessions.map((s) => s.id)
+    const i = ids.indexOf(id)
+    if (i < 0) return which === 'all' ? ids : []
+    switch (which) {
+      case 'others':
+        return ids.filter((x) => x !== id)
+      case 'left':
+        return ids.slice(0, i)
+      case 'right':
+        return ids.slice(i + 1)
+      case 'all':
+        return ids
+    }
   }
 
   next(): void {
