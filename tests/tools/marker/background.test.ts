@@ -1,16 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import {
   DARK_OPACITY_FACTOR,
+  DARK_SHARE,
   MAX_PATCH_CSS_PX,
   MAX_SAMPLES,
   PATCH_CSS_PX,
   canvasOf,
   patchFor,
   patchForHeight,
+  countDark,
   isDarkBackground,
   luminance,
   markStyle,
-  medianLuminance,
   rectSamples,
   sampleDark,
   spread,
@@ -26,30 +27,45 @@ describe('luminance', () => {
     expect(luminance(255, 0, 0)).toBeGreaterThan(luminance(0, 0, 255))
   })
 
-  it('median ignores a minority of glyph pixels', () => {
-    const px = (v: number) => [v, v, v, 255]
+})
+
+describe('countDark', () => {
+  const px = (v: number, a = 255) => [v, v, v, a]
+  it('counts opaque pixels and the dark ones among them', () => {
     // 6 dark background pixels, 3 white text pixels.
     const data = [...Array(6)].flatMap(() => px(20)).concat([...Array(3)].flatMap(() => px(255)))
-    expect(medianLuminance(data)).toBeCloseTo(20 / 255)
+    expect(countDark(data)).toEqual({ dark: 6, total: 9 })
+  })
+  it('skips transparent pixels (a canvas without pixels is not dark)', () => {
+    expect(countDark([...px(0, 0), ...px(0, 0), ...px(255)])).toEqual({ dark: 0, total: 1 })
+  })
+  it('mid grey is not dark, dark grey is', () => {
+    expect(countDark(px(128))).toEqual({ dark: 0, total: 1 })
+    expect(countDark(px(60))).toEqual({ dark: 1, total: 1 })
+  })
+  it('adds to a running count, reading every step-th pixel with a stride', () => {
+    const into = { dark: 1, total: 1 }
+    // 4×4 black image read with step 2: 4 pixels.
+    countDark([...Array(16)].flatMap(() => px(0)), 4, 2, into)
+    expect(into).toEqual({ dark: 5, total: 5 })
   })
 })
 
 describe('isDarkBackground', () => {
-  it('no patches: not dark', () => {
-    expect(isDarkBackground([])).toBe(false)
+  it('nothing counted: not dark', () => {
+    expect(isDarkBackground({ dark: 0, total: 0 })).toBe(false)
   })
-  it('white paper with a black glyph patch or two stays light', () => {
-    expect(isDarkBackground([1, 1, 1, 0.05, 1, 1, 1, 1])).toBe(false)
+  it('black text on white paper stays light, even with heavy ink', () => {
+    expect(isDarkBackground({ dark: 1, total: 8 })).toBe(false)
+    // A bold heading: almost half the pixels ink.
+    expect(isDarkBackground({ dark: 45, total: 100 })).toBe(false)
   })
-  it('a dark slide is dark', () => {
-    expect(isDarkBackground([0.1, 0.12, 0.9, 0.1])).toBe(true)
+  it('a dark slide with light text is dark', () => {
+    expect(isDarkBackground({ dark: 75, total: 100 })).toBe(true)
   })
-  it('a mark across a dark-to-light boundary counts as dark (stays visible on the dark part)', () => {
-    expect(isDarkBackground([0.1, 0.1, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95])).toBe(true)
-  })
-  it('mid grey is light, dark grey is dark', () => {
-    expect(isDarkBackground([0.5])).toBe(false)
-    expect(isDarkBackground([0.25])).toBe(true)
+  it(`leans towards light: dark only from ${DARK_SHARE * 100}% dark pixels`, () => {
+    expect(isDarkBackground({ dark: 59, total: 100 })).toBe(false)
+    expect(isDarkBackground({ dark: 60, total: 100 })).toBe(true)
   })
 })
 
@@ -62,18 +78,20 @@ describe('spread', () => {
 })
 
 describe('rectSamples', () => {
-  it('four points per non-empty rect, inside it', () => {
+  it('per non-empty rect: four points inside it and one each in the leading above and below', () => {
     const pts = rectSamples([
-      { left: 0, top: 0, right: 100, bottom: 10 },
+      { left: 0, top: 100, right: 100, bottom: 110 },
       { left: 5, top: 5, right: 5, bottom: 20 },
     ])
-    expect(pts).toHaveLength(4)
-    for (const [x, y] of pts) {
+    expect(pts).toHaveLength(6)
+    for (const [x] of pts) {
       expect(x).toBeGreaterThan(0)
       expect(x).toBeLessThan(100)
-      expect(y).toBeGreaterThan(0)
-      expect(y).toBeLessThan(10)
     }
+    const ys = pts.map(([, y]) => y)
+    expect(ys.filter((y) => y > 100 && y < 110)).toHaveLength(4)
+    expect(ys.filter((y) => y < 100)).toHaveLength(1)
+    expect(ys.filter((y) => y > 110)).toHaveLength(1)
   })
 })
 
@@ -118,6 +136,13 @@ describe('sampleDark', () => {
         [250, 100],
       ]),
     ).toBe(true)
+    // Half on the dark part, half on the light: leans towards light.
+    expect(
+      sampleDark(canvas, [
+        [150, 100],
+        [350, 100],
+      ]),
+    ).toBe(false)
     expect(
       sampleDark(canvas, [
         [350, 100],
@@ -142,7 +167,12 @@ describe('sampleDark', () => {
     ).toBe(true)
   })
 
-  it('black text on white stays light: the patch median is the paper', () => {
+  it('a canvas without pixels (transparent black) is unknown, not dark', () => {
+    const { canvas } = fakeCanvas(() => 0, { alpha: 0 })
+    expect(sampleDark(canvas, [[10, 10]])).toBeNull()
+  })
+
+  it('black text on white stays light', () => {
     // A 1-px glyph stem every 4 canvas px (25% ink), as in body text.
     const { canvas } = fakeCanvas((x) => (x % 4 === 0 ? 0 : 255))
     const pts = [...Array(16).keys()].map((i): [number, number] => [10 + i * 20, 10])
@@ -160,14 +190,33 @@ describe('sampleDark', () => {
 
   it('large bold text on light paper stays light with a patch sized to the line', () => {
     const { canvas } = heading(30, 230)
-    // The default patch fits inside a stem: a quarter of the patches read as dark.
+    // The default patch fits inside a stem: it reads only ink.
     expect(sampleDark(canvas, headingPoints)).toBe(true)
     expect(sampleDark(canvas, headingPoints, patchFor(headingRects))).toBe(false)
+    // Text mode's own samples, with the leading above and below the line.
+    expect(sampleDark(canvas, rectSamples(headingRects), patchFor(headingRects))).toBe(false)
   })
 
-  it('large light text on a dark slide still reads dark with a sized patch', () => {
+  it('a heading so bold that ink covers most of the line stays light thanks to the leading', () => {
+    // 40 px line at y 100..140, 70% ink, light paper above and below the line.
+    const { canvas } = fakeCanvas((x, y) => (y >= 200 && y < 280 && x % 50 < 35 ? 30 : 235))
+    const rects = [{ left: 0, top: 100, right: 390, bottom: 140 }]
+    expect(sampleDark(canvas, rectSamples(rects), patchFor(rects))).toBe(false)
+  })
+
+  it('light grey and coloured slide backgrounds stay light', () => {
+    // Light grey (#c8c8c8) and a mid-tone box (#808080) with black body text.
+    for (const paper of [200, 128]) {
+      const { canvas } = fakeCanvas((x) => (x % 4 === 0 ? 0 : paper))
+      const rects = [{ left: 10, top: 100, right: 300, bottom: 112 }]
+      expect(sampleDark(canvas, rectSamples(rects), patchFor(rects))).toBe(false)
+    }
+  })
+
+  it('large light text on a dark slide still reads dark (text mode reads the leading too)', () => {
     const { canvas } = heading(240, 20)
-    expect(sampleDark(canvas, headingPoints, patchFor(headingRects))).toBe(true)
+    const rects = [{ left: 0, top: 100, right: 390, bottom: 140 }]
+    expect(sampleDark(canvas, rectSamples(rects), patchFor(rects))).toBe(true)
   })
 
   it(`reads at most ${MAX_SAMPLES} small patches however many points`, () => {
@@ -193,7 +242,7 @@ describe('canvasOf', () => {
 })
 
 describe('markStyle', () => {
-  it('light: multiply at the set opacity; dark: normal at reduced opacity', () => {
+  it('light: multiply at the set opacity; see-through: normal at reduced opacity', () => {
     expect(markStyle(false, 1)).toEqual({ blend: 'multiply', opacity: 1 })
     expect(markStyle(true, 1)).toEqual({ blend: 'normal', opacity: DARK_OPACITY_FACTOR })
     expect(markStyle(true, 0.5).opacity).toBeCloseTo(0.5 * DARK_OPACITY_FACTOR)

@@ -24,6 +24,15 @@ export type ReopenAt = (typeof REOPEN_AT)[number]
 export const PAGE_COLORS = ['original', 'dark', 'theme'] as const
 export type PageColors = (typeof PAGE_COLORS)[number]
 
+/**
+ * How marker marks sit on the page (Settings → Colours). `highlighter` (the
+ * default): multiply, like a real highlighter, and see-through on pages read
+ * as dark, where multiply would vanish. `seeThrough`: normal blend at reduced
+ * opacity on every page, no detection (visible everywhere, tints the text).
+ */
+export const MARKER_LOOKS = ['highlighter', 'seeThrough'] as const
+export type MarkerLook = (typeof MARKER_LOOKS)[number]
+
 interface Preference<T> {
   default: T
   /** Whether a stored value is usable; anything else falls back to the default. */
@@ -140,6 +149,8 @@ export const PREFERENCES = {
   penPalette: palette(PEN_PRESETS),
   /** Preset colours of the marker (Settings → Colours). */
   markerPalette: palette(MARKER_PRESETS),
+  /** How marker marks sit on the page (Settings → Colours; see MarkerLook). */
+  markerLook: oneOf(MARKER_LOOKS, 'highlighter'),
   /** Keyboard shortcuts the user changed (Settings → Shortcuts; see shortcuts.ts). */
   shortcutOverrides: shortcutOverrides(),
 } satisfies Record<string, Preference<unknown>>

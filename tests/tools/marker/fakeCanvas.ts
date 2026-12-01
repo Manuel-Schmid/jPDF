@@ -1,11 +1,12 @@
 /**
  * A page canvas for tests (jsdom has no 2D context): `gray(x, y)` (0..255)
- * gives each canvas pixel; the canvas sits at client (left, top), shown at
- * half its pixel size (as on a 2× display). Counts getImageData calls.
+ * gives each canvas pixel, `alpha` their opacity (0..255, default opaque);
+ * the canvas sits at client (left, top), shown at half its pixel size (as on
+ * a 2× display). Counts getImageData calls.
  */
 export function fakeCanvas(
   gray: (x: number, y: number) => number,
-  { left = 0, top = 0, width = 400, height = 400 } = {},
+  { left = 0, top = 0, width = 400, height = 400, alpha = 255 } = {},
 ) {
   const canvas = document.createElement('canvas')
   canvas.width = width * 2
@@ -29,7 +30,7 @@ export function fakeCanvas(
       for (let j = 0; j < h; j++)
         for (let i = 0; i < w; i++) {
           const v = gray(x + i, y + j)
-          data.set([v, v, v, 255], (j * w + i) * 4)
+          data.set([v, v, v, alpha], (j * w + i) * 4)
         }
       return { data }
     },

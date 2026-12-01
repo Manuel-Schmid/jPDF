@@ -11,9 +11,10 @@ export { straightLine }
 
 export function createFreehandHandler(ctx: ToolContext, settings: () => MarkerSettings): ToolHandler {
   /**
-   * Whether the stroke is drawn on a dark background (normal blend, lower
-   * opacity): read at pointerdown, so the live preview shows it at once, and
-   * confirmed over the whole stroke at pointerup.
+   * Whether the stroke is drawn see-through (normal blend, lower opacity):
+   * always with the See-through look; else on a dark background, read at
+   * pointerdown, so the live preview shows it at once, and confirmed over the
+   * whole stroke at pointerup.
    */
   let dark = false
   /** The page canvas under the press, read again at pointerup. */
@@ -54,6 +55,14 @@ export function createFreehandHandler(ctx: ToolContext, settings: () => MarkerSe
   return {
     ...capture,
     onPointerDown(e) {
+      if (appSettings.data.preferences.markerLook === 'seeThrough') {
+        // No detection: no canvas reads at all.
+        dark = true
+        client = []
+        canvas = null
+        capture.onPointerDown!(e)
+        return
+      }
       const p = at(e)
       client = [p]
       canvas = pageCanvasAt(p[0], p[1])

@@ -121,6 +121,26 @@ describe('marker text mode', () => {
     expect(h.opacity).toBe(0.4)
   })
 
+  it('See-through look: normal blend at reduced opacity on a white page, without reading the canvas', () => {
+    const a = layer(0, [{ text: 'Dark text', rect: [10, 100, 90, 110] }])
+    const page = document.createElement('div')
+    const { canvas, reads } = fakeCanvas(() => 255)
+    page.append(canvas, a.el)
+    document.body.append(page)
+    cleanup.push(a.unregister)
+    appSettings.data.preferences.markerLook = 'seeThrough'
+    cleanup.push(() => (appSettings.data.preferences.markerLook = 'highlighter'))
+    const { handler, committed } = setup()
+    cleanup.push(() => handler.onDeactivate!())
+    pointerDown(a.el.firstChild as Element)
+    select(a.el.firstChild!.firstChild!, 0, a.el.firstChild!.firstChild!, 5)
+    pointerUp()
+    const [h] = committed() as HighlightAnnotation[]
+    expect(h.blend).toBe('normal')
+    expect(h.opacity).toBeCloseTo(0.4 * DARK_OPACITY_FACTOR)
+    expect(reads.count).toBe(0)
+  })
+
   it('large bold text on light paper: multiply (glyph stems are not a dark background)', () => {
     // A 40 px heading line: dark stems 10 client px wide every 25 (40% ink),
     // placed so the line's sample points fall on stems.

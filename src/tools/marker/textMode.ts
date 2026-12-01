@@ -25,10 +25,12 @@ export function listenForTextSelection(ctx: ToolContext, settings: () => MarkerS
     const highlights = markupFromSelection(
       sel,
       (page, quads, { layer, rects }): HighlightAnnotation => {
-        // On a dark page multiply would vanish: normal blend, lower opacity
-        // (read once per page here, at commit). Light pages keep the default
-        // (no `blend`: multiply).
-        const dark = sampleDark(canvasOf(layer.parentElement), rectSamples(rects), patchFor(rects)) === true
+        // See-through: on every page with that look, else on a dark page,
+        // where multiply would vanish (read once per page here, at commit).
+        // Light pages keep the default (no `blend`: multiply).
+        const dark =
+          appSettings.data.preferences.markerLook === 'seeThrough' ||
+          sampleDark(canvasOf(layer.parentElement), rectSamples(rects), patchFor(rects)) === true
         const look = markStyle(dark, s.opacity)
         return {
           id: newId(),
