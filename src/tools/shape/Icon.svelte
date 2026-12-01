@@ -61,6 +61,8 @@
     {:else if settings.shape === 'arrow'}
       <!-- One path: its stroke is painted once, so the head doesn't darken where it meets the shaft. -->
       <path d="M5 19 18 6M10 6h8v8" />
+    {:else if settings.shape === 'bracket'}
+      <path d="M15 4H9v16h6" />
     {:else}
       <polyline points="4,18 9,8 14,15 20,6" />
     {/if}
