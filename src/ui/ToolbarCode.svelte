@@ -6,6 +6,7 @@
   import { decodeToolbarCode, encodeToolbarCode } from '../core/settings/toolbarCode'
   import { findTool } from '../toolbar/activeTool.svelte'
   import { toasts } from './toasts.svelte'
+  import { tick } from 'svelte'
 
   // Settings → Toolbar: share the toolbar as a code (#25). Copy puts it on
   // the clipboard; a pasted code shows its tools first and replaces the
@@ -20,6 +21,7 @@
   /** Counts decodes, so only the latest text's result is shown (decoding is async). */
   let request = 0
   let textarea: HTMLTextAreaElement | undefined = $state()
+  let actions: HTMLDivElement | undefined = $state()
 
   // The box grows with its text (one line when empty, the whole code once
   // pasted) up to its CSS max-height, then scrolls. Measured, not
@@ -50,8 +52,18 @@
     }
     const decoded = await decodeToolbarCode(code, registry)
     if (id !== request) return
+    const appeared = tools === null && decoded !== null
     tools = decoded
     invalid = decoded === null
+    if (appeared) revealActions()
+  }
+
+  // A pasted code's preview and buttons can land below the dialog's fold:
+  // scroll just enough to show them, once, when the preview appears.
+  async function revealActions() {
+    await tick()
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+    actions?.scrollIntoView?.({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' })
   }
 
   function clear() {
@@ -97,7 +109,7 @@
         {/if}
       {/each}
     </ul>
-    <div class="actions">
+    <div class="actions" bind:this={actions}>
       <button type="button" class="button primary" onclick={replace}>Replace my toolbar</button>
       <button type="button" class="button" onclick={clear}>Cancel</button>
     </div>

@@ -73,6 +73,26 @@ describe('ToolbarCode', () => {
     expect(screen.getByRole('button', { name: 'Replace my toolbar' })).toBeTruthy()
   })
 
+  it('scrolls the preview buttons into view once, when the preview appears', async () => {
+    const scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll
+    try {
+      setup()
+      const code = await encodeToolbarCode(sketching.toolbar)
+      await paste(code)
+      const replace = await screen.findByRole('button', { name: 'Replace my toolbar' })
+      await waitFor(() => expect(scroll).toHaveBeenCalledOnce())
+      expect(scroll.mock.contexts[0]).toBe(replace.parentElement)
+      expect(scroll.mock.calls[0][0]).toMatchObject({ block: 'nearest' })
+      // Editing a code that stays valid does not scroll again.
+      await paste(code + ' ')
+      await new Promise((r) => setTimeout(r, 50))
+      expect(scroll).toHaveBeenCalledOnce()
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    }
+  })
+
   it('says when the text is not a code', async () => {
     setup()
     await paste('hello')
