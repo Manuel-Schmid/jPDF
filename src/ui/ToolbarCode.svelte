@@ -103,7 +103,8 @@
   {#if tools}
     <ul class="preview" role="list" aria-label="Toolbar in the code">
       {#each tools as t, i (i)}
-        {@const def = findTool(registry, t.type)}
+        <!-- As the toolbar will show it: an AI tool stays hidden while AI is off (it's kept, and shows once AI is on). -->
+        {@const def = findTool(registry, t.type, store.data.preferences)}
         {#if def}
           <li aria-label={def.displayName} title={def.displayName}><def.Icon settings={t.settings} size={20} /></li>
         {/if}
