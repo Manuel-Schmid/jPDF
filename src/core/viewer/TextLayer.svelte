@@ -2,11 +2,12 @@
   import { TextLayer } from 'pdfjs-dist'
   import type { RGB } from '../session/model'
   import type { PageEntry } from '../session/pages'
+  import { pageCharBoxes, rangeEdges, textItems, type CharBoxes } from './glyphs'
   import { entryOf, sourceViewport } from './pageSource'
   import type { PdfDoc } from './pdfEngine'
   import { pageHasText, textContentOf } from './textContent'
   import { registerTextLayer, selectionTint } from './textLayers'
-  import { clientToPdf } from './viewerMath'
+  import { clientToPdf, pdfToClient } from './viewerMath'
 
   let {
     doc,
@@ -74,9 +75,35 @@
       if (cancelled) return
       // Swap only once rendered, so the previous layer stays selectable meanwhile.
       host.replaceChildren(container)
+      // Each span shows the text item of the same position (items with a string).
+      const items = textItems(textContentSource)
+      const spans = new Map<Element, number>(task.textDivs.map((div, k) => [div, k]))
+      // The real glyph positions, loaded on first use (a text selection), not
+      // with every layer: it is another pass over the page's content (once per page).
+      let boxes: CharBoxes | null = null
+      let loading = false
+      const prepareTextEdges = () => {
+        if (loading) return
+        loading = true
+        pageCharBoxes(page, items)
+          .then((b) => {
+            if (!cancelled) boxes = b
+          })
+          .catch((e: unknown) => {
+            if (!cancelled && !pdf.destroyed) console.error(`Failed to place the glyphs of page ${pageNumber}`, e)
+          })
+      }
       unregister = registerTextLayer(host, {
         page: index,
         toPdf: (x, y) => clientToPdf(x, y, host.getBoundingClientRect(), viewport),
+        toClient: (x, y) => pdfToClient(x, y, host.getBoundingClientRect(), viewport),
+        prepareTextEdges,
+        textEdges(node, start, end) {
+          prepareTextEdges()
+          const k = node.parentElement ? spans.get(node.parentElement) : undefined
+          if (!boxes || k === undefined) return null
+          return rangeEdges(items[k].str, boxes[k], start, end)
+        },
       })
     })().catch((e: unknown) => {
       // Cancelled layers and layers of a closed tab's doc reject by design.

@@ -21,8 +21,15 @@ import { startTextDrag, textReach, type TextDrag } from './textDrag'
  * Client rects of the selected text inside `root` (text nodes only, so no
  * element boxes). Visits only the text nodes from the range's start to its
  * end, not the whole layer: previews run this every frame of a drag.
+ *
+ * The text layer lays its text out in a substitute font, so where a
+ * selection starts or ends inside a text item its rect is off by the
+ * difference in letter widths. Where `layer` knows the real glyph positions
+ * (textEdges), each piece's start and end are moved onto them. Blank pieces
+ * before the first character are left out, so a selection starting on a
+ * space does not widen the mark.
  */
-function selectedTextRects(range: Range, root: Element): ScreenRect[] {
+function selectedTextRects(range: Range, root: Element, layer?: TextLayerPage): ScreenRect[] {
   const out: ScreenRect[] = []
   const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   const start = range.startContainer
@@ -37,13 +44,42 @@ function selectedTextRects(range: Range, root: Element): ScreenRect[] {
     // Text nodes after the range's end: none of the rest is selected.
     if (range.comparePoint(n, 0) > 0) break
     if (!range.intersectsNode(n)) continue
+    const text = n.nodeValue ?? ''
+    const from = n === range.startContainer ? range.startOffset : 0
+    const to = n === range.endContainer ? range.endOffset : text.length
+    if (out.length === 0 && text.slice(from, to).trim() === '') continue
     const part = root.ownerDocument.createRange()
     part.selectNodeContents(n)
     if (n === range.startContainer) part.setStart(n, range.startOffset)
     if (n === range.endContainer) part.setEnd(n, range.endOffset)
-    out.push(...Array.from(part.getClientRects()))
+    const rects = Array.from(part.getClientRects())
+    if (rects.length === 1 && layer) out.push(onGlyphs(rects[0], layer, n as Text, from, to))
+    else out.push(...rects)
   }
   return out
+}
+
+/**
+ * `rect` (a selected piece of a text node) with its start and end moved onto
+ * the real glyphs, along the text's direction on screen: left and right for
+ * horizontal text, top and bottom for vertical text (a page turned by 90°).
+ * Text at another angle, and pieces whose glyphs are unknown, keep the rect.
+ */
+function onGlyphs(rect: ScreenRect, layer: TextLayerPage, node: Text, start: number, end: number): ScreenRect {
+  const edges = layer.textEdges?.(node, start, end)
+  if (!edges || !layer.toClient) return rect
+  const [ax, ay] = layer.toClient(...edges[0])
+  const [bx, by] = layer.toClient(...edges[1])
+  const dx = Math.abs(bx - ax), dy = Math.abs(by - ay)
+  const r = { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }
+  if (dy <= dx * 0.05) {
+    r.left = Math.min(ax, bx)
+    r.right = Math.max(ax, bx)
+  } else if (dx <= dy * 0.05) {
+    r.top = Math.min(ay, by)
+    r.bottom = Math.max(ay, by)
+  }
+  return r
 }
 
 /** The native selection, or any ranges (e.g. one built from caret positions). */
@@ -65,7 +101,7 @@ export function markupFromSelection<T extends TextMarkupAnnotation>(
     const rects: ScreenRect[] = []
     for (let i = 0; i < sel.rangeCount; i++) {
       const range = sel.getRangeAt(i)
-      if (range.intersectsNode(el)) rects.push(...selectedTextRects(range, el))
+      if (range.intersectsNode(el)) rects.push(...selectedTextRects(range, el, info))
     }
     const quads = rectsToQuads(rects, info.toPdf)
     if (quads.length > 0) out.push(make(info.page, quads, { layer: el, rects }))
@@ -225,7 +261,11 @@ export function listenForTextSelection(
     pointerType = e.pointerType
     pointerId = e.pointerId
     // Right-button presses (temporary eraser, a Mac Ctrl-click) never select text.
-    startedInText = isPrimaryPress(e) && t instanceof Node && active() && pressLayer(e, t) !== null
+    const layer = isPrimaryPress(e) && t instanceof Node && active() ? pressLayer(e, t) : null
+    startedInText = layer !== null
+    // Starts loading the page's glyph positions (see selectedTextRects), so
+    // they are there by the time the selection is committed.
+    layer?.[1].prepareTextEdges?.()
   }
   /**
    * Bubble phase, so a press the viewer took (Space or middle-button pan

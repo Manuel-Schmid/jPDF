@@ -1,0 +1,123 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { markupFromSelection } from '../../../src/tools/shared/textMarkup'
+import type { TextLayerPage } from '../../../src/core/viewer/textLayers'
+import type { Point, Quad } from '../../../src/core/session/model'
+
+/**
+ * Text layer spans with a fake substitute-font layout: each character of a
+ * span is 10 client px wide from the span's left edge (data-left), on the
+ * line y = 100..120. Client (x, y) maps to PDF (x, 1000 - y).
+ */
+function span(text: string, left: number): HTMLSpanElement {
+  const s = document.createElement('span')
+  s.textContent = text
+  s.dataset.left = String(left)
+  return s
+}
+
+const original = Range.prototype.getClientRects
+
+beforeEach(() => {
+  Range.prototype.getClientRects = function (this: Range) {
+    const left = Number(this.startContainer.parentElement?.dataset.left ?? 0)
+    if (this.collapsed) return [] as unknown as DOMRectList
+    const l = left + this.startOffset * 10
+    const r = left + this.endOffset * 10
+    return [
+      { left: l, top: 100, right: r, bottom: 120, width: r - l, height: 20 },
+    ] as unknown as DOMRectList
+  }
+})
+
+afterEach(() => {
+  Range.prototype.getClientRects = original
+  document.body.replaceChildren()
+})
+
+function rangeOver(node: Node, start: number, end: number, endNode: Node = node) {
+  const r = document.createRange()
+  r.setStart(node, start)
+  r.setEnd(endNode, end)
+  return r
+}
+
+/** The quads' horizontal extent in PDF space. */
+function xExtent(quads: Quad[]): [number, number] {
+  const xs = quads.flatMap((q) => [q[0], q[2], q[4], q[6]])
+  return [Math.min(...xs), Math.max(...xs)]
+}
+
+function mark(range: Range, layer: Element, info: TextLayerPage): Quad[] {
+  const out = markupFromSelection(
+    { rangeCount: 1, getRangeAt: () => range },
+    (page, quads) => ({ page, quads }) as never,
+    [[layer, info]],
+  )
+  return (out[0] as unknown as { quads: Quad[] }).quads
+}
+
+const toPdf = (x: number, y: number): Point => [x, 1000 - y]
+const toClient = (x: number, y: number): Point => [x, 1000 - y]
+
+describe('text markup on the real glyph positions', () => {
+  it('moves the start and end of a selection inside a span onto its glyphs', () => {
+    const el = document.createElement('div')
+    const s = span('Rezept für', 0)
+    el.append(s)
+    document.body.append(el)
+    // The real glyphs of "für" (chars 7..10) run from x = 80 to x = 112.
+    const info: TextLayerPage = {
+      page: 0,
+      toPdf,
+      toClient,
+      textEdges: (node, start, end) =>
+        node === s.firstChild && start === 7 && end === 10
+          ? [
+              [80, 900],
+              [112, 900],
+            ]
+          : null,
+    }
+    expect(xExtent(mark(rangeOver(s.firstChild!, 7, 10), el, info))).toEqual([80, 112])
+  })
+
+  it('keeps the layout rect where the glyphs are unknown', () => {
+    const el = document.createElement('div')
+    const s = span('Rezept für', 0)
+    el.append(s)
+    document.body.append(el)
+    const info: TextLayerPage = { page: 0, toPdf, toClient, textEdges: () => null }
+    expect(xExtent(mark(rangeOver(s.firstChild!, 7, 10), el, info))).toEqual([70, 100])
+  })
+
+  it('leaves out blank pieces before the first selected character', () => {
+    const el = document.createElement('div')
+    const space = span(' ', 0)
+    const word = span('Hefe', 20)
+    el.append(space, word)
+    document.body.append(el)
+    const info: TextLayerPage = { page: 0, toPdf }
+    expect(xExtent(mark(rangeOver(space.firstChild!, 0, 4, word.firstChild!), el, info))).toEqual([
+      20, 60,
+    ])
+  })
+
+  it('moves top and bottom instead for text running down the screen', () => {
+    const el = document.createElement('div')
+    const s = span('abc', 0)
+    el.append(s)
+    document.body.append(el)
+    const info: TextLayerPage = {
+      page: 0,
+      toPdf,
+      toClient,
+      textEdges: () => [
+        [5, 895],
+        [5, 885],
+      ],
+    }
+    const quads = mark(rangeOver(s.firstChild!, 0, 3), el, info)
+    const ys = quads.flatMap((q) => [q[1], q[3], q[5], q[7]])
+    expect([Math.min(...ys), Math.max(...ys)]).toEqual([885, 895])
+  })
+})

@@ -27,6 +27,19 @@ export function clientToPdf(
   return [px, py]
 }
 
+/** PDF user space → client coordinates for a page box at `box` drawn with viewport `v` (the inverse of clientToPdf). */
+export function pdfToClient(
+  x: number,
+  y: number,
+  box: { left: number; top: number; width: number; height: number },
+  v: PageViewport,
+): Point {
+  const kx = v.width > 0 ? box.width / v.width : 1
+  const ky = v.height > 0 ? box.height / v.height : 1
+  const [vx, vy] = v.convertToViewportPoint(x, y)
+  return [box.left + vx * kx, box.top + vy * ky]
+}
+
 /** Largest canvas we render (width * height in device pixels). */
 export const MAX_CANVAS_PIXELS = 16_777_216
 
