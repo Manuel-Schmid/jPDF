@@ -1,17 +1,28 @@
 <script lang="ts">
+  import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog'
+  import { setDropTarget } from '../app/fileOpening'
+  import { pathExists, readToolbarFile, writeToolbarFile } from '../core/ipc/api'
   import { writeClipboardText } from '../core/ipc/clipboard'
   import { toolRegistry, type ToolRegistry } from '../core/registry/tools'
   import type { SettingsStore } from '../core/settings/settings.svelte'
   import type { PresetTool } from '../core/settings/toolPresets'
-  import { decodeToolbarCode, encodeToolbarCode } from '../core/settings/toolbarCode'
+  import {
+    decodeToolbarCode,
+    encodeToolbarCode,
+    TOOLBAR_FILE_EXTENSION,
+    toolbarFilePaths,
+  } from '../core/settings/toolbarCode'
+  import { fileNameOf } from '../core/session/session.svelte'
   import { findTool } from '../toolbar/activeTool.svelte'
   import { toasts } from './toasts.svelte'
-  import { tick } from 'svelte'
+  import { onMount, tick } from 'svelte'
 
   // Settings → Toolbar: share the toolbar as a code (#25). Copy puts it on
   // the clipboard; a pasted code shows its tools first and replaces the
   // toolbar only on request, with an undo, like a preset. The clipboard is
-  // never read by the app: the user pastes into the box.
+  // never read by the app: the user pastes into the box. A toolbar file
+  // (#243) holds the same code: saving writes it, opening or dropping one
+  // puts its text into the box, and the rest is the pasted code's flow.
   let { store, registry = toolRegistry }: { store: SettingsStore; registry?: ToolRegistry } = $props()
 
   let code = $state('')
@@ -22,6 +33,19 @@
   let request = 0
   let textarea: HTMLTextAreaElement | undefined = $state()
   let actions: HTMLDivElement | undefined = $state()
+  /** A toolbar file is being dragged over the window: the box shows where it goes. */
+  let dropping = $state(false)
+
+  const FILE_FILTERS = [{ name: 'JuliePDF toolbar', extensions: [TOOLBAR_FILE_EXTENSION] }]
+
+  // While this section is open, a dropped toolbar file loads here (drops
+  // arrive window-wide); dropped PDFs still open as usual.
+  onMount(() =>
+    setDropTarget((paths) => void loadFile(paths[0]), {
+      accepts: toolbarFilePaths,
+      onDrag: (active) => (dropping = active),
+    }),
+  )
 
   // The box grows with its text (one line when empty, the whole code once
   // pasted) up to its CSS max-height, then scrolls. Measured, not
@@ -41,6 +65,49 @@
       console.error('Could not copy the toolbar code', e)
       toasts.show('Could not copy the toolbar code', 'error')
     }
+  }
+
+  async function saveFile() {
+    try {
+      let path = await saveDialog({ defaultPath: `My_JuliePDF_toolbar.${TOOLBAR_FILE_EXTENSION}`, filters: FILE_FILTERS })
+      if (!path) return
+      // The dialog adds the extension on Windows; elsewhere it may not.
+      if (toolbarFilePaths([path]).length === 0) {
+        path += `.${TOOLBAR_FILE_EXTENSION}`
+        if (await pathExists(path).catch(() => true)) {
+          toasts.show(`${fileNameOf(path)} already exists. Choose it in the dialog to replace it.`, 'error')
+          return
+        }
+      }
+      await writeToolbarFile(path, await encodeToolbarCode($state.snapshot(store.data.toolbar)))
+      toasts.show(`Toolbar saved to ${fileNameOf(path)}`)
+    } catch (e) {
+      console.error('Could not save the toolbar file', e)
+      toasts.show('Could not save the toolbar file', 'error')
+    }
+  }
+
+  async function openFile() {
+    const picked = await openDialog({ multiple: false, directory: false, filters: FILE_FILTERS })
+    if (typeof picked === 'string') await loadFile(picked)
+  }
+
+  /** Puts a toolbar file's text into the box, as if it were pasted. */
+  async function loadFile(path: string) {
+    let text: string | null
+    try {
+      text = await readToolbarFile(path)
+    } catch (e) {
+      console.error(`Could not open ${path}`, e)
+      toasts.show(`Could not open ${fileNameOf(path)}`, 'error')
+      return
+    }
+    code = text?.trim() ?? ''
+    if (code) return oninput()
+    // Too big, not text, or empty: not a code, whatever was in the box.
+    request++
+    tools = null
+    invalid = true
   }
 
   async function oninput() {
@@ -84,22 +151,29 @@
 <div class="text intro">
   <span class="label">Share your toolbar</span>
   <span class="hint">
-    Copy your toolbar as a code to use it on another PC or send it to someone. Paste a code below to see its tools
-    before using them.
+    Copy your toolbar as a code or save it as a file to use it on another PC or send it to someone. Paste a code or
+    open a file below to see its tools before using them.
   </span>
 </div>
 <div class="share">
-  <button type="button" class="button" onclick={copy}>Copy toolbar code</button>
-  <textarea
-    aria-label="Paste a toolbar code"
-    placeholder="Paste a toolbar code (jpdf1:…)"
-    rows="1"
-    spellcheck="false"
-    autocomplete="off"
-    bind:value={code}
-    bind:this={textarea}
-    {oninput}
-  ></textarea>
+  <div class="buttons">
+    <button type="button" class="button" onclick={copy}>Copy toolbar code</button>
+    <button type="button" class="button" onclick={saveFile}>Save as file…</button>
+  </div>
+  <div class="field">
+    <textarea
+      class:dropping
+      aria-label="Paste a toolbar code"
+      placeholder="Paste a toolbar code or drop a .{TOOLBAR_FILE_EXTENSION} file"
+      rows="1"
+      spellcheck="false"
+      autocomplete="off"
+      bind:value={code}
+      bind:this={textarea}
+      {oninput}
+    ></textarea>
+    <button type="button" class="button" onclick={openFile}>Open file…</button>
+  </div>
   {#if tools}
     <ul class="preview" role="list" aria-label="Toolbar in the code">
       {#each tools as t, i (i)}
@@ -144,9 +218,20 @@
     gap: 10px;
     justify-items: start;
   }
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .field {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    width: 100%;
+  }
   textarea {
     box-sizing: border-box;
-    width: 100%;
+    flex: 1;
     min-width: 0;
     padding: 6px 10px;
     border: 1px solid var(--border);
@@ -164,6 +249,11 @@
   textarea:focus {
     outline: none;
     border-color: var(--accent);
+  }
+  textarea.dropping {
+    border-style: dashed;
+    border-color: var(--accent);
+    background: var(--accent-soft);
   }
   .preview {
     display: flex;

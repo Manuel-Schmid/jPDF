@@ -12,6 +12,7 @@ use commands::links::{open_url, reveal_file};
 use commands::page_sources::{PageSourceStore, page_source_bytes, snapshot_page_source};
 use commands::recovery::{delete_recovery, file_stamp, list_recovery, read_recovery_image, write_recovery};
 use commands::settings::{load_from, load_settings, save_settings, settings_path};
+use commands::toolbar_file::{read_toolbar_file, write_toolbar_file};
 use commands::updates::restart_app;
 use commands::window::{LastPlacement, WindowState, window_state};
 use tauri::{Emitter, Manager};
@@ -62,6 +63,8 @@ pub fn run() {
             get_launch_files,
             load_settings,
             save_settings,
+            read_toolbar_file,
+            write_toolbar_file,
             window_state,
             save_pdf,
             read_document,
