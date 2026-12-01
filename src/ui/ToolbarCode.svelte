@@ -69,7 +69,7 @@
 
   async function saveFile() {
     try {
-      let path = await saveDialog({ defaultPath: `JuliePDF toolbar.${TOOLBAR_FILE_EXTENSION}`, filters: FILE_FILTERS })
+      let path = await saveDialog({ defaultPath: `My_JuliePDF_toolbar.${TOOLBAR_FILE_EXTENSION}`, filters: FILE_FILTERS })
       if (!path) return
       // The dialog adds the extension on Windows; elsewhere it may not.
       if (toolbarFilePaths([path]).length === 0) {

@@ -196,7 +196,7 @@ describe('ToolbarCode', () => {
       expect(toasts.items.at(-1)?.message).toBe('Toolbar saved to mine.jpdftoolbar')
       const { save } = await import('@tauri-apps/plugin-dialog')
       expect(vi.mocked(save).mock.calls.at(-1)?.[0]).toMatchObject({
-        defaultPath: 'JuliePDF toolbar.jpdftoolbar',
+        defaultPath: 'My_JuliePDF_toolbar.jpdftoolbar',
         filters: [{ extensions: ['jpdftoolbar'] }],
       })
     })
