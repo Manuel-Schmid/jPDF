@@ -140,6 +140,12 @@ installed copies then update to. If a job fails, the draft stays unpublished
 and nobody sees it: fix the cause and re-run the failed jobs, or delete the
 draft and the tag and tag again.
 
+To test a branch on a Mac before releasing, run **Actions → Mac build → Run
+workflow** on it (`.github/workflows/mac-build.yml`). It builds the same
+universal app and attaches the `.dmg` to the run for 14 days, without a
+release, so installed copies are offered nothing. It opens like a release
+download (see *First launch on a Mac*).
+
 The Mac app is ad-hoc signed (`signingIdentity: "-"` in
 `src-tauri/tauri.macos.conf.json`), not signed with an Apple Developer ID or
 notarized, hence the [first-launch steps](#first-launch-on-a-mac). The

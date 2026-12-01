@@ -1,0 +1,42 @@
+# Builds the macOS app from any branch, to test it on a Mac before a release;
+# see README → Releasing. Started by hand: Actions → Mac build → Run workflow,
+# then pick the branch. The .dmg is attached to the run as an artifact.
+#
+# Nothing is published: no release, no tag, no latest.json, so installed
+# copies are offered nothing. The same build as the release job (universal,
+# ad-hoc signed, see tauri.macos.conf.json), but without the updater files,
+# which need the signing key.
+name: Mac build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: Build for macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      # One universal app for Apple Silicon and Intel Macs.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: npx tauri build --target universal-apple-darwin
+      - uses: actions/upload-artifact@v4
+        with:
+          # Not the branch name: artifact names can't contain "/".
+          name: JuliePDF-mac-${{ github.sha }}
+          path: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 14
