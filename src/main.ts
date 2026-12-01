@@ -1,3 +1,5 @@
+// First: features pdf.js needs that older WebKit lacks (macOS Ventura).
+import './core/viewer/webkitPolyfills'
 import { mount } from 'svelte'
 import './theme/tokens.css'
 import './theme/base.css'
