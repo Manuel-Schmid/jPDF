@@ -3,6 +3,7 @@ import { newId } from '../../core/session/model'
 import { settings as appSettings } from '../../core/settings/settings.svelte'
 import type { ToolContext, ToolDefinition, ToolHandler } from '../../core/registry/tools'
 import { createStrokeCapture, straightLine } from '../shared/strokeCapture'
+import { penDotCursor } from './cursor'
 import Icon from './Icon.svelte'
 import Options from './Options.svelte'
 import { PEN_PRESETS, type PenSettings } from './settings'
@@ -46,7 +47,8 @@ export const penTool: ToolDefinition<PenSettings> = {
   Icon,
   defaultSettings: { color: [0.898, 0.224, 0.208], width: 1.5, opacity: 1, holdStraight: true },
   Options,
-  cursor: () => 'crosshair',
+  // A stylus gets a small dot in the ink colour; the big crosshair hides the tip.
+  cursor: (s, input) => (input === 'pen' ? penDotCursor(s.color, s.width) : 'crosshair'),
   defaultLocked: true,
   allowMultipleInstances: true,
   createHandler: createPenHandler,

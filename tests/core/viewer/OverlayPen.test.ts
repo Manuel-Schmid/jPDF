@@ -9,6 +9,7 @@ import type { ShapeAnnotation } from '../../../src/core/session/model'
 import { ROTATE_CURSOR } from '../../../src/tools/select/handles'
 import Overlay, { cancelTouchGestures, touchMovesSelection } from '../../../src/core/viewer/Overlay.svelte'
 import { registerTextLayer } from '../../../src/core/viewer/textLayers'
+import { pointerInput } from '../../../src/core/viewer/pointerInput.svelte'
 
 // Page 100pt tall at scale 2.
 const vp = {
@@ -66,6 +67,18 @@ afterEach(() => vi.restoreAllMocks())
 
 /** The side button like the right mouse button (no longer the default). */
 const AUTO = { side: 'auto', end: 'eraser' } as const
+
+describe('Overlay: pointer kind', () => {
+  it('notes whether a pen or a mouse moved last (for the tool cursor); touch does not change it', () => {
+    mount({})
+    penHover()
+    expect(pointerInput.stylus).toBe(true)
+    document.body.dispatchEvent(new PointerEvent('pointermove', { ...touch(), bubbles: true }))
+    expect(pointerInput.stylus).toBe(true)
+    document.body.dispatchEvent(new PointerEvent('pointermove', { ...mouse({ buttons: 0 }), bubbles: true }))
+    expect(pointerInput.stylus).toBe(false)
+  })
+})
 
 describe('Overlay: pen eraser end', () => {
   it('erases with the pen eraser, whatever the tool, not reaching the tool or the right-button eraser', async () => {
