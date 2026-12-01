@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createShapeHandler } from '../../../src/tools/shape'
+import { bracketPoints, bracketTooSmall, createShapeHandler } from '../../../src/tools/shape'
 import { DEFAULT_BORDER, type ShapeSettings } from '../../../src/tools/shape/settings'
 import type { PagePointerEvent, ToolContext } from '../../../src/core/registry/tools'
 import type { Annotation, LineAnnotation, Point } from '../../../src/core/session/model'
@@ -172,6 +172,47 @@ describe('polyline', () => {
     expect(lastPreview()!.points).toEqual([[0, 0], [10, 0]])
     handler.onDeactivate!()
     expect(lastPreview()).toBeNull()
+    expect(executed).toHaveLength(0)
+  })
+})
+
+describe('bracket', () => {
+  it('the spine sits at the pointer, the arms reach back to the press, in all four diagonals', () => {
+    // PDF y grows upwards; the press is the end of one arm.
+    expect(bracketPoints([50, 50], [40, 80])).toEqual([[50, 50], [40, 50], [40, 80], [50, 80]]) // up-left: [
+    expect(bracketPoints([50, 50], [40, 20])).toEqual([[50, 50], [40, 50], [40, 20], [50, 20]]) // down-left: [
+    expect(bracketPoints([50, 50], [60, 80])).toEqual([[50, 50], [60, 50], [60, 80], [50, 80]]) // up-right: ]
+    expect(bracketPoints([50, 50], [60, 20])).toEqual([[50, 50], [60, 50], [60, 20], [50, 20]]) // down-right: ]
+  })
+
+  it('a drag too flat or too narrow to see draws nothing', () => {
+    expect(bracketTooSmall([0, 0], [0, 0], 2)).toBe(true)
+    expect(bracketTooSmall([0, 0], [-10, 0.5], 2)).toBe(true)
+    expect(bracketTooSmall([0, 0], [0.5, 30], 2)).toBe(true)
+    expect(bracketTooSmall([0, 0], [-1, 1], 2)).toBe(false)
+  })
+
+  it('a drag draws one four-point polyline with the border, the preview flipping across the press', () => {
+    const { handler, committed, lastPreview, executed } = setup('bracket')
+    handler.onPointerDown!(ev([50, 50]))
+    handler.onPointerMove!(ev([40, 80]))
+    expect(lastPreview()).toMatchObject({ kind: 'line', points: [[50, 50], [40, 50], [40, 80], [50, 80]], arrow: false })
+    handler.onPointerMove!(ev([60, 80]))
+    expect(lastPreview()).toMatchObject({ points: [[50, 50], [60, 50], [60, 80], [50, 80]] })
+    // Shift does not snap a bracket to 45°.
+    handler.onPointerUp!(ev([58, 20], { shift: true }))
+    expect(lastPreview()).toBeNull()
+    expect(executed).toHaveLength(1)
+    const [a] = committed()
+    expect(a).toMatchObject({ kind: 'line', page: 3, points: [[50, 50], [58, 50], [58, 20], [50, 20]], arrow: false, border: BORDER })
+  })
+
+  it('a click without a drag draws nothing', () => {
+    const { handler, executed } = setup('bracket')
+    handler.onPointerDown!(ev([50, 50]))
+    handler.onPointerUp!(ev([50, 50]))
+    handler.onPointerDown!(ev([50, 50]))
+    handler.onPointerUp!(ev([50, 90]))
     expect(executed).toHaveLength(0)
   })
 })

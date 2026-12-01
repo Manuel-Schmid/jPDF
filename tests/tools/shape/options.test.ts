@@ -26,6 +26,16 @@ describe('shape tool options', () => {
     expect(r.queryByRole('region', { name: 'Fill' })).toBeNull()
   })
 
+  it('offers the bracket with the lines, stroke only, with a hint on the drag direction', async () => {
+    const update = vi.fn()
+    const r = render(Options, { props: { settings, update } })
+    await fireEvent.click(within(r.getByRole('radiogroup', { name: 'Line' })).getByRole('radio', { name: 'Bracket' }))
+    expect(update).toHaveBeenCalledWith({ shape: 'bracket' })
+    await r.rerender({ settings: { ...settings, shape: 'bracket' }, update })
+    expect(r.queryByRole('region', { name: 'Fill' })).toBeNull()
+    expect(r.getByText('Drag left for [, right for ].')).toBeTruthy()
+  })
+
   it('switches between Rectangle and Circle', async () => {
     const update = vi.fn()
     const r = render(Options, { props: { settings, update } })

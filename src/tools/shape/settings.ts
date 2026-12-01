@@ -15,15 +15,19 @@ export interface StyleMemory {
   lastFill?: ShapeFill
 }
 
-/** Shapes drawn as a LineAnnotation (stroke only) rather than a ShapeAnnotation. */
-export type LineShape = 'line' | 'polyline' | 'arrow'
+/**
+ * Shapes drawn as a LineAnnotation (stroke only) rather than a ShapeAnnotation.
+ * A bracket is a four-point polyline (spine and two arms), so it scales,
+ * saves and reopens like any other polyline.
+ */
+export type LineShape = 'line' | 'polyline' | 'arrow' | 'bracket'
 
 export interface ShapeSettings extends ShapeStyle, StyleMemory {
   shape: ShapeAnnotation['shape'] | LineShape
 }
 
 export const isLineShape = (s: ShapeSettings['shape']): s is LineShape =>
-  s === 'line' || s === 'polyline' || s === 'arrow'
+  s === 'line' || s === 'polyline' || s === 'arrow' || s === 'bracket'
 
 /** The stroke lines are drawn with: the border, else the remembered one (lines always have one). */
 export const lineBorder = (s: ShapeSettings): ShapeBorder => s.border ?? s.lastBorder ?? DEFAULT_BORDER
