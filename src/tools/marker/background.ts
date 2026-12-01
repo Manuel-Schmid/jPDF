@@ -2,10 +2,16 @@ import type { Point } from '../../core/session/model'
 import type { ScreenRect } from '../../core/geometry/quads'
 
 /**
- * Dark-background detection for the marker: multiply blending (the default)
- * makes a bright stripe on white paper but nearly vanishes on a dark page
- * (colour × dark ≈ dark), so marks made on a dark background are drawn
- * normal-blended at reduced opacity instead.
+ * Dark-background detection for the marker's Highlighter look: multiply
+ * blending makes a bright stripe on white paper but nearly vanishes on a dark
+ * page (colour × dark ≈ dark), so marks made on a dark background are drawn
+ * normal-blended at reduced opacity instead (the See-through look, which
+ * Settings → Colours can also pick for every mark, without detection).
+ *
+ * Detection leans towards light: a wrong "dark" washes a mark out on a light
+ * page and is written into the PDF, a wrong "light" only leaves a faint mark
+ * on a dark one. So a mark counts as dark only when most of the background
+ * under it is clearly dark.
  *
  * Reads the page's rendered `<canvas>`: the PDF's own pixels, before the CSS
  * filter of dark page colours (a white page shown dark stays multiply). Only a
@@ -13,16 +19,21 @@ import type { ScreenRect } from '../../core/geometry/quads'
  * drawing or rendering.
  */
 
-/** A patch whose median luminance (0..1) is below this counts as dark. */
-export const DARK_LUMINANCE = 0.35
 /**
- * Share of dark patches from which a mark counts as made on a dark
- * background. Well below one half, so a mark across a dark-to-light boundary
- * stays visible on its dark part (normal blend still shows on the light
- * part). Black text on white paper rarely darkens a patch's median (see
- * PATCH_CSS_PX), so light pages stay multiply.
+ * A pixel whose luminance (0..1) is below this counts as dark. Mid tones
+ * (grey bands, coloured boxes) stay above it: multiply still shows on them.
  */
-export const DARK_SHARE = 1 / 4
+export const DARK_LUMINANCE = 0.3
+/**
+ * Share of dark pixels, pooled over every patch read, from which a mark
+ * counts as made on a dark background: clearly most of it. Glyph ink of dark
+ * text (even bold headings) covers well under half of a patch sized to the
+ * line, so light pages stay multiply; light text on a dark slide leaves most
+ * pixels dark. A mark across a dark-to-light boundary goes by its larger part.
+ */
+export const DARK_SHARE = 0.6
+/** Pixels less opaque than this are skipped: a canvas that lost its pixels reads transparent black, not dark. */
+const MIN_ALPHA = 128
 /** Opacity factor for marks on a dark background (normal blend over light text). */
 export const DARK_OPACITY_FACTOR = 0.4
 /** Most patches read per mark. */
@@ -48,32 +59,40 @@ const MAX_PATCH_STEPS = 24
 export const luminance = (r: number, g: number, b: number): number =>
   (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
 
-/**
- * Median luminance of RGBA pixels; with `width` and `step` > 1, of every
- * `step`-th pixel in each direction of a `width`-pixel-wide image.
- */
-export function medianLuminance(rgba: ArrayLike<number>, width = 0, step = 1): number {
-  const l: number[] = []
-  if (step <= 1 || width <= 0) {
-    for (let i = 0; i + 3 < rgba.length; i += 4) l.push(luminance(rgba[i], rgba[i + 1], rgba[i + 2]))
-  } else {
-    const height = Math.floor(rgba.length / 4 / width)
-    for (let y = 0; y < height; y += step)
-      for (let x = 0; x < width; x += step) {
-        const i = (y * width + x) * 4
-        l.push(luminance(rgba[i], rgba[i + 1], rgba[i + 2]))
-      }
-  }
-  if (l.length === 0) return 1
-  l.sort((a, b) => a - b)
-  return l[l.length >> 1]
+/** Dark and counted (opaque) pixels of a patch, or of several patches together. */
+export interface PixelCount {
+  dark: number
+  total: number
 }
 
-/** Whether patches of these median luminances make a dark background (none: no). */
-export function isDarkBackground(patches: readonly number[]): boolean {
-  if (patches.length === 0) return false
-  const dark = patches.filter((l) => l < DARK_LUMINANCE).length
-  return dark / patches.length >= DARK_SHARE
+/**
+ * Counts the opaque pixels of RGBA data and the dark ones among them; with
+ * `width` and `step` > 1, every `step`-th pixel in each direction of a
+ * `width`-pixel-wide image. Adds to `into` when given.
+ */
+export function countDark(
+  rgba: ArrayLike<number>,
+  width = 0,
+  step = 1,
+  into: PixelCount = { dark: 0, total: 0 },
+): PixelCount {
+  const add = (i: number) => {
+    if (rgba[i + 3] < MIN_ALPHA) return
+    into.total++
+    if (luminance(rgba[i], rgba[i + 1], rgba[i + 2]) < DARK_LUMINANCE) into.dark++
+  }
+  if (step <= 1 || width <= 0) {
+    for (let i = 0; i + 3 < rgba.length; i += 4) add(i)
+  } else {
+    const height = Math.floor(rgba.length / 4 / width)
+    for (let y = 0; y < height; y += step) for (let x = 0; x < width; x += step) add((y * width + x) * 4)
+  }
+  return into
+}
+
+/** Whether pixels counted so make a dark background: most of them dark (none counted: no). */
+export function isDarkBackground({ dark, total }: PixelCount): boolean {
+  return total > 0 && dark / total >= DARK_SHARE
 }
 
 /** At most `max` items, evenly spread over `items` (first and last kept). */
@@ -97,15 +116,25 @@ export function patchFor(rects: readonly ScreenRect[]): number {
   return heights.length === 0 ? PATCH_CSS_PX : patchForHeight(heights[heights.length >> 1])
 }
 
-/** Sample points (client px) inside text line boxes: background between glyphs, upper part and middle. */
+/** How far above and below a line box (per line height) rectSamples reads the leading. */
+const LEADING = 0.3
+
+/**
+ * Sample points (client px) for text line boxes: inside each box (background
+ * between glyphs, upper part and middle) and just above and below it, in the
+ * leading between lines, where there is no ink at all.
+ */
 export function rectSamples(rects: readonly ScreenRect[]): Point[] {
   const out: Point[] = []
   for (const r of rects) {
     const w = r.right - r.left
     const h = r.bottom - r.top
     if (w <= 0 || h <= 0) continue
+    const mid = r.left + w / 2
+    out.push([mid, r.top - LEADING * h])
     for (const v of [0.2, 0.5])
       for (const u of [0.25, 0.75]) out.push([r.left + u * w, r.top + v * h])
+    out.push([mid, r.bottom + LEADING * h])
   }
   return out
 }
@@ -149,8 +178,9 @@ export function pageCanvasAt(x: number, y: number): HTMLCanvasElement | null {
 
 /**
  * Whether `canvas` is dark under the client points (at most MAX_SAMPLES of
- * them, a `patchCss` CSS px square each: see patchFor for text). Null when
- * nothing could be read: no canvas or 2D context, or every point off the canvas.
+ * them, a `patchCss` CSS px square each: see patchFor for text), judged on
+ * all their pixels together. Null when nothing could be read: no canvas or 2D
+ * context, every point off the canvas, or only transparent pixels.
  */
 export function sampleDark(
   canvas: HTMLCanvasElement | null,
@@ -175,7 +205,7 @@ export function sampleDark(
   const half = size >> 1
   // A large patch is read with a stride: at most MAX_PATCH_STEPS² pixels each.
   const step = Math.ceil(size / MAX_PATCH_STEPS)
-  const patches: number[] = []
+  const count: PixelCount = { dark: 0, total: 0 }
   for (const [cx, cy] of spread(points, MAX_SAMPLES)) {
     const x = Math.floor((cx - box.left) * sx)
     const y = Math.floor((cy - box.top) * sy)
@@ -183,20 +213,23 @@ export function sampleDark(
     const px = Math.min(Math.max(0, x - half), canvas.width - size)
     const py = Math.min(Math.max(0, y - half), canvas.height - size)
     try {
-      patches.push(medianLuminance(ctx.getImageData(px, py, size, size).data, size, step))
+      countDark(ctx.getImageData(px, py, size, size).data, size, step, count)
     } catch {
       return null
     }
   }
-  return patches.length === 0 ? null : isDarkBackground(patches)
+  return count.total === 0 ? null : isDarkBackground(count)
 }
 
-/** Blend and opacity of a mark with set `opacity`, on a dark background or not. */
+/**
+ * Blend and opacity of a mark with set `opacity`: see-through (on a dark
+ * background, or with the See-through look) or the highlighter's multiply.
+ */
 export function markStyle(
-  dark: boolean,
+  seeThrough: boolean,
   opacity: number,
 ): { blend: 'normal' | 'multiply'; opacity: number } {
-  return dark
+  return seeThrough
     ? { blend: 'normal', opacity: opacity * DARK_OPACITY_FACTOR }
     : { blend: 'multiply', opacity }
 }

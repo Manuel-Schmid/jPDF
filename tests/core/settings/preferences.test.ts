@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { PAGE_COLORS, PREFERENCES, THEMES, TOOLBAR_POSITIONS, defaultPreferences, readPreferences } from '../../../src/core/settings/preferences'
+import { MARKER_LOOKS, PAGE_COLORS, PREFERENCES, THEMES, TOOLBAR_POSITIONS, defaultPreferences, readPreferences } from '../../../src/core/settings/preferences'
 import { PEN_PRESETS } from '../../../src/tools/pen/settings'
 import { MARKER_PRESETS } from '../../../src/tools/marker/settings'
 
 const AI = { aiEnabled: false, aiCli: 'claude', aiChatName: '', aiChatAttach: true, aiClaudeModel: 'opus', aiClaudeEffort: 'medium', aiCodexModel: '', aiCodexEffort: 'medium', aiPictures: 'useful', aiClaudePath: '', aiCodexPath: '', aiClaudeToken: '' }
 /** The palettes' built-in colours (Settings → Colours). */
-const COLOURS = { penPalette: PEN_PRESETS, markerPalette: MARKER_PRESETS }
+const COLOURS = { penPalette: PEN_PRESETS, markerPalette: MARKER_PRESETS, markerLook: 'highlighter' }
 const PEN = { penSideButton: 'auto', penEraserButton: 'eraser' }
 const KEYS = { shortcutOverrides: {} }
 
@@ -51,6 +51,14 @@ describe('checkUpdates preference', () => {
     expect(readPreferences({ checkUpdates: false }).checkUpdates).toBe(false)
     expect(readPreferences({ checkUpdates: true, ...AI, ...COLOURS, ...KEYS }).checkUpdates).toBe(true)
     for (const checkUpdates of ['false', 0, null, {}]) expect(readPreferences({ checkUpdates }).checkUpdates).toBe(true)
+  })
+})
+
+describe('markerLook preference', () => {
+  it('is highlighter by default; keeps every valid value, anything else is highlighter', () => {
+    expect(defaultPreferences().markerLook).toBe('highlighter')
+    for (const markerLook of MARKER_LOOKS) expect(readPreferences({ markerLook }).markerLook).toBe(markerLook)
+    for (const markerLook of ['normal', 'multiply', 1, null, true]) expect(readPreferences({ markerLook }).markerLook).toBe('highlighter')
   })
 })
 

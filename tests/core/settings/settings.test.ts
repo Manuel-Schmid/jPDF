@@ -42,7 +42,7 @@ afterEach(() => vi.useRealTimers())
 
 const AI_DEFAULTS = { aiEnabled: false, aiCli: 'claude', aiChatName: '', aiChatAttach: true, aiClaudeModel: 'opus', aiClaudeEffort: 'medium', aiCodexModel: '', aiCodexEffort: 'medium', aiPictures: 'useful', aiClaudePath: '', aiCodexPath: '', aiClaudeToken: '' }
 /** The palettes' built-in colours (Settings → Colours). */
-const COLOURS = { penPalette: PEN_PRESETS, markerPalette: MARKER_PRESETS }
+const COLOURS = { penPalette: PEN_PRESETS, markerPalette: MARKER_PRESETS, markerLook: 'highlighter' }
 /** No changed keyboard shortcuts (Settings → Shortcuts). */
 const KEYS = { shortcutOverrides: {} }
 
