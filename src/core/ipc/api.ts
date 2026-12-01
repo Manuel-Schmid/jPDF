@@ -100,6 +100,23 @@ export function exportWithoutAnnotations(
   return invoke<void>('export_without_annotations', { sourcePath, targetPath, flattened, pages: pages ?? null })
 }
 
+/**
+ * The bytes a `savePdf` of `sourcePath` with these changes would write, for
+ * printing (#68): built in memory, nothing is written and the file stays as
+ * it is.
+ */
+export function printCopy(
+  sourcePath: string,
+  upserts: Annotation[],
+  deletes: DeletedRef[],
+  pages?: PageSpec[],
+  orders?: PageOrder[],
+): Promise<ArrayBuffer> {
+  return invoke<ArrayBuffer>('print_copy', {
+    sourcePath, upserts, deletes, pages: pages ?? null, orders: orders ?? [],
+  })
+}
+
 /** Whether a file exists at `path` (true when that cannot be determined). */
 export function pathExists(path: string): Promise<boolean> {
   return invoke<boolean>('path_exists', { path })

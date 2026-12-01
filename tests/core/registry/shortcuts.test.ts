@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { registerAppCommands } from '../../../src/app/appCommands'
 import { registerFindCommands, type FindState } from '../../../src/app/find.svelte'
 import { registerFullscreenCommands, type Fullscreen } from '../../../src/app/fullscreen.svelte'
+import { registerPrintCommands } from '../../../src/app/printFlow'
 import { registerSaveCommands } from '../../../src/app/saveFlow'
 import { CommandRegistry } from '../../../src/core/registry/commands'
 import { KeybindingRegistry } from '../../../src/core/registry/keybindings'
@@ -69,6 +70,7 @@ function registerAll(): RecordingKeys {
   registerFindCommands({ show: vi.fn() } as unknown as FindState, no, cmds, keys)
   registerEditCommands(none, cmds, keys)
   registerSaveCommands(none, cmds, keys)
+  registerPrintCommands(none, cmds, keys)
   registerSelectionCommands(none, cmds, keys)
   bindShortcut(keys, 'view.thumbnails')
   registerNudgeCommands(none, cmds, keys)
