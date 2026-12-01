@@ -100,8 +100,11 @@
     gap: 3px;
     min-width: 0;
   }
+  /* Below the preset list: the separator the dialog draws between sections (`.row + .intro`). */
   .intro {
+    margin-top: 6px;
     padding: 16px 0 10px;
+    border-top: 1px solid var(--separator);
   }
   .label {
     color: var(--text-strong);
