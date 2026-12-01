@@ -222,6 +222,18 @@ fn unit(v: P) -> Option<P> {
     (len > 1e-9).then(|| [v[0] / len, v[1] / len])
 }
 
+fn dot(a: P, b: P) -> f64 {
+    a[0] * b[0] + a[1] * b[1]
+}
+
+/// Centre-line curve flatness tolerance (pt) and subdivision cap for pressure capsules.
+const FLATNESS_PT: f64 = 0.05;
+const MAX_SUBDIV_DEPTH: u8 = 5;
+/// Cosine of half the sharpest turn (~90°) a piece's offset outline is used for (TS `MIN_COS_HALF`).
+const MIN_COS_HALF: f64 = 0.7;
+/// Share of each control leg the offset control legs must keep (TS `MIN_LEG_SHARE`).
+const MIN_LEG_SHARE: f64 = 0.25;
+
 /// A piece of the centre line: a line (`c` = None) or a quadratic, with the
 /// widths at its ends and control point and the unit tangents at its ends.
 struct Piece {
@@ -272,10 +284,33 @@ fn offset(pc: &Piece, side: f64) -> (P, P, Option<P>) {
     let b = add(pc.b, nb, side * pc.wb / 2.0);
     let c = pc.c.map(|c| {
         let nm = unit(add(na, nb, 1.0)).unwrap_or(na);
-        let cos_half = (nm[0] * na[0] + nm[1] * na[1]).max(0.25);
+        let cos_half = dot(nm, na).max(0.25);
         add(c, nm, side * pc.wc / 2.0 / cos_half)
     });
     (a, b, c)
+}
+
+/// Whether a piece can be drawn by the offset outline (TS `offsetFits`): it
+/// turns by at most ~90°, both offset curves keep their control legs pointing
+/// forward (else the inner edge loops back into a white notch), and its width
+/// does not change faster than it moves.
+fn offset_fits(pc: &Piece) -> bool {
+    if (pc.wa - pc.wb).abs() / 2.0 >= (pc.b[0] - pc.a[0]).hypot(pc.b[1] - pc.a[1]) {
+        return false;
+    }
+    let Some(c) = pc.c else { return true };
+    let na = left(pc.ta);
+    match unit(add(na, left(pc.tb), 1.0)) {
+        Some(nm) if dot(nm, na) >= MIN_COS_HALF => {}
+        _ => return false,
+    }
+    let leg_a = dot(sub(c, pc.a), pc.ta);
+    let leg_b = dot(sub(pc.b, c), pc.tb);
+    [1.0, -1.0].into_iter().all(|side| {
+        let (oa, ob, oc) = offset(pc, side);
+        let oc = oc.unwrap_or(c);
+        dot(sub(oc, oa), pc.ta) >= MIN_LEG_SHARE * leg_a && dot(sub(ob, oc), pc.tb) >= MIN_LEG_SHARE * leg_b
+    })
 }
 
 /// Builds outline path operators, skipping zero-length lines.
@@ -314,25 +349,106 @@ impl Outline<'_> {
     }
 }
 
-/// Outline of one stroke with per-point widths `w` (TS `strokeOutline`): the
-/// left edge forward, a round cap, the right edge back, a round cap, always
-/// clockwise; a full circle when the stroke has no length.
-fn stroke_outline(s: &[P], w: &[f64], out: &mut String) {
-    if s.is_empty() {
+fn circle(o: &mut Outline<'_>, c: P, r: f64) {
+    if r <= 0.0 {
         return;
     }
-    let mut o = Outline { out, cur: None };
-    let ps = if s.len() == 1 { Vec::new() } else { pieces(s, w) };
-    let (Some(first), Some(last)) = (ps.first(), ps.last()) else {
-        let r = w.iter().take(s.len()).fold(0.0_f64, |m, &x| m.max(x)) / 2.0;
-        let dirs = [[1.0, 0.0], [0.0, -1.0], [-1.0, 0.0], [0.0, 1.0]];
-        o.move_to(add(s[0], dirs[0], r));
-        for i in 0..4 {
-            o.quarter(s[0], r, dirs[i], dirs[(i + 1) % 4]);
+    let dirs = [[1.0, 0.0], [0.0, -1.0], [-1.0, 0.0], [0.0, 1.0]];
+    o.move_to(add(c, dirs[0], r));
+    for i in 0..4 {
+        o.quarter(c, r, dirs[i], dirs[(i + 1) % 4]);
+    }
+    o.close();
+}
+
+/// Clockwise circular arc cubics around `c` (radius `r`) from `from_dir` to
+/// `to_dir` over `sweep` radians (0 < sweep < 2π), passing through `bisector`
+/// at the midpoint.
+fn clockwise_arc(o: &mut Outline<'_>, c: P, r: f64, from_dir: P, to_dir: P, bisector: P, sweep: f64) {
+    // Always split into an even number of steps so the exact bisector is hit with zero trig drift.
+    let half_steps = ((sweep / std::f64::consts::PI - 1e-9).ceil() as usize).max(1);
+    let steps = half_steps * 2;
+    let step = sweep / steps as f64;
+    let k = (4.0 / 3.0) * (step / 4.0).tan() * r;
+    let (sin_s, cos_s) = step.sin_cos();
+    let mut d0 = from_dir;
+    for i in 0..steps {
+        let d1 = if i == steps - 1 {
+            to_dir
+        } else if i + 1 == half_steps {
+            bisector
+        } else {
+            [d0[0] * cos_s + d0[1] * sin_s, -d0[0] * sin_s + d0[1] * cos_s]
+        };
+        let p0 = add(c, d0, r);
+        let p3 = add(c, d1, r);
+        o.curve(
+            [p0[0] + k * d0[1], p0[1] - k * d0[0]],
+            [p3[0] - k * d1[1], p3[1] + k * d1[0]],
+            p3,
+        );
+        d0 = d1;
+    }
+}
+
+/// One closed clockwise convex tangent capsule between `(pa, ra)` and `(pb, rb)`.
+fn capsule(o: &mut Outline<'_>, pa: P, ra: f64, pb: P, rb: f64) {
+    let vx = pb[0] - pa[0];
+    let vy = pb[1] - pa[1];
+    let d = vx.hypot(vy);
+    if d <= 1e-9 || (ra - rb).abs() >= d {
+        if ra >= rb {
+            circle(o, pa, ra);
+        } else {
+            circle(o, pb, rb);
         }
-        o.close();
         return;
-    };
+    }
+    let u = [vx / d, vy / d];
+    let n = left(u);
+    let sin_a = (ra - rb) / d;
+    let cos_a = (1.0 - sin_a * sin_a).max(0.0).sqrt();
+    let n_l = [u[0] * sin_a + n[0] * cos_a, u[1] * sin_a + n[1] * cos_a];
+    let n_r = [u[0] * sin_a - n[0] * cos_a, u[1] * sin_a - n[1] * cos_a];
+    let a_l = add(pa, n_l, ra);
+    let b_l = add(pb, n_l, rb);
+    let a_r = add(pa, n_r, ra);
+    let sweep_end = 2.0 * sin_a.clamp(-1.0, 1.0).acos();
+    let sweep_start = std::f64::consts::TAU - sweep_end;
+    o.move_to(a_l);
+    o.line_to(b_l);
+    if rb > 0.0 {
+        clockwise_arc(o, pb, rb, n_l, n_r, u, sweep_end);
+    }
+    o.line_to(a_r);
+    if ra > 0.0 {
+        clockwise_arc(o, pa, ra, n_r, n_l, neg(u), sweep_start);
+    }
+    o.close();
+}
+
+/// Adaptively subdivide quadratic `(a, c, b)` into tangent capsules within `FLATNESS_PT`.
+#[allow(clippy::too_many_arguments)]
+fn subdivide_quadratic(o: &mut Outline<'_>, a: P, wa: f64, c: P, wc: f64, b: P, wb: f64, depth: u8) {
+    let err = 0.25 * (a[0] - 2.0 * c[0] + b[0]).hypot(a[1] - 2.0 * c[1] + b[1]);
+    if depth >= MAX_SUBDIV_DEPTH || err <= FLATNESS_PT {
+        capsule(o, a, wa / 2.0, b, wb / 2.0);
+        return;
+    }
+    let ab = mid(a, c);
+    let cb = mid(c, b);
+    let m = mid(ab, cb);
+    let wab = (wa + wc) / 2.0;
+    let wcb = (wc + wb) / 2.0;
+    let wm = (wab + wcb) / 2.0;
+    subdivide_quadratic(o, a, wa, ab, wab, m, wm, depth + 1);
+    subdivide_quadratic(o, m, wm, cb, wcb, b, wb, depth + 1);
+}
+
+/// One clockwise offset outline around a run of consecutive pieces that all
+/// `offset_fits`: the left edge forward, a round cap, the right edge back, a round cap.
+fn run_outline(o: &mut Outline<'_>, ps: &[&Piece]) {
+    let (Some(first), Some(last)) = (ps.first(), ps.last()) else { return };
     let lefts: Vec<_> = ps.iter().map(|pc| offset(pc, 1.0)).collect();
     let rights: Vec<_> = ps.iter().map(|pc| offset(pc, -1.0)).collect();
     o.move_to(lefts[0].0);
@@ -359,6 +475,36 @@ fn stroke_outline(s: &[P], w: &[f64], out: &mut String) {
     o.quarter(first.a, first.wa / 2.0, neg(n_start), neg(first.ta));
     o.quarter(first.a, first.wa / 2.0, neg(first.ta), n_start);
     o.close();
+}
+
+/// Outline of one stroke with per-point widths `w` (TS `strokeOutline`):
+/// consecutive pieces that `offset_fits` share one offset outline, the others
+/// become capsules; a full circle when the stroke has no length.
+fn stroke_outline(s: &[P], w: &[f64], out: &mut String) {
+    if s.is_empty() {
+        return;
+    }
+    let mut o = Outline { out, cur: None };
+    let ps = if s.len() == 1 { Vec::new() } else { pieces(s, w) };
+    if ps.is_empty() {
+        let r = w.iter().take(s.len()).fold(0.0_f64, |m, &x| m.max(x)) / 2.0;
+        circle(&mut o, s[0], r);
+        return;
+    }
+    let mut run: Vec<&Piece> = Vec::new();
+    for pc in &ps {
+        if offset_fits(pc) {
+            run.push(pc);
+            continue;
+        }
+        run_outline(&mut o, &run);
+        run.clear();
+        match pc.c {
+            Some(c) => subdivide_quadratic(&mut o, pc.a, pc.wa, c, pc.wc, pc.b, pc.wb, 0),
+            None => capsule(&mut o, pc.a, pc.wa / 2.0, pc.b, pc.wb / 2.0),
+        }
+    }
+    run_outline(&mut o, &run);
 }
 
 /// Per-point widths of stroke `i` (the set width where its pressure is missing or does not match).
@@ -1169,6 +1315,63 @@ ET
         assert_eq!(t.matches(" m\n").count(), 2);
         assert_eq!(t.matches("h\n").count(), 2);
         assert_eq!(t.matches("f\n").count(), 1);
+    }
+
+    #[test]
+    fn ink_pressure_gentle_curve_keeps_one_outline_and_sharp_turns_get_capsules() {
+        // A wavy line (turns of ~30° per piece): one offset outline, no capsules.
+        let pts: Vec<P> = (0..40).map(|i| [i as f64 * 3.0, 4.0 * (i as f64 / 2.0).sin()]).collect();
+        let ps: Vec<f64> = (0..40).map(|i| 0.5 + 0.3 * (i as f64 / 4.0).sin()).collect();
+        let a = ink_pressure_appearance(&[pts], &[ps], [0.0; 3], 2.0, 1.0, false);
+        assert_eq!(group_text(&a).matches(" m\n").count(), 1);
+
+        // Gentle run, a hairpin, gentle run back: outline, capsules, outline.
+        let pts = vec![[0.0, 0.0], [10.0, 1.0], [20.0, 3.0], [30.0, 3.0], [20.0, 4.0], [10.0, 6.0], [0.0, 7.0]];
+        let a = ink_pressure_appearance(&[pts], &[vec![0.5; 7]], [0.0; 3], 2.0, 1.0, false);
+        let m_count = group_text(&a).matches(" m\n").count();
+        assert!((3..12).contains(&m_count), "{m_count}");
+    }
+
+    #[test]
+    fn ink_pressure_hairpin_has_no_spikes_and_closes_every_capsule() {
+        let a = ink_pressure_appearance(
+            &[vec![[0.0, 0.0], [10.0, 0.0], [0.0, 0.5]]],
+            &[vec![0.0, 1.0, 0.25]],
+            [0.0; 3],
+            2.5,
+            1.0,
+            false,
+        );
+        let t = group_text(&a);
+        assert!(!t.contains("NaN") && !t.contains("inf"), "{t}");
+        let m_count = t.matches(" m\n").count();
+        assert!(m_count > 1, "{t}");
+        assert_eq!(t.matches("h\n").count(), m_count);
+        assert_eq!(t.matches("f\n").count(), 1);
+        for line in t.lines() {
+            if line.ends_with(" m") || line.ends_with(" l") || line.ends_with(" c") {
+                let nums: Vec<f64> = line
+                    .split_whitespace()
+                    .take_while(|tok| tok.parse::<f64>().is_ok())
+                    .map(|tok| tok.parse::<f64>().unwrap())
+                    .collect();
+                for pair in nums.as_chunks::<2>().0 {
+                    assert!(pair[0] >= -3.0 && pair[0] <= 13.0, "x out of bounds in `{line}`");
+                    assert!(pair[1] >= -3.0 && pair[1] <= 3.5, "y out of bounds in `{line}`");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn ink_pressure_enclosed_circle_collapses_to_larger_circle() {
+        let a = ink_pressure_appearance(&[vec![[0.0, 0.0], [0.5, 0.0]]], &[vec![0.0, 1.0]], [0.0; 3], 2.5, 1.0, false);
+        let t = group_text(&a);
+        // At 0 -> r=0.5, at 0.5 -> r=2.0; |0.5 - 2.0| = 1.5 >= 0.5 -> single circle at (0.5, 0) r=2.
+        assert!(t.contains("2.5 0 m\n"), "{t}");
+        assert_eq!(t.matches(" m\n").count(), 1);
+        assert_eq!(t.matches(" c\n").count(), 4);
+        assert_eq!(t.matches("h\n").count(), 1);
     }
 
     #[test]
