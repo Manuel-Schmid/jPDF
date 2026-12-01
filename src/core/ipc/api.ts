@@ -30,6 +30,19 @@ export function openPdf(path: string): Promise<ArrayBuffer> {
   return invoke<ArrayBuffer>('open_pdf', { path })
 }
 
+/**
+ * Keeps a snapshot of the file at `path` in the backend for pasting its
+ * pages into other documents (see pageSources); returns its id.
+ */
+export function snapshotPageSource(path: string): Promise<string> {
+  return invoke<string>('snapshot_page_source', { path })
+}
+
+/** The bytes of a page source snapshot (see snapshotPageSource). */
+export function pageSourceBytes(file: string): Promise<ArrayBuffer> {
+  return invoke<ArrayBuffer>('page_source_bytes', { file })
+}
+
 /** What the app reads from a file: its managed annotations and one explanation slot per page. */
 export interface DocumentData {
   annotations: Annotation[]

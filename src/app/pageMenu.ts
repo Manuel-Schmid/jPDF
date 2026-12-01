@@ -74,6 +74,15 @@ export interface PageMenuAi {
   explainText?(i: number): void
 }
 
+/** Copying pages to the app's page clipboard and pasting them (see pageClipboard). */
+export interface PageMenuClipboard {
+  copy(i: number): void
+  /** Pages on the clipboard; "Paste page" shows only when > 0. */
+  count: number
+  /** Pastes the clipboard's pages after page `i` (0-based). */
+  paste(i: number): void | Promise<unknown>
+}
+
 /** The selection that was right-clicked: its actions head the menu. */
 export interface PageMenuSelection {
   /** Number of selected annotations. */
@@ -103,7 +112,8 @@ const Z_ORDER_ITEMS: { how: ZOrder; icon: MenuItem['icon'] }[] = [
  * divider, then the page actions ("Flatten selection" is then left out).
  * With `ai`, a page without an explanation also offers "Generate explanation",
  * and selected text "Explain selected text" (first, as it is about what was
- * just selected).
+ * just selected). With `clipboard`, the page can be copied, and pages copied
+ * before pasted after it.
  */
 export function pageMenuItems(
   page: number,
@@ -112,6 +122,7 @@ export function pageMenuItems(
   flatten?: PageMenuFlatten,
   selection?: PageMenuSelection,
   ai?: PageMenuAi,
+  clipboard?: PageMenuClipboard,
 ): MenuItem[] {
   const i = page - 1
   /** Runs an operation; a failure is reported to the user, never thrown. */
@@ -193,6 +204,7 @@ export function pageMenuItems(
       run: attempt('insert an empty page after', () => actions.insertBlankPage(i)),
     },
     { label: `Duplicate page ${page}`, icon: actionIcons.duplicate, run: attempt('duplicate', () => actions.duplicatePage(i)) },
+    ...clipboardItems(page, attempt, clipboard),
     { label: 'Rotate right', icon: actionIcons.rotateRight, run: attempt('rotate', () => actions.rotatePage(i, 90)) },
     { label: 'Rotate left', icon: actionIcons.rotateLeft, run: attempt('rotate', () => actions.rotatePage(i, -90)) },
     ...flattenItems,
@@ -213,6 +225,7 @@ function explanationItems(
   actions: PageMenuActions,
   attempt: (what: string, op: () => void | Promise<unknown>, failure?: string) => () => void,
   ai?: PageMenuAi,
+  clipboard?: PageMenuClipboard,
 ): MenuItem[] {
   const { hasExplanation, addExplanation, removeExplanation } = actions
   if (!hasExplanation || !addExplanation || !removeExplanation) return []
@@ -237,4 +250,25 @@ function explanationItems(
           run: attempt('add an explanation to', () => addExplanation.call(actions, i), 'Could not add an explanation'),
         },
       ]
+}
+
+/** "Copy page N" and, while the clipboard has pages, "Paste page after page N". */
+function clipboardItems(
+  page: number,
+  attempt: (what: string, op: () => void | Promise<unknown>, failure?: string) => () => void,
+  clipboard?: PageMenuClipboard,
+): MenuItem[] {
+  if (!clipboard) return []
+  const i = page - 1
+  const n = clipboard.count
+  return [
+    { label: `Copy page ${page}`, icon: actionIcons.copyPage, run: attempt('copy', () => clipboard.copy(i)) },
+    ...(n > 0
+      ? [{
+          label: n === 1 ? `Paste page after page ${page}` : `Paste ${n} pages after page ${page}`,
+          icon: actionIcons.pastePage,
+          run: attempt('paste pages after', () => clipboard.paste(i), n === 1 ? 'Could not paste the page' : 'Could not paste the pages'),
+        }]
+      : []),
+  ]
 }

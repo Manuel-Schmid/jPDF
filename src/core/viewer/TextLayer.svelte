@@ -49,7 +49,8 @@
     let task: TextLayer | null = null
     let unregister: (() => void) | null = null
     void (async () => {
-      // No text (an empty or scanned page): drop the layer of what was shown before.
+      // No text (an empty or scanned page, or a page of another file, pasted):
+      // drop the layer of what was shown before.
       if (shows.kind !== 'source') {
         host.replaceChildren()
         return

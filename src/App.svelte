@@ -54,7 +54,10 @@
   import Toast from './ui/Toast.svelte'
   import ContextMenu from './ui/ContextMenu.svelte'
   import { rightClickErases } from './tools/rightClick'
-  import { pageFlatten, pageMenuItems, type PageMenuAi, type PageMenuPaste, type PageMenuSelection } from './app/pageMenu'
+  import {
+    pageFlatten, pageMenuItems, type PageMenuAi, type PageMenuClipboard, type PageMenuPaste, type PageMenuSelection,
+  } from './app/pageMenu'
+  import { pageClipboard } from './app/pageClipboard.svelte'
   import { startPageRegeneration } from './ai/pageRegeneration'
   import { startSelectionExplanation } from './ai/explainSelection'
   import { selectedPageText } from './core/viewer/pageSelection'
@@ -137,6 +140,15 @@
       busy: generationRuns.isActive(session.id),
       generate: (i) => startPageRegeneration(session, prefs, i),
       explainText: text ? (i) => startSelectionExplanation(session, prefs, { page: i, text }) : undefined,
+    }
+  }
+
+  /** "Copy page" / "Paste page" of the page menu (the app's page clipboard, shared by all tabs). */
+  function menuClipboard(session: DocumentSession): PageMenuClipboard {
+    return {
+      count: pageClipboard.count,
+      copy: (i) => pageClipboard.copy(session, [i]),
+      paste: (i) => pageClipboard.paste(session, i),
     }
   }
 
@@ -628,6 +640,7 @@
       pageFlatten(tabs.active, router.stateOf(tabs.active).selection, pageMenu.page),
       menuSelection(tabs.active, pageMenu.page, pageMenu.at),
       menuAi(tabs.active),
+      menuClipboard(tabs.active),
     )}
     onclose={closePageMenu}
   />

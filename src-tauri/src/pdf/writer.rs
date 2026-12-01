@@ -1,7 +1,7 @@
 //! Incremental-update writer: the original bytes stay an exact prefix; changed and
 //! new objects, a new cross-reference section (table or stream, matching the
 //! original) and a trailer with `/Prev` are appended.
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, hash_map::Entry};
 
 use lopdf::{
     Dictionary, Document, IncrementalDocument, Object, ObjectId, Stream, StringFormat, dictionary,
@@ -15,8 +15,9 @@ use super::appearance::{
 use super::date::{pdf_date, pdf_date_now};
 use super::dto::{
     AnnotationDto, Background, Blend, Common, DeleteRef, ExplanationDto, Fill, ImageData, InkRole,
-    PageOrder, PageSpec, ShapeKind, Stroke, TextAlign,
+    PageOrder, PageSources, PageSpec, ShapeKind, Stroke, TextAlign,
 };
+use super::import::{Importer, importer_for};
 use super::explanations::{self, PIECE_KEY};
 use super::fmt::fmt_num;
 use super::image::{decode_base64, decode_png};
@@ -97,10 +98,24 @@ pub fn write_incremental_with_explanations(
     orders: &[PageOrder],
     explanations: Option<&[Option<ExplanationDto>]>,
 ) -> Result<(Vec<u8>, HashMap<String, String>), AppError> {
+    write_incremental_from(original, upserts, deletes, pages, orders, explanations, &PageSources::new())
+}
+
+/// Like `write_incremental_with_explanations`; the plan's foreign pages
+/// (pasted from other documents) are imported from `sources`.
+pub fn write_incremental_from(
+    original: &[u8],
+    upserts: &[AnnotationDto],
+    deletes: &[DeleteRef],
+    pages: Option<&[PageSpec]>,
+    orders: &[PageOrder],
+    explanations: Option<&[Option<ExplanationDto>]>,
+    sources: &PageSources,
+) -> Result<(Vec<u8>, HashMap<String, String>), AppError> {
     let doc = load_document(original)?;
     let mut w = Writer::new(original, doc);
     if let Some(plan) = pages {
-        w.apply_page_plan(plan)?;
+        w.apply_page_plan(plan, sources)?;
     }
     if let Some(list) = explanations {
         w.set_explanations(list)?;
@@ -169,9 +184,10 @@ impl Writer {
     /// Makes the root `/Pages` node list exactly the planned pages (a flat
     /// tree). The first occurrence of a file page keeps its object (revised
     /// when its `/Rotate` or `/Parent` changes); later occurrences are new
-    /// copies without annotations; blank pages are new. Pages left out stay
-    /// in the file as unreachable objects.
-    fn apply_page_plan(&mut self, plan: &[PageSpec]) -> Result<(), AppError> {
+    /// copies without annotations; blank pages are new, and so are pages of
+    /// other documents, imported from `sources` (see `Importer`). Pages left
+    /// out stay in the file as unreachable objects.
+    fn apply_page_plan(&mut self, plan: &[PageSpec], sources: &PageSources) -> Result<(), AppError> {
         if plan.is_empty() {
             return Err(AppError::InvalidPdf("the page plan has no pages".into()));
         }
@@ -183,10 +199,25 @@ impl Writer {
             .map_err(invalid)?;
         let source = std::mem::take(&mut self.pages);
         let mut used = HashSet::new();
+        // One importer per page source: loaded once, shared objects copied once.
+        let mut importers: HashMap<&str, Importer> = HashMap::new();
         let mut pages = Vec::with_capacity(plan.len());
         let mut rotations = Vec::with_capacity(plan.len());
         for spec in plan {
             let (id, rotate) = match *spec {
+                PageSpec::Foreign { ref file, index, rotate } => {
+                    let rotate = plan_rotation(rotate)?;
+                    let importer = match importers.entry(file.as_str()) {
+                        Entry::Occupied(e) => e.into_mut(),
+                        Entry::Vacant(e) => {
+                            let bytes = sources.get(file).ok_or_else(|| {
+                                AppError::InvalidPdf("the document a pasted page came from is no longer available".into())
+                            })?;
+                            e.insert(importer_for(bytes)?)
+                        }
+                    };
+                    (importer.import_page(&mut self.inc.new_document, index, root, rotate)?, rotate)
+                }
                 PageSpec::Source { index, rotate } => {
                     let rotate = plan_rotation(rotate)?;
                     let src = *source.get(index as usize).ok_or_else(|| {

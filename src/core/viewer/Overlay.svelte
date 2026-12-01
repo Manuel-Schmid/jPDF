@@ -114,7 +114,7 @@
   import type { PageViewport } from 'pdfjs-dist'
   import type { PdfDoc } from './pdfEngine'
   import type { PageEntry } from '../session/pages'
-  import { blankViewport, entryOf, sourceViewport } from './pageSource'
+  import { blankViewport, entryOf, entryPage, sourceViewport } from './pageSource'
   import type { AnnotationStore } from '../session/store.svelte'
   import type { Annotation, Point, Rect, RGB } from '../session/model'
   import type { PageMenuPoint } from './viewerMath'
@@ -279,13 +279,14 @@
     }
     if (!doc) return
     let cancelled = false
-    doc
-      .getPage(shows.source + 1)
-      .then(async (page) => {
+    entryPage(doc, shows)
+      .then(async (p) => {
+        if (!p) return
         // The page's own rotation plus the page list's extra rotation.
-        if (!cancelled) loaded = sourceViewport(page, shows, s)
+        if (!cancelled) loaded = sourceViewport(p.page, shows, s)
+        // A page of another file has no text layer (see TextLayer): the marker draws freehand there.
         // Unreadable text content: treat as a page without text (freehand fallback).
-        const text = await pageHasText(page).catch(() => false)
+        const text = shows.kind === 'source' && (await pageHasText(p.page).catch(() => false))
         if (!cancelled) hasText = text
       })
       .catch((e: unknown) => {

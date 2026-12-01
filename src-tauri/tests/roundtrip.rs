@@ -1998,3 +1998,128 @@ fn explanations_must_match_the_page_count() {
     let err = write_incremental_with_explanations(&src, &[], &[], None, &[], Some(&[None])).unwrap_err();
     assert!(matches!(err, AppError::InvalidPdf(_)));
 }
+
+// ---- Pages pasted from another document (PageSpec::Foreign) ----
+
+use std::sync::Arc;
+
+use juliepdf_lib::pdf::dto::PageSources;
+use juliepdf_lib::pdf::export::without_annotations_from;
+use juliepdf_lib::pdf::writer::write_incremental_from;
+
+fn sources(list: &[(&str, Vec<u8>)]) -> PageSources {
+    list.iter().map(|(id, b)| (id.to_string(), Arc::new(b.clone()))).collect()
+}
+
+fn foreign(file: &str, index: u32, rotate: i32) -> PageSpec {
+    PageSpec::Foreign { file: file.into(), index, rotate }
+}
+
+fn source_page(index: u32) -> PageSpec {
+    PageSpec::Source { index, rotate: 0 }
+}
+
+/// The decoded content of the saved page `i` (all its streams, in order).
+fn page_text(doc: &Document, i: usize) -> Vec<u8> {
+    let id = doc.page_iter().nth(i).unwrap();
+    doc.get_page_content(id)
+}
+
+#[test]
+fn pasted_page_is_imported_with_its_content_and_annotations() {
+    // The source page inherits /Rotate 90, /MediaBox and /Resources from a nested node.
+    let src = fixtures::nested_pages_pdf();
+    let target = fixtures::simple_pdf(2);
+    let plan = [source_page(0), foreign("src1", 1, 180), source_page(1)];
+    let (out, refs) = write_incremental_from(
+        &target, &[ink("pasted", 1, [1.0, 0.0, 0.0])], &[], Some(&plan), &[], None, &sources(&[("src1", src.clone())]),
+    )
+    .unwrap();
+    assert!(out.starts_with(&target), "incremental: the original stays a prefix");
+
+    let doc = Document::load_mem(&out).unwrap();
+    assert_eq!(doc.get_pages().len(), 3);
+    let srcdoc = Document::load_mem(&src).unwrap();
+    assert_eq!(page_text(&doc, 1), page_text(&srcdoc, 1), "draws the copied page");
+    assert_eq!(page_text(&doc, 2), page_text(&Document::load_mem(&target).unwrap(), 1));
+
+    let pasted = doc.get_dictionary(doc.page_iter().nth(1).unwrap()).unwrap();
+    assert_eq!(pasted.get(b"Rotate").unwrap().as_i64().unwrap(), 180);
+    let media: Vec<f32> = pasted.get(b"MediaBox").unwrap().as_array().unwrap().iter().map(|v| v.as_float().unwrap()).collect();
+    assert_eq!(media, vec![0.0, 0.0, 400.0, 600.0]);
+    let fonts = pasted.get_deref(b"Resources", &doc).unwrap().as_dict().unwrap().get_deref(b"Font", &doc).unwrap();
+    assert!(fonts.as_dict().unwrap().has(b"F1"), "its resources came along");
+
+    let read = read_annotations(&out).unwrap();
+    assert_eq!(read.len(), 1);
+    assert_eq!(common(&read[0]).page, 1);
+    assert_eq!(common(&read[0]).source_ref.as_deref(), refs.get("pasted").map(String::as_str));
+}
+
+#[test]
+fn pasted_pages_share_the_objects_they_have_in_common() {
+    let src = fixtures::simple_pdf(3);
+    let target = fixtures::simple_pdf(1);
+    let plan = [source_page(0), foreign("a", 0, 0), foreign("a", 2, 0)];
+    let (out, _) = write_incremental_from(&target, &[], &[], Some(&plan), &[], None, &sources(&[("a", src)])).unwrap();
+    let doc = Document::load_mem(&out).unwrap();
+    let font = |i: usize| {
+        let page = doc.get_dictionary(doc.page_iter().nth(i).unwrap()).unwrap();
+        let res = page.get(b"Resources").unwrap().as_reference().unwrap();
+        doc.get_dictionary(res).unwrap().get(b"Font").unwrap().as_dict().unwrap().get(b"F1").unwrap().as_reference().unwrap()
+    };
+    assert_eq!(font(1), font(2), "one copy of the font for both pasted pages");
+    assert_eq!(doc.get_pages().len(), 3);
+}
+
+#[test]
+fn pasted_pages_leave_their_annotations_and_explanation_behind() {
+    // A source page with another tool's annotations and a JuliePDF explanation.
+    let src = save_explanations(&fixtures::pdf_with_foreign_annots(), None, &[explanation("source page")]);
+    let target = fixtures::simple_pdf(1);
+    let plan = [source_page(0), foreign("s", 0, 0)];
+    let (out, _) = write_incremental_from(&target, &[], &[], Some(&plan), &[], None, &sources(&[("s", src)])).unwrap();
+    let doc = Document::load_mem(&out).unwrap();
+    let pasted = doc.get_dictionary(doc.page_iter().nth(1).unwrap()).unwrap();
+    assert!(!pasted.has(b"Annots"));
+    assert_eq!(explanations_of(&out), vec![None, None]);
+    assert!(read_annotations(&out).unwrap().is_empty());
+}
+
+#[test]
+fn pasted_page_with_its_source_missing_fails() {
+    let target = fixtures::simple_pdf(1);
+    let plan = [foreign("gone", 0, 0)];
+    let err = write_incremental_from(&target, &[], &[], Some(&plan), &[], None, &PageSources::new()).unwrap_err();
+    assert!(matches!(err, AppError::InvalidPdf(_)));
+    let plan = [foreign("s", 5, 0)];
+    let err = write_incremental_from(&target, &[], &[], Some(&plan), &[], None, &sources(&[("s", fixtures::simple_pdf(1))]))
+        .unwrap_err();
+    assert!(matches!(err, AppError::InvalidPdf(_)));
+}
+
+#[test]
+fn pasted_page_reopens_and_saves_again() {
+    let src = fixtures::simple_pdf(2);
+    let target = fixtures::simple_pdf(1);
+    let plan = [source_page(0), foreign("s", 1, 0)];
+    let (once, _) = write_incremental_from(
+        &target, &[ink("a", 1, [0.0, 0.0, 1.0])], &[], Some(&plan), &[], None, &sources(&[("s", src)]),
+    )
+    .unwrap();
+    // The saved file is an ordinary file now: a second save edits the pasted page in place.
+    let read = read_annotations(&once).unwrap();
+    let (twice, _) = write_incremental(&once, &[ink("b", 1, [0.0, 1.0, 0.0])], &[]).unwrap();
+    assert_eq!(read_annotations(&twice).unwrap().len(), read.len() + 1);
+}
+
+#[test]
+fn export_imports_pasted_pages() {
+    let src = fixtures::simple_pdf(2);
+    let target = fixtures::simple_pdf(1);
+    let plan = [foreign("s", 1, 0), source_page(0)];
+    let out = without_annotations_from(&target, &[], Some(&plan), &sources(&[("s", src.clone())])).unwrap();
+    let doc = Document::load_mem(&out).unwrap();
+    assert_eq!(doc.get_pages().len(), 2);
+    assert_eq!(page_text(&doc, 0), page_text(&Document::load_mem(&src).unwrap(), 1));
+}
