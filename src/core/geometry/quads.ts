@@ -8,8 +8,19 @@ export interface ScreenRect {
   bottom: number
 }
 
-/** Same-line fragments at most this far apart horizontally are merged. */
+/** Same-line fragments at most this far apart horizontally are always merged. */
 const MAX_GAP_PX = 4
+/**
+ * Same-line fragments of similar height (within WORD_GAP_HEIGHT_RATIO of the
+ * taller one) are also merged across a word space: up to this fraction of
+ * the shorter one's height. pdf.js splits a line into separate text items
+ * where the style changes (bold, italic) and leaves the word space between
+ * them as a bare gap, not a character the selection covers (issue #234).
+ * The same rule as for saved highlights (HIGHLIGHT_WORD_GAP_RATIO and
+ * HIGHLIGHT_HEIGHT_RATIO in merge.ts); a column gutter is wider.
+ */
+const WORD_GAP_RATIO = 0.6
+const WORD_GAP_HEIGHT_RATIO = 0.3
 
 const centre = (r: ScreenRect) => (r.top + r.bottom) / 2
 
@@ -33,6 +44,13 @@ export function rectsJoinable(
     a.left - b.right <= gap &&
     (heightRatio === undefined || Math.abs(height(a) - height(b)) <= heightRatio * Math.max(height(a), height(b)))
   )
+}
+
+/** The gap two selection fragments may have and still merge (see WORD_GAP_RATIO). */
+function selectionGap(a: ScreenRect, b: ScreenRect): number {
+  const lo = Math.min(height(a), height(b))
+  const hi = Math.max(height(a), height(b))
+  return hi - lo <= WORD_GAP_HEIGHT_RATIO * hi ? Math.max(MAX_GAP_PX, WORD_GAP_RATIO * lo) : MAX_GAP_PX
 }
 
 function union(a: ScreenRect, b: ScreenRect): ScreenRect {
@@ -85,8 +103,9 @@ export function mergeLineRects(
 /**
  * Selection rects → highlight quads: drops rects under 1px wide or high, merges
  * rects on one line (vertical centres within `lineTolerancePx`, horizontal gap
- * ≤ 4px) into one rect per line fragment, and maps the corners to PDF space in
- * QuadPoints order TL, TR, BL, BR. Quads come out top to bottom, left to right.
+ * ≤ 4px, or a word space for rects of similar height: see selectionGap) into
+ * one rect per line fragment, and maps the corners to PDF space in QuadPoints
+ * order TL, TR, BL, BR. Quads come out top to bottom, left to right.
  */
 export function rectsToQuads(
   rects: ScreenRect[],
@@ -94,7 +113,7 @@ export function rectsToQuads(
   lineTolerancePx = 3,
 ): Quad[] {
   const visible = rects.filter((r) => r.right - r.left >= 1 && r.bottom - r.top >= 1)
-  return mergeLineRects(visible, lineTolerancePx, MAX_GAP_PX).map((r) => {
+  return mergeLineRects(visible, lineTolerancePx, selectionGap).map((r) => {
     const tl = toPdf(r.left, r.top)
     const tr = toPdf(r.right, r.top)
     const bl = toPdf(r.left, r.bottom)

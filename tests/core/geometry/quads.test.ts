@@ -44,8 +44,46 @@ describe('rectsToQuads', () => {
     expect(rectsToQuads([r(10, 100, 50, 110)], flip)).toEqual([[10, 700, 50, 700, 10, 690, 50, 690]])
   })
 
-  it('does not merge same-line rects with a gap over 4px', () => {
-    expect(rectsToQuads([r(10, 100, 50, 110), r(55, 100, 90, 110)], id)).toHaveLength(2)
+  it('does not merge same-line rects further apart than a word space', () => {
+    // Line height 10: a word space is at most 6px.
+    expect(rectsToQuads([r(10, 100, 50, 110), r(57, 100, 90, 110)], id)).toHaveLength(2)
+  })
+
+  it('bridges a word space between same-line rects of similar height', () => {
+    expect(rectsToQuads([r(10, 100, 50, 110), r(55, 100, 90, 110)], id)).toEqual([
+      [10, 100, 90, 100, 10, 110, 90, 110],
+    ])
+  })
+
+  it('bridges only 4px between rects of very different height (a heading beside small text)', () => {
+    expect(rectsToQuads([r(10, 100, 50, 130), r(55, 110, 90, 120)], id, 10)).toHaveLength(2)
+    expect(rectsToQuads([r(10, 100, 50, 130), r(53, 110, 90, 120)], id, 10)).toHaveLength(1)
+  })
+
+  // Issue #234: a line whose italic words are separate text items, with the
+  // word space only a gap between them (no space character), as measured in
+  // the text layer of the reported PDF.
+  describe('a line split into text items at style changes', () => {
+    const line = (z: number) => [
+      r(120.3 * z, 149.8 * z, 504.3 * z, 167.4 * z), // "Intuitiv: … entweder"
+      r(508.9 * z, 149.2 * z, 645 * z, 167.6 * z), // "vollständig statt oder" (italic matrix)
+      r(649.5 * z, 149.2 * z, 709.3 * z, 167.6 * z), // "gar nicht."
+    ]
+
+    it.each([1, 2])('gives one quad at zoom %d', (z) => {
+      const quads = rectsToQuads(line(z), id)
+      expect(quads).toHaveLength(1)
+      expect(quads[0][0]).toBeCloseTo(120.3 * z)
+      expect(quads[0][2]).toBeCloseTo(709.3 * z)
+    })
+
+    it.each([1, 2])('keeps two columns of such lines apart at zoom %d', (z) => {
+      // The same line in a second column, one gutter (2 line heights) to the right.
+      const gutter = 2 * 17.6 * z
+      const shift = 709.3 * z + gutter - 120.3 * z
+      const second = line(z).map((x) => r(x.left + shift, x.top, x.right + shift, x.bottom))
+      expect(rectsToQuads([...line(z), ...second], id)).toHaveLength(2)
+    })
   })
 
   it('merges a chain of touching fragments given in any order', () => {
