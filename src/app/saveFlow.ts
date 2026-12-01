@@ -8,6 +8,7 @@ import { setExplanations, type PageExplanations } from '../core/session/explanat
 import type { Command } from '../core/session/history.svelte'
 import type { Annotation } from '../core/session/model'
 import type { DocumentSession } from '../core/session/session.svelte'
+import type { DeletedRef, PageOrder } from '../core/session/store.svelte'
 import { toasts } from '../ui/toasts.svelte'
 import { askToSave } from './ConfirmClose.svelte'
 import { recovery } from './recovery.svelte'
@@ -47,13 +48,29 @@ function refuseBroken(s: DocumentSession): boolean {
   return true
 }
 
+/**
+ * The annotation changes a save of `s` writes into its file: changed
+ * annotations (with an author), deletions of annotations no longer present,
+ * and the z-orders of reordered pages. Printing writes the same (printFlow).
+ */
+export function pendingChanges(s: DocumentSession): {
+  upserts: Annotation[]
+  deletes: DeletedRef[]
+  orders: PageOrder[]
+} {
+  const { store } = s
+  const present = new Set(store.all().map((a) => a.sourceRef).filter((r) => r !== null))
+  return {
+    upserts: store.changedSince().map(withAuthor),
+    deletes: store.deletedRefs().filter((d) => !present.has(d.sourceRef)),
+    orders: store.pageOrders(),
+  }
+}
+
 async function writeSession(s: DocumentSession, target: string): Promise<boolean> {
   if (refuseBroken(s)) return false
   const { store, history } = s
-  const present = new Set(store.all().map((a) => a.sourceRef).filter((r) => r !== null))
-  const deletes = store.deletedRefs().filter((d) => !present.has(d.sourceRef))
-  const upserts = store.changedSince().map(withAuthor)
-  const orders = store.pageOrders()
+  const { upserts, deletes, orders } = pendingChanges(s)
   const before = new Map(store.all().map((a) => [a.id, a]))
   const savedState = history.stateId
   const pages = s.pages

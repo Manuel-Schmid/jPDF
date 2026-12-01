@@ -1,16 +1,19 @@
 import type { MenuItem } from '../ui/ContextMenu.svelte'
+import type { DocumentSession } from '../core/session/session.svelte'
 import type { CloseScope, TabsStore } from './tabs.svelte'
 
-/** What the tab menu needs besides the tabs: showing a file in its folder. */
+/** What the tab menu needs besides the tabs: showing a file in its folder, printing. */
 export interface TabMenuReveal {
   /** The file manager's name, for the label: "Explorer" or "Finder". */
   folder: string
   reveal(path: string): void
+  /** Prints the tab's document; without it there is no Print entry. */
+  print?(session: DocumentSession): void
 }
 
 /**
  * The right-click menu of tab `id`: close it, the others, the ones to its
- * left / right or all, then reveal its file. A close entry that would close
+ * left / right or all, then print it and reveal its file. A close entry that would close
  * nothing is disabled. Unsaved tabs are prompted for by the store's close
  * guard; a cancelled prompt stops the batch (TabsStore.closeMany).
  */
@@ -20,16 +23,29 @@ export function tabMenuItems(tabs: TabsStore, id: string, reveal: TabMenuReveal)
     const ids = tabs.closeTargets(id, which)
     return { label, disabled: ids.length === 0, run: () => void tabs.closeMany(ids) }
   }
+  const print = reveal.print
   return [
     { label: 'Close', disabled: !session, run: () => void tabs.close(id) },
     closing('Close others', 'others'),
     closing('Close tabs to the left', 'left'),
     closing('Close tabs to the right', 'right'),
     closing('Close all', 'all'),
+    ...(print
+      ? [
+          {
+            label: 'Print…',
+            disabled: !session,
+            separatorBefore: true,
+            run: () => {
+              if (session) print(session)
+            },
+          },
+        ]
+      : []),
     {
       label: `Reveal in ${reveal.folder}`,
       disabled: !session,
-      separatorBefore: true,
+      separatorBefore: !print,
       run: () => {
         if (session) reveal.reveal(session.path)
       },

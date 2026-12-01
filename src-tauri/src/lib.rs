@@ -10,6 +10,7 @@ use commands::files::{
 };
 use commands::links::{open_url, reveal_file};
 use commands::page_sources::{PageSourceStore, page_source_bytes, snapshot_page_source};
+use commands::print::{print_copy, print_window};
 use commands::recovery::{delete_recovery, file_stamp, list_recovery, read_recovery_image, write_recovery};
 use commands::settings::{load_from, load_settings, save_settings, settings_path};
 use commands::toolbar_file::{read_toolbar_file, write_toolbar_file};
@@ -71,6 +72,8 @@ pub fn run() {
             path_exists,
             merge_pdfs,
             export_without_annotations,
+            print_copy,
+            print_window,
             snapshot_page_source,
             page_source_bytes,
             write_recovery,

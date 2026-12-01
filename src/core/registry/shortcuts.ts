@@ -72,6 +72,7 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
   { id: 'file.open', group: 'files', label: 'Open a PDF', defaultChords: ['Ctrl+O'] },
   { id: 'file.save', group: 'files', label: 'Save into the PDF', defaultChords: ['Ctrl+S'] },
   { id: 'file.saveAs', group: 'files', label: 'Save as', defaultChords: ['Ctrl+Shift+S'] },
+  { id: 'file.print', group: 'files', label: 'Print with annotations', defaultChords: ['Ctrl+P'] },
   { id: 'tab.close', group: 'files', label: 'Close tab', defaultChords: ['Ctrl+W'] },
   // ⌘Tab switches apps on macOS; ⌃Tab is the Mac browsers' tab key.
   {
