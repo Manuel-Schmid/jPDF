@@ -60,6 +60,13 @@ export function spotAt(
   return f ? { page: fallback, vp: f.vp, at: null } : null
 }
 
+/** `list` moved so the top-left corner of its bounds is at `at` (PDF space: y grows upwards). */
+function movedTo(list: readonly Annotation[], at: Point): Annotation[] {
+  if (list.length === 0) return []
+  const b = boundsOf(list)
+  return list.map((a) => annotationKinds.get(a.kind).translate(a, at[0] - b[0], at[1] - b[3]))
+}
+
 /** The union of the annotations' bounds. */
 function boundsOf(list: readonly Annotation[]): Rect {
   return list
@@ -127,9 +134,20 @@ export class AnnotationClipboard {
   private origin: { session: string; pages: Set<number>; cut: boolean } | null = null
   /** Pastes so far per `session:page`, to step each further from the last. */
   private pastes = new Map<string, number>()
+  /**
+   * The last select-tool click since the copy: where Ctrl+V pastes in that
+   * document (`pageRect`: the page in PDF space), each further paste stepped
+   * from the one before (`pastes`).
+   */
+  private click: { session: string; page: number; at: Point; pageRect: Rect; pastes: number } | null = null
 
   get empty(): boolean {
     return this.items.length === 0
+  }
+
+  /** How many annotations a paste adds. */
+  get count(): number {
+    return this.items.length
   }
 
   /** Holds copies of `list` (from session `session`) and marks them on the system clipboard. */
@@ -137,6 +155,8 @@ export class AnnotationClipboard {
     this.items = JSON.parse(JSON.stringify(list)) as Annotation[]
     this.origin = { session, pages: new Set(list.map((a) => a.page)), cut }
     this.pastes.clear()
+    // Clicks before the copy (the one that selected the originals) don't count.
+    this.click = null
     const text = clipboardText(list)
     this.marker = text
     this.writing = system.writeText(text).catch((e) => {
@@ -155,12 +175,32 @@ export class AnnotationClipboard {
     return text !== null && normalize(text) === normalize(marker)
   }
 
+  /** A select-tool click at `at` on page `page` (0-based) of session `session`: Ctrl+V pastes there next. */
+  clickedAt(session: string, page: number, at: Point, pageRect: Rect): void {
+    if (this.empty) return
+    this.click = { session, page, at, pageRect, pastes: 0 }
+  }
+
+  /**
+   * Copies placed at the last click since the copy, when it was in session
+   * `session` and page `pages` exists there: their top-left corner at the
+   * click, stepped from earlier pastes there, clamped to the page. null
+   * without such a click (Ctrl+V then uses paste()).
+   */
+  pasteAtClick(session: string, pages: number): Annotation[] | null {
+    const c = this.click
+    if (!c || c.session !== session || c.page >= pages) return null
+    return placePasted(movedTo(this.items, c.at), c.page, c.pageRect, c.pastes++)
+  }
+
   /**
    * Copies for page `page` of session `session`: offset from the originals
    * when they are on that page (not after a cut), and from each earlier paste
-   * there (see placePasted).
+   * there (see placePasted). With `at` (a PDF point, the page menu's click),
+   * their top-left corner goes there instead, still clamped to the page.
    */
-  paste(session: string, page: number, pageRect: Rect): Annotation[] {
+  paste(session: string, page: number, pageRect: Rect, at?: Point): Annotation[] {
+    if (at) return placePasted(movedTo(this.items, at), page, pageRect, 0)
     const key = `${session}:${page}`
     const done = this.pastes.get(key) ?? 0
     const o = this.origin
@@ -168,6 +208,31 @@ export class AnnotationClipboard {
     this.pastes.set(key, done + 1)
     return placePasted(this.items, page, pageRect, done + originals)
   }
+}
+
+/**
+ * Pastes the clipboard's annotations on page `page` (0-based, drawn with
+ * `vp`) as one undo step and selects them; at `at` when given (see
+ * AnnotationClipboard.paste). Used by Ctrl+V and the page menu's Paste.
+ */
+export function pasteAnnotations(
+  t: ClipboardTarget,
+  clip: AnnotationClipboard,
+  page: number,
+  vp: PageViewport,
+  at?: Point,
+): void {
+  addPasted(t, clip.paste(t.session.id, page, pageRectOf(vp), at))
+}
+
+/** The page drawn with `vp`, in PDF space. */
+export const pageRectOf = (vp: PageViewport): Rect => toPdfRect([0, 0, vp.width, vp.height], vp)
+
+/** Adds pasted `copies` as one undo step and selects them. */
+function addPasted(t: ClipboardTarget, copies: Annotation[]): void {
+  t.session.commitPendingEdit()
+  t.session.history.execute({ ...addAnnotations(copies), label: 'Paste annotations' })
+  t.select(copies.map((a) => a.id))
 }
 
 /** Off while a text box is edited (its keys go to the editor). */
@@ -178,9 +243,10 @@ function canCopy(t: ClipboardTarget | null): t is ClipboardTarget {
 /**
  * Registers edit.copy (Ctrl+C), edit.cut (Ctrl+X: deletes the selection) and
  * edit.paste (Ctrl+V). Copy and cut are off without a selection, so Ctrl+C
- * still copies selected page text then. Paste puts the copied annotations on
- * the page under the pointer (else the visible page), clamped to it, and
- * selects them; when something else was copied since (see
+ * still copies selected page text then. Paste puts the copied annotations
+ * where the select tool last clicked since the copy (their top-left corner,
+ * see AnnotationClipboard.clickedAt), else on the page under the pointer
+ * (else the visible page) at their place, clamped to the page, and selects them; when something else was copied since (see
  * AnnotationClipboard), it pastes the system clipboard's image instead, if
  * any. All are off while a text box is edited. Each change is one undo step.
  */
@@ -225,13 +291,17 @@ export function registerClipboardCommands(
       },
       run: async () => {
         const t = active()
-        const spot = t?.pasteSpot()
-        if (!t || !spot) return
-        if (await clip.current(system)) {
-          const copies = clip.paste(t.session.id, spot.page, toPdfRect([0, 0, spot.vp.width, spot.vp.height], spot.vp))
-          t.session.commitPendingEdit()
-          t.session.history.execute({ ...addAnnotations(copies), label: 'Paste annotations' })
-          t.select(copies.map((a) => a.id))
+        if (!t) return
+        const current = await clip.current(system)
+        if (current) {
+          // Where the select tool last clicked since the copy, if in this document.
+          const atClick = clip.pasteAtClick(t.session.id, t.session.pageSizes.length)
+          if (atClick) return addPasted(t, atClick)
+        }
+        const spot = t.pasteSpot()
+        if (!spot) return
+        if (current) {
+          pasteAnnotations(t, clip, spot.page, spot.vp)
           return
         }
         const img = await system.readImage()

@@ -65,7 +65,9 @@
   import { generationRuns } from './ai/runs.svelte'
   import { insertImage } from './app/insertImage'
   import { readClipboardImage, readClipboardText, writeClipboardText, type ClipboardImage } from './core/ipc/clipboard'
-  import { registerClipboardCommands, spotAt, type ClipboardTarget } from './tools/select/clipboard'
+  import {
+    AnnotationClipboard, pageRectOf, pasteAnnotations, registerClipboardCommands, spotAt, type ClipboardTarget, type SystemClipboard,
+  } from './tools/select/clipboard'
   import type { PageMenuPoint } from './core/viewer/viewerMath'
   import DocumentBuilder from './builder/DocumentBuilder.svelte'
   import MergePage from './builder/merge/MergePage.svelte'
@@ -94,6 +96,8 @@
   let pageMenu = $state<{ x: number; y: number; page: number; at: PageMenuPoint | null } | null>(null)
   /** The clipboard image read when the page menu opened (enables "Insert image"). */
   let menuImage = $state.raw<ClipboardImage | null>(null)
+  /** Annotations on the app's clipboard when the page menu opened and still current (enables "Paste annotation"). */
+  let menuAnnotations = $state(0)
   let menuToken = 0
   /** Text selected on a page when the page menu opened ("Explain selected text"); '' for none. */
   let menuText = ''
@@ -101,15 +105,20 @@
     menuText = selectedPageText()
     pageMenu = { x, y, page: page + 1, at: at ?? null }
     menuImage = null
+    menuAnnotations = 0
     const token = ++menuToken
     if (!at) return
     void readClipboardImage().then((img) => {
       if (token === menuToken && pageMenu) menuImage = img
     })
+    void annotationClipboard.current(systemClipboard).then((current) => {
+      if (token === menuToken && pageMenu && current) menuAnnotations = annotationClipboard.count
+    })
   }
   function closePageMenu() {
     pageMenu = null
     menuImage = null
+    menuAnnotations = 0
     menuToken++
   }
 
@@ -125,6 +134,8 @@
     return {
       count,
       duplicate: () => commands.execute('edit.duplicate'),
+      copy: () => commands.execute('edit.copy'),
+      cut: () => commands.execute('edit.cut'),
       restack: (how) => commands.execute(zOrderCommand(how)),
       canRestack: (how) => commands.canExecute(zOrderCommand(how)),
       flatten: () => commands.execute('edit.flatten'),
@@ -158,10 +169,21 @@
     return Z_ORDER_COMMANDS.find((c) => c.how === how)!.id
   }
 
-  /** "Insert image" of the page menu: the image read at menu open (captured; closing the menu clears it). */
+  /**
+   * "Insert image" and "Paste annotation" of the page menu: the image and the
+   * annotations found at menu open (captured; closing the menu clears them),
+   * pasted where the page was right-clicked.
+   */
   function menuPaste(session: DocumentSession, page: number, at: PageMenuPoint | null): PageMenuPaste {
     const image = at ? menuImage : null
-    return { image, insert: (img) => (at ? pasteImage(session, page, at, img) : undefined) }
+    return {
+      image,
+      insert: (img) => (at ? pasteImage(session, page, at, img) : undefined),
+      annotations: at ? menuAnnotations : 0,
+      pasteAnnotations: () => {
+        if (at) pasteAnnotations(clipboardTarget(session), annotationClipboard, page - 1, at.vp, at.pdf)
+      },
+    }
   }
 
   /** "Insert image": pastes `img` where the page was right-clicked; selected if the select tool is active. */
@@ -171,6 +193,21 @@
       router.stateOf(session).selection = [a.id]
     }
   }
+  /** The system clipboard, and the copied annotations shared by Ctrl+C / X / V and the page menu. */
+  const systemClipboard: SystemClipboard = {
+    writeText: writeClipboardText,
+    readText: readClipboardText,
+    readImage: readClipboardImage,
+  }
+  const annotationClipboard = new AnnotationClipboard()
+
+  /** A click on a page with the select tool: where Ctrl+V pastes next (see AnnotationClipboard.clickedAt). */
+  function onPageClick(page: number, at: PageMenuPoint) {
+    const session = tabs.active
+    if (!session || activeTool.current?.def.type !== 'select') return
+    annotationClipboard.clickedAt(session.id, page, at.pdf, pageRectOf(at.vp))
+  }
+
   /** The pointer's last client position in the window (null once it left): where Ctrl+V pastes. Not reactive. */
   let pointerClient: Point | null = null
   function trackPointer(): () => void {
@@ -492,11 +529,11 @@
     const disposeThumbnails = bindShortcut(keybindings, 'view.thumbnails')
     const disposeNudge = registerNudgeCommands(selectionTarget)
     const stopPointer = trackPointer()
-    const disposeClipboard = registerClipboardCommands(() => (tabs.active ? clipboardTarget(tabs.active) : null), {
-      writeText: writeClipboardText,
-      readText: readClipboardText,
-      readImage: readClipboardImage,
-    })
+    const disposeClipboard = registerClipboardCommands(
+      () => (tabs.active ? clipboardTarget(tabs.active) : null),
+      systemClipboard,
+      annotationClipboard,
+    )
     // After the selection commands: Escape deselects before it leaves fullscreen.
     const disposeFullscreen = registerFullscreenCommands()
     fullscreen.anchor = () => tabs.active?.anchorView() ?? null
@@ -575,6 +612,7 @@
           toolHint={router.stateOf(tabs.active).hint}
           frames={router.stateOf(tabs.active).frames}
           onpagemenu={openPageMenu}
+          onpageclick={onPageClick}
           onstyle={editStyle}
           search={find.viewFor(tabs.active)}
         />
