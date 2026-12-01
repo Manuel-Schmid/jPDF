@@ -3,11 +3,16 @@ import type { InkAnnotation, Point } from '../session/model'
 /*
  * Pressure-sensitive strokes. A PDF /Ink annotation has one line width, so a
  * stroke whose width varies is drawn (and saved, see appearance.rs, which
- * mirrors this file) as a filled outline around the same midpoint-quadratic
- * centre line as `smoothPath`: the left edge forward, a round cap, the right
- * edge back, a round cap. Every outline runs the same way round, so the
- * outlines of one annotation are filled together with the nonzero rule
- * (overlaps are not darkened twice).
+ * mirrors this file) as filled outlines around the same midpoint-quadratic
+ * centre line as `smoothPath`. Runs of pieces that bend gently get one offset
+ * outline: the left edge forward, a round cap, the right edge back, a round
+ * cap. A piece too sharp for that (its inner offset would loop back on itself,
+ * leaving a notch, or its outer offset would spike) is drawn as convex tangent
+ * capsules instead, adaptively subdivided along the curve. Every outline and
+ * capsule runs clockwise, so all of an annotation's are filled together with
+ * the nonzero rule: overlaps are not darkened twice and leave no holes.
+ * Capsules cost far more path data than an outline, so they are kept to the
+ * few pieces that need them.
  */
 
 /** Width factor at pressure 0 and its growth up to pressure 1: medium pressure (0.5) draws the set width. */
@@ -48,10 +53,19 @@ export type OutlineOp = { op: 'M' | 'L'; p: Point } | { op: 'C'; c1: Point; c2: 
 /** Bézier factor of a quarter circle (as the Rust appearances). */
 const KAPPA = 0.5523
 
+/** Centre-line curve flatness tolerance (pt) and subdivision cap for pressure capsules. */
+const FLATNESS_PT = 0.05
+const MAX_SUBDIV_DEPTH = 5
+/** Cosine of half the sharpest turn (~90°) a piece's offset outline is used for; sharper turns get capsules. */
+const MIN_COS_HALF = 0.7
+/** Share of each control leg the offset control legs must keep: shorter means the offset nearly loops (a notch). */
+const MIN_LEG_SHARE = 0.25
+
 const add = (a: Point, b: Point, k = 1): Point => [a[0] + b[0] * k, a[1] + b[1] * k]
 const sub = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1]]
 const mid = (a: Point, b: Point): Point => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
 const neg = (v: Point): Point => [-v[0], -v[1]]
+const dot = (a: Point, b: Point): number => a[0] * b[0] + a[1] * b[1]
 /** Left normal of a unit direction (PDF space, y up). */
 const left = (t: Point): Point => [-t[1], t[0]]
 
@@ -113,14 +127,100 @@ function quarter(c: Point, r: number, u: Point, v: Point): OutlineOp {
 
 /** Full circle (clockwise, as the stroke outlines). */
 function circle(c: Point, r: number): OutlineOp[] {
+  if (r <= 0) return []
   const dirs: Point[] = [[1, 0], [0, -1], [-1, 0], [0, 1]]
   return [{ op: 'M', p: add(c, dirs[0], r) }, ...dirs.map((u, i) => quarter(c, r, u, dirs[(i + 1) % 4])), { op: 'Z' }]
 }
 
 /**
+ * Clockwise circular arc cubics around `c` (radius `r`) from `fromDir` to `toDir`
+ * over `sweep` radians (0 < sweep < 2π), passing through `bisector` at the midpoint.
+ */
+function clockwiseArc(out: OutlineOp[], c: Point, r: number, fromDir: Point, toDir: Point, bisector: Point, sweep: number) {
+  // Always split into an even number of steps so the exact bisector is hit with zero trig drift.
+  const halfSteps = Math.max(1, Math.ceil(sweep / Math.PI - 1e-9))
+  const steps = halfSteps * 2
+  const step = sweep / steps
+  const k = (4 / 3) * Math.tan(step / 4) * r
+  const cosS = Math.cos(step)
+  const sinS = Math.sin(step)
+  let d0 = fromDir
+  for (let i = 0; i < steps; i++) {
+    const d1: Point =
+      i === steps - 1
+        ? toDir
+        : i + 1 === halfSteps
+          ? bisector
+          : [d0[0] * cosS + d0[1] * sinS, -d0[0] * sinS + d0[1] * cosS]
+    const p0 = add(c, d0, r)
+    const p3 = add(c, d1, r)
+    out.push({
+      op: 'C',
+      c1: [p0[0] + k * d0[1], p0[1] - k * d0[0]],
+      c2: [p3[0] - k * d1[1], p3[1] + k * d1[0]],
+      p: p3,
+    })
+    d0 = d1
+  }
+}
+
+/** One closed clockwise convex tangent capsule between `(pa, ra)` and `(pb, rb)`. */
+function capsule(out: OutlineOp[], pa: Point, ra: number, pb: Point, rb: number) {
+  const vx = pb[0] - pa[0]
+  const vy = pb[1] - pa[1]
+  const d = Math.hypot(vx, vy)
+  if (d <= 1e-9 || Math.abs(ra - rb) >= d) {
+    out.push(...(ra >= rb ? circle(pa, ra) : circle(pb, rb)))
+    return
+  }
+  const u: Point = [vx / d, vy / d]
+  const n = left(u)
+  const sinA = (ra - rb) / d
+  const cosA = Math.sqrt(Math.max(0, 1 - sinA * sinA))
+  const nL: Point = [u[0] * sinA + n[0] * cosA, u[1] * sinA + n[1] * cosA]
+  const nR: Point = [u[0] * sinA - n[0] * cosA, u[1] * sinA - n[1] * cosA]
+  const aL = add(pa, nL, ra)
+  const bL = add(pb, nL, rb)
+  const aR = add(pa, nR, ra)
+  const sweepEnd = 2 * Math.acos(Math.max(-1, Math.min(1, sinA)))
+  const sweepStart = 2 * Math.PI - sweepEnd
+  out.push({ op: 'M', p: aL }, { op: 'L', p: bL })
+  if (rb > 0) clockwiseArc(out, pb, rb, nL, nR, u, sweepEnd)
+  out.push({ op: 'L', p: aR })
+  if (ra > 0) clockwiseArc(out, pa, ra, nR, nL, [-u[0], -u[1]], sweepStart)
+  out.push({ op: 'Z' })
+}
+
+/** Adaptively subdivide quadratic `(a, c, b)` into tangent capsules within `FLATNESS_PT`. */
+function subdivideQuadratic(
+  out: OutlineOp[],
+  a: Point,
+  wa: number,
+  c: Point,
+  wc: number,
+  b: Point,
+  wb: number,
+  depth: number,
+) {
+  const err = 0.25 * Math.hypot(a[0] - 2 * c[0] + b[0], a[1] - 2 * c[1] + b[1])
+  if (depth >= MAX_SUBDIV_DEPTH || err <= FLATNESS_PT) {
+    capsule(out, a, wa / 2, b, wb / 2)
+    return
+  }
+  const ab = mid(a, c)
+  const cb = mid(c, b)
+  const m = mid(ab, cb)
+  const wab = (wa + wc) / 2
+  const wcb = (wc + wb) / 2
+  const wm = (wab + wcb) / 2
+  subdivideQuadratic(out, a, wa, ab, wab, m, wm, depth + 1)
+  subdivideQuadratic(out, m, wm, cb, wcb, b, wb, depth + 1)
+}
+
+/**
  * The offset of `piece` by half its width to the left (side 1) or right
  * (side -1). A quadratic's offset control point is where the offset control
- * legs meet (clamped at sharp turns).
+ * legs meet (clamped at sharp turns, which `offsetFits` sends to capsules).
  */
 function offset(pc: Piece, side: 1 | -1): { a: Point; b: Point; c?: Point } {
   const na = left(pc.ta)
@@ -129,16 +229,35 @@ function offset(pc: Piece, side: 1 | -1): { a: Point; b: Point; c?: Point } {
   const b = add(pc.b, nb, (side * pc.wb) / 2)
   if (!pc.c) return { a, b }
   const nm = unit(add(na, nb)) ?? na
-  const cosHalf = Math.max(0.25, nm[0] * na[0] + nm[1] * na[1])
+  const cosHalf = Math.max(0.25, dot(nm, na))
   return { a, b, c: add(pc.c, nm, (side * pc.wc) / 2 / cosHalf) }
 }
 
-/** Outline of one stroke with per-point widths `w` (same length as `s`); empty for an empty stroke. */
-export function strokeOutline(s: Point[], w: number[]): OutlineOp[] {
-  if (s.length === 0) return []
-  const ps = s.length === 1 ? [] : pieces(s, w)
-  if (ps.length === 0) return circle(s[0], Math.max(...w.slice(0, s.length)) / 2)
-  const ops: OutlineOp[] = []
+/**
+ * Whether `piece` can be drawn by the offset outline: it turns by at most
+ * ~90°, both offset curves keep their control legs pointing forward (a leg
+ * that shrinks to nothing or reverses makes the inner edge loop back, which
+ * the nonzero fill punches out as a white notch), and its width does not
+ * change faster than it moves (one end circle swallowing the other).
+ */
+function offsetFits(pc: Piece): boolean {
+  if (Math.abs(pc.wa - pc.wb) / 2 >= Math.hypot(pc.b[0] - pc.a[0], pc.b[1] - pc.a[1])) return false
+  if (!pc.c) return true
+  const na = left(pc.ta)
+  const nm = unit(add(na, left(pc.tb)))
+  if (!nm || dot(nm, na) < MIN_COS_HALF) return false
+  const legA = dot(sub(pc.c, pc.a), pc.ta)
+  const legB = dot(sub(pc.b, pc.c), pc.tb)
+  for (const side of [1, -1] as const) {
+    const o = offset(pc, side)
+    if (dot(sub(o.c!, o.a), pc.ta) < MIN_LEG_SHARE * legA) return false
+    if (dot(sub(o.b, o.c!), pc.tb) < MIN_LEG_SHARE * legB) return false
+  }
+  return true
+}
+
+/** One offset outline (clockwise) around a run of consecutive pieces that all `offsetFits`. */
+function runOutline(ops: OutlineOp[], ps: Piece[]) {
   const lefts = ps.map((pc) => offset(pc, 1))
   const rights = ps.map((pc) => offset(pc, -1))
   const lineTo = (p: Point) => {
@@ -178,6 +297,31 @@ export function strokeOutline(s: Point[], w: number[]): OutlineOp[] {
     quarter(first.a, first.wa / 2, neg(first.ta), nStart),
     { op: 'Z' },
   )
+}
+
+/**
+ * Outline of one stroke with per-point widths `w` (same length as `s`); empty
+ * for an empty stroke. Consecutive pieces that `offsetFits` share one offset
+ * outline; the others become capsules. The round caps where a run meets
+ * capsules coincide with the capsules' end circles, so the fill has no seam.
+ */
+export function strokeOutline(s: Point[], w: number[]): OutlineOp[] {
+  if (s.length === 0) return []
+  const ps = s.length === 1 ? [] : pieces(s, w)
+  if (ps.length === 0) return circle(s[0], Math.max(...w.slice(0, s.length)) / 2)
+  const ops: OutlineOp[] = []
+  let run: Piece[] = []
+  for (const pc of ps) {
+    if (offsetFits(pc)) {
+      run.push(pc)
+      continue
+    }
+    if (run.length) runOutline(ops, run)
+    run = []
+    if (pc.c) subdivideQuadratic(ops, pc.a, pc.wa, pc.c, pc.wc, pc.b, pc.wb, 0)
+    else capsule(ops, pc.a, pc.wa / 2, pc.b, pc.wb / 2)
+  }
+  if (run.length) runOutline(ops, run)
   return ops
 }
 
