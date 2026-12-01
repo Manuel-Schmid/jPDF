@@ -28,7 +28,8 @@
       "dmg"
     ],
     "macOS": {
-      "signingIdentity": "-"
+      "signingIdentity": "-",
+      "minimumSystemVersion": "13.0"
     }
   }
 }

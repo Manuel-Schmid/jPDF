@@ -36,15 +36,21 @@ tracked under the [macOS label](https://github.com/Manuel-Schmid/jPDF/labels/mac
 4. Open a PDF with JuliePDF: press **⌘O**, drop a PDF on its Dock icon, or
    right-click a PDF in Finder → **Open With → JuliePDF**.
 
+Requires macOS 13 Ventura or later, on Apple Silicon or Intel. On macOS 13 and
+14, install the Safari updates from **Software Update**: JuliePDF draws with
+the Mac's Safari engine.
+
 #### First launch on a Mac
 
 The Mac app isn't notarized by Apple (that needs a paid developer account),
 so macOS blocks it the first time. Allow it once; after that it opens
 normally, and updates install without this step.
 
-- If macOS says it **can't verify** JuliePDF: click **Done**, open **System
+- If macOS says it **can't verify** JuliePDF, or that **Apple cannot check it
+  for malicious software**: click **Done** (or **Cancel**), open **System
   Settings → Privacy & Security**, scroll down and click **Open Anyway** next
-  to JuliePDF, then confirm.
+  to JuliePDF. macOS asks once more, with the same warning and an **Open**
+  button: click **Open**.
 - If macOS says JuliePDF **is damaged and can't be opened**: nothing is
   broken, macOS says this about downloaded apps it can't verify. Open
   **Terminal** and run:
