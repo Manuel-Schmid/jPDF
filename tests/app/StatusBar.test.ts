@@ -1,4 +1,5 @@
 import { fireEvent, render } from '@testing-library/svelte'
+import { tick } from 'svelte'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import StatusBar from '../../src/app/StatusBar.svelte'
 import { commands } from '../../src/core/registry/commands'
@@ -6,6 +7,7 @@ import { generationRuns } from '../../src/ai/runs.svelte'
 import { forgetModels, rememberModels } from '../../src/ai/pictureSupport.svelte'
 import type { DocumentSession } from '../../src/core/session/session.svelte'
 import { settings } from '../../src/core/settings/settings.svelte'
+import { annotationView } from '../../src/core/viewer/annotationView.svelte'
 
 function fakeSession(over: Partial<DocumentSession> = {}) {
   return {
@@ -55,6 +57,33 @@ describe('StatusBar', () => {
     const { getByRole } = render(StatusBar, { props: { session: fakeSession() } })
     await fireEvent.click(getByRole('button', { name: 'Fullscreen' }))
     expect(run).toHaveBeenCalledOnce()
+  })
+
+  it('shows Cover highlights again only in memory mode with a highlight uncovered, and runs the command', async () => {
+    const run = vi.fn()
+    disposers.push(commands.register({ id: 'view.coverHighlights', title: 'Cover highlights again', run }))
+    disposers.push(() => {
+      annotationView.memory = false
+      annotationView.coverAll()
+    })
+    const { queryByRole, getByRole } = render(StatusBar, { props: { session: fakeSession() } })
+    const cover = () => queryByRole('button', { name: 'Cover highlights again' })
+    expect(cover()).toBeNull()
+    annotationView.toggleMemory()
+    await tick()
+    expect(cover()).toBeNull()
+    annotationView.reveal('h1')
+    await tick()
+    expect(getByRole('button', { name: 'Cover highlights again' }).title).toBe('Cover highlights again (Shift+Q)')
+    await fireEvent.click(cover()!)
+    expect(run).toHaveBeenCalledOnce()
+    annotationView.coverAll()
+    await tick()
+    expect(cover()).toBeNull()
+    annotationView.reveal('h1')
+    annotationView.memory = false
+    await tick()
+    expect(cover()).toBeNull()
   })
 
   it('disables navigation and zoom without a document', () => {

@@ -1,6 +1,7 @@
 <script lang="ts">
   import ChevronLeft from '@lucide/svelte/icons/chevron-left'
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
+  import EyeClosed from '@lucide/svelte/icons/eye-closed'
   import EyeOff from '@lucide/svelte/icons/eye-off'
   import GraduationCap from '@lucide/svelte/icons/graduation-cap'
   import LayoutGrid from '@lucide/svelte/icons/layout-grid'
@@ -196,6 +197,17 @@
     >
       <GraduationCap size={16} />
     </button>
+    <!-- Only while it would do something: memory mode on and a highlight uncovered. -->
+    {#if session && annotationView.memory && annotationView.revealed.size > 0}
+      <button
+        type="button"
+        aria-label="Cover highlights again"
+        title={withShortcut('Cover highlights again', 'view.coverHighlights')}
+        onclick={() => commands.execute('view.coverHighlights')}
+      >
+        <EyeClosed size={16} />
+      </button>
+    {/if}
     <span class="divider"></span>
     <button
       type="button"
