@@ -108,6 +108,19 @@ describe('SettingsDialog', () => {
     expect(save.mock.calls.at(-1)![0]).toMatchObject({ preferences: { pageColors: 'theme' } })
   })
 
+  it('colours: marker look is Highlighter by default; See-through applies, saves and is explained', async () => {
+    const { store, save } = setup('colours')
+    const group = screen.getByRole('radiogroup', { name: 'Marker look' })
+    expect([...group.querySelectorAll('[role="radio"]')].map((r) => r.textContent?.trim())).toEqual(['Highlighter', 'See-through'])
+    expect(screen.getByRole('radio', { name: 'Highlighter' }).getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByText(/Like a real highlighter/)).toBeTruthy()
+    await fireEvent.click(screen.getByRole('radio', { name: 'See-through' }))
+    expect(store.data.preferences.markerLook).toBe('seeThrough')
+    expect(screen.getByText(/Visible on light and dark pages alike/)).toBeTruthy()
+    await vi.runAllTimersAsync()
+    expect(save.mock.calls.at(-1)![0]).toMatchObject({ preferences: { markerLook: 'seeThrough' } })
+  })
+
   it('shows the toolbar position with Right checked by default; picking one applies and saves', async () => {
     const { store, save } = setup()
     const group = screen.getByRole('radiogroup', { name: 'Toolbar position' })

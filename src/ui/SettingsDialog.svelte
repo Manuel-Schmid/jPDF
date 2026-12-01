@@ -26,7 +26,7 @@
   import { isMac } from '../core/platform'
   import X from '@lucide/svelte/icons/x'
   import type { Component } from 'svelte'
-  import type { PageColors, ReopenAt, Theme, ToolbarPosition } from '../core/settings/preferences'
+  import type { MarkerLook, PageColors, ReopenAt, Theme, ToolbarPosition } from '../core/settings/preferences'
   import type { PaletteKey, SettingsStore } from '../core/settings/settings.svelte'
   import { defaultPreferences } from '../core/settings/preferences'
   import PaletteEditor from './PaletteEditor.svelte'
@@ -126,6 +126,22 @@
     { key: 'markerPalette', label: 'Marker colours', hint: 'The marker, in text and freehand mode.' },
   ]
   const builtIn = defaultPreferences()
+
+  // Settings → Colours: how marks sit on the page, in plain words (the blend
+  // mode only in brackets). The hint describes the selected look.
+  const markerLooks: { value: MarkerLook; label: string; hint: string }[] = [
+    {
+      value: 'highlighter',
+      label: 'Highlighter',
+      hint: 'Like a real highlighter: the text stays crisp (multiply). On dark pages, marks turn see-through so they stay visible.',
+    },
+    {
+      value: 'seeThrough',
+      label: 'See-through',
+      hint: 'Visible on light and dark pages alike, but the text under a mark is tinted (normal blend, reduced opacity).',
+    },
+  ]
+  const markerLookHint = $derived(markerLooks.find((l) => l.value === store.data.preferences.markerLook)?.hint ?? '')
 
   // Like a toolbar preset: the toast's Undo brings the user's colours back.
   function resetPalette(key: PaletteKey, label: string) {
@@ -321,6 +337,18 @@
             onreset={() => resetPalette(p.key, p.label)}
           />
         {/each}
+        <div class="row">
+          <div class="text">
+            <span class="label">Marker look</span>
+            <span class="hint">{markerLookHint}</span>
+          </div>
+          <Segmented
+            label="Marker look"
+            options={markerLooks}
+            value={store.data.preferences.markerLook}
+            onchange={(v) => store.setPreference('markerLook', v)}
+          />
+        </div>
       {:else if category === 'shortcuts'}
         <!-- Loaded on first visit only, like the AI page. -->
         {#await import('./ShortcutsSettings.svelte') then { default: ShortcutsSettings }}
@@ -475,7 +503,8 @@
   }
   .row + .row,
   .row + .intro,
-  .settings :global(.palette + .palette) {
+  .settings :global(.palette + .palette),
+  .settings :global(.palette + .row) {
     border-top: 1px solid var(--separator);
   }
   .row > :global(:last-child) {
