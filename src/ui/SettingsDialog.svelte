@@ -30,6 +30,7 @@
   import type { PaletteKey, SettingsStore } from '../core/settings/settings.svelte'
   import { defaultPreferences } from '../core/settings/preferences'
   import PaletteEditor from './PaletteEditor.svelte'
+  import ToolbarCode from './ToolbarCode.svelte'
   import { TOOL_PRESETS, matchesPreset, type ToolPreset } from '../core/settings/toolPresets'
   import { toasts } from './toasts.svelte'
   import Modal from './Modal.svelte'
@@ -306,6 +307,7 @@
             </button>
           {/each}
         </div>
+        <ToolbarCode {store} />
       {:else if category === 'colours'}
         <p class="hint intro">The preset colours in the tool options. Click a colour to change it.</p>
         {#each palettes as p (p.key)}
