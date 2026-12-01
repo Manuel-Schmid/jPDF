@@ -4,6 +4,7 @@ import type { ToolContext, ToolHandler } from '../../../src/core/registry/tools'
 import type { Annotation } from '../../../src/core/session/model'
 import type { DocumentSession } from '../../../src/core/session/session.svelte'
 import { AnnotationStore } from '../../../src/core/session/store.svelte'
+import { notePointerType } from '../../../src/core/viewer/pointerInput.svelte'
 import { ToolRouter } from '../../../src/core/viewer/toolRouting.svelte'
 import { ActiveTool } from '../../../src/toolbar/activeTool.svelte'
 import { fakeSetup, fakeTool } from '../../toolbar/fakeTools'
@@ -185,6 +186,18 @@ describe('ToolRouter', () => {
     store.addInstance('plain')
     store.setActive(store.data.toolbar.at(-1)!.instanceId)
     expect(router.cursor).toBeUndefined()
+  })
+
+  it('passes the tool whether the latest input came from a stylus or a mouse', () => {
+    const { router, registry } = setup()
+    registry.get('pen').cursor = (_s: unknown, input?: string) => `cursor-${input}`
+    expect(router.cursor).toBe('cursor-mouse')
+    notePointerType('pen')
+    expect(router.cursor).toBe('cursor-pen')
+    notePointerType('touch')
+    expect(router.cursor).toBe('cursor-pen')
+    notePointerType('mouse')
+    expect(router.cursor).toBe('cursor-mouse')
   })
 
   it('keeps a temporary eraser handler for the tools enabledFor allows, recreated with the tool', () => {
