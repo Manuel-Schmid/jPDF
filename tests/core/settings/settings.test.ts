@@ -87,7 +87,7 @@ describe('SettingsStore', () => {
       await store.load()
       expect(store.data.toolbar).toHaveLength(defaultToolbar().length)
       expect(store.data.version).toBe(SETTINGS_VERSION)
-      expect(store.data.preferences).toEqual({ theme: 'dark', toolbarPosition: 'right', reopenAt: 'last', pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, penSideButton: 'auto', penEraserButton: 'eraser', ...AI_DEFAULTS, ...COLOURS, ...KEYS })
+      expect(store.data.preferences).toEqual({ theme: 'dark', toolbarPosition: 'right', reopenAt: 'last', pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, penSideButton: 'lasso', penEraserButton: 'eraser', ...AI_DEFAULTS, ...COLOURS, ...KEYS })
     }
   })
 
@@ -114,7 +114,7 @@ describe('SettingsStore', () => {
     expect(store.data).toEqual({
       ...stored, version: SETTINGS_VERSION,
       toolbar: [added('select'), added('lasso'), added('eraser'), pen],
-      preferences: { theme: 'dark', toolbarPosition: 'right', reopenAt: 'last', pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, penSideButton: 'auto', penEraserButton: 'eraser', ...AI_DEFAULTS, ...COLOURS, ...KEYS },
+      preferences: { theme: 'dark', toolbarPosition: 'right', reopenAt: 'last', pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, penSideButton: 'lasso', penEraserButton: 'eraser', ...AI_DEFAULTS, ...COLOURS, ...KEYS },
       window: null, views: [], recent: [],
     })
   })
@@ -218,11 +218,11 @@ describe('SettingsStore', () => {
     for (const preferences of [undefined, null, 'x', {}, { theme: 'purple' }, { theme: 1 }]) {
       const { store } = make({ ...base, preferences })
       await store.load()
-      expect(store.data.preferences).toEqual({ theme: 'dark', toolbarPosition: 'right', reopenAt: 'last', pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, penSideButton: 'auto', penEraserButton: 'eraser', ...AI_DEFAULTS, ...COLOURS, ...KEYS })
+      expect(store.data.preferences).toEqual({ theme: 'dark', toolbarPosition: 'right', reopenAt: 'last', pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, penSideButton: 'lasso', penEraserButton: 'eraser', ...AI_DEFAULTS, ...COLOURS, ...KEYS })
     }
     const { store } = make({ ...base, preferences: { theme: 'system', removed: true } })
     await store.load()
-    expect(store.data.preferences).toEqual({ theme: 'system', toolbarPosition: 'right', reopenAt: 'last', pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, penSideButton: 'auto', penEraserButton: 'eraser', ...AI_DEFAULTS, ...COLOURS, ...KEYS })
+    expect(store.data.preferences).toEqual({ theme: 'system', toolbarPosition: 'right', reopenAt: 'last', pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, penSideButton: 'lasso', penEraserButton: 'eraser', ...AI_DEFAULTS, ...COLOURS, ...KEYS })
   })
 
   it('setPreference applies at once and saves debounced; a reload restores it', async () => {
@@ -237,7 +237,7 @@ describe('SettingsStore', () => {
     expect(save).toHaveBeenCalledOnce()
     const saved = save.mock.calls[0][0] as Settings
     expect(saved.version).toBe(SETTINGS_VERSION)
-    expect(saved.preferences).toEqual({ theme: 'light', toolbarPosition: 'right', reopenAt: 'last', pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, penSideButton: 'auto', penEraserButton: 'eraser', ...AI_DEFAULTS, ...COLOURS, ...KEYS })
+    expect(saved.preferences).toEqual({ theme: 'light', toolbarPosition: 'right', reopenAt: 'last', pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, penSideButton: 'lasso', penEraserButton: 'eraser', ...AI_DEFAULTS, ...COLOURS, ...KEYS })
     const reloaded = make(saved).store
     await reloaded.load()
     expect(reloaded.data.preferences.theme).toBe('light')
