@@ -45,7 +45,7 @@ function setup(sessionId = 's1', sys = fakeSystem(), clip = new AnnotationClipbo
   store.load([box, note])
   const history = new History(store)
   let committed = 0
-  const session = { id: sessionId, store, history, commitPendingEdit: () => void committed++ } as unknown as DocumentSession
+  const session = { id: sessionId, store, history, pageSizes: [{}, {}, {}], commitPendingEdit: () => void committed++ } as unknown as DocumentSession
   const state = { selection: [] as string[], textEdit: null as TextEdit | null }
   let spot: PasteSpot | null = { page: 0, vp: blankViewport(600, 800, 1, 0), at: null }
   const pasteImage = vi.fn(async () => {})
@@ -83,6 +83,69 @@ describe('placePasted', () => {
     const small = placePasted([box], 0, [0, 0, 50, 50], 0) as ShapeAnnotation[]
     expect(small[0].rect[0]).toBeCloseTo(0)
     expect(small[0].rect[3]).toBeCloseTo(50)
+  })
+})
+
+describe('Ctrl+V after a select-tool click', () => {
+  const PAGE_RECT = [0, 0, 600, 800] as const
+
+  async function copied(t: ReturnType<typeof setup>) {
+    t.state.selection = ['b']
+    await t.cmds.execute('edit.copy')
+  }
+
+  it("pastes with the copies' top-left corner at the click, on the clicked page, stepped on repeat", async () => {
+    const t = setup()
+    await copied(t)
+    t.clip.clickedAt('s1', 2, [300, 500], [...PAGE_RECT])
+    const before = t.store.all()
+    await t.cmds.execute('edit.paste')
+    const [c] = added(t.store, before) as ShapeAnnotation[]
+    expect(c.page).toBe(2)
+    expect(c.rect).toEqual([300, 450, 400, 500])
+    expect(t.state.selection).toEqual([c.id])
+    const after = t.store.all()
+    await t.cmds.execute('edit.paste')
+    const [d] = added(t.store, after) as ShapeAnnotation[]
+    expect(d.rect).toEqual([300 + DUPLICATE_OFFSET, 450 - DUPLICATE_OFFSET, 400 + DUPLICATE_OFFSET, 500 - DUPLICATE_OFFSET])
+  })
+
+  it('ignores a click from before the copy (the one that selected the originals)', async () => {
+    const t = setup()
+    t.clip.clickedAt('s1', 0, [150, 120], [...PAGE_RECT])
+    await copied(t)
+    const before = t.store.all()
+    await t.cmds.execute('edit.paste')
+    const [c] = added(t.store, before) as ShapeAnnotation[]
+    expect(c.rect).toEqual([100 + DUPLICATE_OFFSET, 100 - DUPLICATE_OFFSET, 200 + DUPLICATE_OFFSET, 150 - DUPLICATE_OFFSET])
+  })
+
+  it('pastes at a click in another document, and not where that document was clicked in this one', async () => {
+    const sys = fakeSystem()
+    const clip = new AnnotationClipboard()
+    const a = setup('s1', sys, clip)
+    const b = setup('s2', sys, clip)
+    await copied(a)
+    clip.clickedAt('s2', 1, [50, 700], [...PAGE_RECT])
+    const beforeA = a.store.all()
+    await a.cmds.execute('edit.paste')
+    const [inA] = added(a.store, beforeA) as ShapeAnnotation[]
+    expect(inA.page).toBe(0)
+    expect(inA.rect).toEqual([100 + DUPLICATE_OFFSET, 100 - DUPLICATE_OFFSET, 200 + DUPLICATE_OFFSET, 150 - DUPLICATE_OFFSET])
+    const beforeB = b.store.all()
+    await b.cmds.execute('edit.paste')
+    const [inB] = added(b.store, beforeB) as ShapeAnnotation[]
+    expect(inB.page).toBe(1)
+    expect(inB.rect).toEqual([50, 650, 150, 700])
+  })
+
+  it('ignores a click on a page that no longer exists', async () => {
+    const t = setup()
+    await copied(t)
+    t.clip.clickedAt('s1', 5, [300, 500], [...PAGE_RECT])
+    const before = t.store.all()
+    await t.cmds.execute('edit.paste')
+    expect((added(t.store, before)[0] as ShapeAnnotation).page).toBe(0)
   })
 })
 

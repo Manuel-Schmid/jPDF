@@ -66,7 +66,7 @@
   import { insertImage } from './app/insertImage'
   import { readClipboardImage, readClipboardText, writeClipboardText, type ClipboardImage } from './core/ipc/clipboard'
   import {
-    AnnotationClipboard, pasteAnnotations, registerClipboardCommands, spotAt, type ClipboardTarget, type SystemClipboard,
+    AnnotationClipboard, pageRectOf, pasteAnnotations, registerClipboardCommands, spotAt, type ClipboardTarget, type SystemClipboard,
   } from './tools/select/clipboard'
   import type { PageMenuPoint } from './core/viewer/viewerMath'
   import DocumentBuilder from './builder/DocumentBuilder.svelte'
@@ -200,6 +200,13 @@
     readImage: readClipboardImage,
   }
   const annotationClipboard = new AnnotationClipboard()
+
+  /** A click on a page with the select tool: where Ctrl+V pastes next (see AnnotationClipboard.clickedAt). */
+  function onPageClick(page: number, at: PageMenuPoint) {
+    const session = tabs.active
+    if (!session || activeTool.current?.def.type !== 'select') return
+    annotationClipboard.clickedAt(session.id, page, at.pdf, pageRectOf(at.vp))
+  }
 
   /** The pointer's last client position in the window (null once it left): where Ctrl+V pastes. Not reactive. */
   let pointerClient: Point | null = null
@@ -605,6 +612,7 @@
           toolHint={router.stateOf(tabs.active).hint}
           frames={router.stateOf(tabs.active).frames}
           onpagemenu={openPageMenu}
+          onpageclick={onPageClick}
           onstyle={editStyle}
           search={find.viewFor(tabs.active)}
         />
