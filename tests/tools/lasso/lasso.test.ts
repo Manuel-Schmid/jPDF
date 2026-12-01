@@ -146,6 +146,25 @@ describe('lasso tool', () => {
     expect(rectOf(t.store, 'b')).toEqual([50, 20, 60, 30])
   })
 
+  it('hovering the selection shows the move cursor: on a member, inside its box, within hit tolerance', () => {
+    const t = setup([sq('a', 20, 20), sq('b', 50, 20), sq('other', 150, 70)])
+    t.h.onHover!(ev([25, 25]))
+    expect(t.state.cursor).toBeNull()
+    drawLasso(t.h, around(10, 10, 80, 40))
+    t.h.onHover!(ev([25, 25]))
+    expect(t.state.cursor).toBe('move')
+    t.h.onHover!(ev([40, 25]))
+    expect(t.state.cursor).toBe('move')
+    // 1pt (2px on screen) left of the box: still on `a` by its hit tolerance.
+    t.h.onHover!(ev([19, 25]))
+    expect(t.state.cursor).toBe('move')
+    // Elsewhere, even on an unselected annotation: the tool's crosshair.
+    t.h.onHover!(ev([155, 75]))
+    expect(t.state.cursor).toBeNull()
+    t.h.onHover!(ev([25, 60]))
+    expect(t.state.cursor).toBeNull()
+  })
+
   it('a press inside the selection box between the annotations moves the group too', () => {
     const t = setup([sq('a', 20, 20), sq('b', 50, 20)])
     drawLasso(t.h, around(10, 10, 80, 40))

@@ -8,7 +8,7 @@
   import ExplanationField from './ExplanationField.svelte'
   import { FIELD_GAP, fieldBox } from './explanationLayout'
   import { clampScale, contentWidth, pageLeft, PAGE_GAP, visibleRange } from './layout'
-  import Overlay, { cancelTouchGestures, penNear, trackPen } from './Overlay.svelte'
+  import Overlay, { cancelTouchGestures, penNear, touchMovesSelection, trackPen } from './Overlay.svelte'
   import PageView from './PageView.svelte'
   import type { SearchView } from './search'
   import SearchHighlights from './SearchHighlights.svelte'
@@ -372,6 +372,8 @@
     }
     if (e.touches.length === 1 && !drawWithFinger && !pinch) {
       if (e.target instanceof Element && e.target.closest(TOUCH_PAN_IGNORE)) return
+      // The finger moves the pen lasso's selection (its pointerdown came first).
+      if (touchMovesSelection()) return
       const t = e.touches[0]
       touchPan = { id: t.identifier, x: t.clientX, y: t.clientY, moved: false }
     }
