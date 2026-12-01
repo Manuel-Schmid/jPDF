@@ -215,7 +215,12 @@ export class DocumentSession {
    * Finishes an in-progress edit (an open text box), set by the tool that owns
    * it. Save and close call commitPendingEdit first so the edit is included.
    */
-  pendingEdit: (() => void) | null = null
+  pendingEdit: (() => void) | null = $state.raw(null)
+
+  /** Whether Save has something to write: unsaved changes or an open edit (shown, so saved too). */
+  get hasChanges(): boolean {
+    return this.dirty || this.pendingEdit !== null
+  }
 
   commitPendingEdit(): void {
     const commit = this.pendingEdit

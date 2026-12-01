@@ -14,7 +14,7 @@ vi.mock('../../src/core/ipc/api', async (orig) => ({
 vi.mock('../../src/app/ConfirmClose.svelte', () => ({ askToSave: h.askToSave }))
 vi.mock('@tauri-apps/plugin-dialog', () => ({ save: h.saveDialog }))
 
-import { confirmAndClose, confirmCloseAll, registerSaveCommands, saveSession, saveSessionAs } from '../../src/app/saveFlow'
+import { confirmAndClose, confirmCloseAll, registerSaveCommands, saveChanges, saveSession, saveSessionAs } from '../../src/app/saveFlow'
 import { commands } from '../../src/core/registry/commands'
 import { addAnnotations, deleteAnnotations, flattenAnnotations, reorderAnnotations, updateAnnotation } from '../../src/core/session/commands'
 import { History } from '../../src/core/session/history.svelte'
@@ -674,6 +674,22 @@ describe('pending edit (open text box)', () => {
     h.askToSave.mockResolvedValueOnce('discard')
     expect(await confirmAndClose(s)).toBe(true)
     expect(h.askToSave).toHaveBeenCalledWith('a.pdf')
+  })
+
+  it('saveChanges (status bar, tab menu) saves an open text box on a clean session', async () => {
+    const s = fakeSession()
+    withPendingAdd(s, 'typed')
+    h.savePdf.mockResolvedValue({ refs: { typed: '30R' } })
+    expect(await saveChanges(s)).toBe(true)
+    expect(h.savePdf).toHaveBeenCalledOnce()
+    expect(s.dirty).toBe(false)
+  })
+
+  it('saveChanges writes nothing when there is nothing to save', async () => {
+    const s = fakeSession()
+    s.pendingEdit = vi.fn() // an empty text box: committing adds nothing
+    expect(await saveChanges(s)).toBe(true)
+    expect(h.savePdf).not.toHaveBeenCalled()
   })
 
   it('saveSessionAs commits before asking for the target', async () => {

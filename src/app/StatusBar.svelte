@@ -11,6 +11,7 @@
   import PanelRight from '@lucide/svelte/icons/panel-right'
   import Plus from '@lucide/svelte/icons/plus'
   import Redo2 from '@lucide/svelte/icons/redo-2'
+  import Save from '@lucide/svelte/icons/save'
   import Settings from '@lucide/svelte/icons/settings'
   import Undo2 from '@lucide/svelte/icons/undo-2'
   import AiControls from '../ai/AiControls.svelte'
@@ -87,6 +88,15 @@
       <Settings size={16} />
     </button>
     <span class="divider"></span>
+    <button
+      type="button"
+      aria-label="Save"
+      title={withShortcut('Save', 'file.save')}
+      disabled={!session?.hasChanges}
+      onclick={() => commands.execute('file.save')}
+    >
+      <Save size={16} />
+    </button>
     <button
       type="button"
       aria-label="Undo"

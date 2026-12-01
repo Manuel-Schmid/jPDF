@@ -50,6 +50,45 @@ describe('tabMenuItems', () => {
     expect(print).toHaveBeenCalledWith(t.sessions[1])
   })
 
+  it('with save and saveAs, lists them first in the file group, for the right-clicked tab', () => {
+    const { t, ids } = store('a', 'b')
+    t.activeId = ids[0]
+    const target = t.sessions[1] as { hasChanges?: boolean }
+    target.hasChanges = true
+    const save = vi.fn()
+    const saveAs = vi.fn()
+    const items = tabMenuItems(t, ids[1], {
+      folder: 'Explorer',
+      reveal: vi.fn(),
+      save,
+      saveAs,
+      print: vi.fn(),
+    })
+    expect(items.slice(-4).map((i) => [i.label, !!i.separatorBefore])).toEqual([
+      ['Save', true],
+      ['Save as…', false],
+      ['Print…', false],
+      ['Reveal in Explorer', false],
+    ])
+    expect(disabled(items)).toEqual(['Close tabs to the right'])
+    item(items, 'Save').run()
+    item(items, 'Save as…').run()
+    expect(save).toHaveBeenCalledWith(t.sessions[1])
+    expect(saveAs).toHaveBeenCalledWith(t.sessions[1])
+  })
+
+  it('disables Save when the tab has nothing to save', () => {
+    const { t, ids } = store('a')
+    const items = tabMenuItems(t, ids[0], {
+      folder: 'Explorer',
+      reveal: vi.fn(),
+      save: vi.fn(),
+      saveAs: vi.fn(),
+    })
+    expect(item(items, 'Save').disabled).toBe(true)
+    expect(item(items, 'Save as…').disabled).toBe(false)
+  })
+
   it('disables the entries that would close nothing', () => {
     const { t, ids } = store('a', 'b', 'c')
     expect(disabled(tabMenuItems(t, ids[0], reveal()))).toEqual(['Close tabs to the left'])
