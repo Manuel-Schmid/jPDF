@@ -117,6 +117,16 @@ export function saveSettings(value: unknown): Promise<void> {
   return invoke<void>('save_settings', { value })
 }
 
+/** Writes a toolbar code (and a trailing newline) to a `.jpdftoolbar` file (#243). */
+export function writeToolbarFile(path: string, code: string): Promise<void> {
+  return invoke<void>('write_toolbar_file', { path, code })
+}
+
+/** A toolbar file's text; null when it is too big or not text, so it can't hold a code. */
+export function readToolbarFile(path: string): Promise<string | null> {
+  return invoke<string | null>('read_toolbar_file', { path })
+}
+
 /**
  * How the window is left now, to save on close (while fullscreen: as it was
  * before fullscreen). Null when the backend cannot read it.

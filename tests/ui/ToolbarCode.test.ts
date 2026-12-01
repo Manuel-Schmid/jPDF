@@ -18,6 +18,40 @@ import { toasts } from '../../src/ui/toasts.svelte'
 const clipboard = vi.hoisted(() => ({ writeClipboardText: vi.fn(async (_t: string) => {}) }))
 vi.mock('../../src/core/ipc/clipboard', () => clipboard)
 
+type DropOptions = { accepts: (paths: readonly string[]) => string[]; onDrag: (active: boolean) => void }
+const h = vi.hoisted(() => ({
+  saved: null as string | null,
+  picked: null as string | null,
+  files: new Map<string, string | null>(),
+  existing: new Set<string>(),
+  written: [] as [string, string][],
+  writeFails: false,
+  drop: null as null | { drop: (paths: string[]) => void; options: DropOptions },
+  released: 0,
+}))
+vi.mock('@tauri-apps/plugin-dialog', () => ({
+  save: vi.fn(async () => h.saved),
+  open: vi.fn(async () => h.picked),
+}))
+vi.mock('../../src/core/ipc/api', async (orig) => ({
+  ...(await orig<typeof import('../../src/core/ipc/api')>()),
+  pathExists: async (p: string) => h.existing.has(p),
+  writeToolbarFile: async (path: string, code: string) => {
+    if (h.writeFails) throw { code: 'Locked', message: path }
+    h.written.push([path, code])
+  },
+  readToolbarFile: async (path: string) => {
+    if (!h.files.has(path)) throw { code: 'NotFound', message: path }
+    return h.files.get(path)!
+  },
+}))
+vi.mock('../../src/app/fileOpening', () => ({
+  setDropTarget: (drop: (paths: string[]) => void, options: DropOptions) => {
+    h.drop = { drop, options }
+    return () => h.released++
+  },
+}))
+
 const ALL_TOOLS = [
   selectTool, lassoTool, penTool, eraserTool, markerTool, underlineTool, strikeoutTool, textTool, shapeTool,
 ] as ToolDefinition[]
@@ -31,8 +65,8 @@ function registry() {
 function setup() {
   const reg = registry()
   const store = new SettingsStore({ load: async () => null, save: async () => {} }, reg)
-  render(ToolbarCode, { props: { store, registry: reg } })
-  return { store, reg }
+  const view = render(ToolbarCode, { props: { store, registry: reg } })
+  return { store, reg, view }
 }
 
 const box = () => screen.getByRole('textbox', { name: 'Paste a toolbar code' })
@@ -42,6 +76,13 @@ const sketching = TOOL_PRESETS.find((p) => p.id === 'sketching')!
 
 beforeEach(() => {
   clipboard.writeClipboardText.mockClear()
+  h.saved = h.picked = null
+  h.files.clear()
+  h.existing.clear()
+  h.written = []
+  h.writeFails = false
+  h.drop = null
+  h.released = 0
   for (const t of [...toasts.items]) toasts.dismiss(t.id)
 })
 
@@ -141,5 +182,109 @@ describe('ToolbarCode', () => {
     // Let the earlier, valid decode finish: it must not bring the preview back.
     await new Promise((r) => setTimeout(r, 50))
     expect(screen.queryByRole('list', { name: 'Toolbar in the code' })).toBeNull()
+  })
+
+  describe('toolbar files', () => {
+    it('saves the toolbar code to the picked file', async () => {
+      const { store, reg } = setup()
+      h.saved = 'C:\\Users\\me\\mine.jpdftoolbar'
+      await fireEvent.click(screen.getByRole('button', { name: 'Save as file…' }))
+      await waitFor(() => expect(h.written).toHaveLength(1))
+      const [path, code] = h.written[0]
+      expect(path).toBe(h.saved)
+      expect(types((await decodeToolbarCode(code, reg))!)).toEqual(types(store.data.toolbar))
+      expect(toasts.items.at(-1)?.message).toBe('Toolbar saved to mine.jpdftoolbar')
+      const { save } = await import('@tauri-apps/plugin-dialog')
+      expect(vi.mocked(save).mock.calls.at(-1)?.[0]).toMatchObject({
+        defaultPath: 'JuliePDF toolbar.jpdftoolbar',
+        filters: [{ extensions: ['jpdftoolbar'] }],
+      })
+    })
+
+    it('does nothing when the save dialog is cancelled', async () => {
+      setup()
+      await fireEvent.click(screen.getByRole('button', { name: 'Save as file…' }))
+      await new Promise((r) => setTimeout(r, 20))
+      expect(h.written).toEqual([])
+      expect(toasts.items).toHaveLength(0)
+    })
+
+    it('adds the extension the dialog left out, but never over an existing file', async () => {
+      setup()
+      h.saved = '/Users/me/mine'
+      await fireEvent.click(screen.getByRole('button', { name: 'Save as file…' }))
+      await waitFor(() => expect(h.written.map((w) => w[0])).toEqual(['/Users/me/mine.jpdftoolbar']))
+      h.existing.add('/Users/me/mine.jpdftoolbar')
+      await fireEvent.click(screen.getByRole('button', { name: 'Save as file…' }))
+      await waitFor(() => expect(toasts.items.at(-1)?.kind).toBe('error'))
+      expect(h.written).toHaveLength(1)
+    })
+
+    it('says so when the file cannot be written', async () => {
+      setup()
+      h.saved = 'C:/locked.jpdftoolbar'
+      h.writeFails = true
+      vi.spyOn(console, 'error').mockImplementationOnce(() => {})
+      await fireEvent.click(screen.getByRole('button', { name: 'Save as file…' }))
+      await waitFor(() => expect(toasts.items.at(-1)?.message).toBe('Could not save the toolbar file'))
+    })
+
+    it('previews an opened file like a pasted code, and replaces the toolbar on request', async () => {
+      const { store } = setup()
+      h.picked = 'C:/sketching.jpdftoolbar'
+      h.files.set(h.picked, (await encodeToolbarCode(sketching.toolbar)) + '\n')
+      await fireEvent.click(screen.getByRole('button', { name: 'Open file…' }))
+      const preview = await screen.findByRole('list', { name: 'Toolbar in the code' })
+      expect(within(preview).getAllByRole('listitem')).toHaveLength(sketching.toolbar.length)
+      expect((box() as HTMLTextAreaElement).value.startsWith('jpdf1:')).toBe(true)
+      await fireEvent.click(screen.getByRole('button', { name: 'Replace my toolbar' }))
+      expect(types(store.data.toolbar)).toEqual(types(sketching.toolbar))
+    })
+
+    it('does nothing when the open dialog is cancelled', async () => {
+      setup()
+      await fireEvent.click(screen.getByRole('button', { name: 'Open file…' }))
+      await new Promise((r) => setTimeout(r, 20))
+      expect(screen.queryByText('This isn’t a toolbar code')).toBeNull()
+      expect(screen.queryByRole('list', { name: 'Toolbar in the code' })).toBeNull()
+    })
+
+    it('a file that is not a code, too big or not text shows the error and keeps the toolbar', async () => {
+      const { store } = setup()
+      const before = types(store.data.toolbar)
+      for (const content of ['hello', null, '  \n']) {
+        h.picked = 'C:/bad.jpdftoolbar'
+        h.files.set(h.picked, content)
+        await paste('')
+        await waitFor(() => expect(screen.queryByText('This isn’t a toolbar code')).toBeNull())
+        await fireEvent.click(screen.getByRole('button', { name: 'Open file…' }))
+        expect(await screen.findByText('This isn’t a toolbar code')).toBeTruthy()
+        expect(screen.queryByRole('button', { name: 'Replace my toolbar' })).toBeNull()
+      }
+      expect(types(store.data.toolbar)).toEqual(before)
+    })
+
+    it('a file that cannot be read is reported', async () => {
+      setup()
+      h.picked = 'C:/gone.jpdftoolbar'
+      vi.spyOn(console, 'error').mockImplementationOnce(() => {})
+      await fireEvent.click(screen.getByRole('button', { name: 'Open file…' }))
+      await waitFor(() => expect(toasts.items.at(-1)?.message).toBe('Could not open gone.jpdftoolbar'))
+    })
+
+    it('takes dropped toolbar files while shown, and highlights the box during the drag', async () => {
+      const { view } = setup()
+      const { drop, options } = h.drop!
+      expect(options.accepts(['a.pdf', 'b.JPDFTOOLBAR', 'c.txt'])).toEqual(['b.JPDFTOOLBAR'])
+      options.onDrag(true)
+      await waitFor(() => expect(box().classList.contains('dropping')).toBe(true))
+      options.onDrag(false)
+      await waitFor(() => expect(box().classList.contains('dropping')).toBe(false))
+      h.files.set('b.JPDFTOOLBAR', await encodeToolbarCode(sketching.toolbar))
+      drop(['b.JPDFTOOLBAR'])
+      expect(await screen.findByRole('list', { name: 'Toolbar in the code' })).toBeTruthy()
+      view.unmount()
+      expect(h.released).toBe(1)
+    })
   })
 })
