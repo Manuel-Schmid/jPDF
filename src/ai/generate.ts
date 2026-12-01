@@ -167,7 +167,9 @@ export function samePages(a: readonly PageEntry[], b: readonly PageEntry[]): boo
     a.length === b.length &&
     a.every((p, i) => {
       const q = b[i]
-      return p.kind === 'source' ? q.kind === 'source' && q.source === p.source : q.kind === 'blank'
+      if (p.kind === 'source') return q.kind === 'source' && q.source === p.source
+      if (p.kind === 'foreign') return q.kind === 'foreign' && q.file === p.file && q.source === p.source
+      return q.kind === 'blank'
     })
   )
 }

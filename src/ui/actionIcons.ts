@@ -1,8 +1,10 @@
 import BringToFront from '@lucide/svelte/icons/bring-to-front'
 import ChevronDown from '@lucide/svelte/icons/chevron-down'
 import ChevronUp from '@lucide/svelte/icons/chevron-up'
+import ClipboardPaste from '@lucide/svelte/icons/clipboard-paste'
 import Copy from '@lucide/svelte/icons/copy'
 import FilePlus from '@lucide/svelte/icons/file-plus'
+import Files from '@lucide/svelte/icons/files'
 import ImagePlus from '@lucide/svelte/icons/image-plus'
 import MessageSquarePlus from '@lucide/svelte/icons/message-square-plus'
 import MessageSquareX from '@lucide/svelte/icons/message-square-x'
@@ -25,6 +27,8 @@ export const actionIcons = {
   flatten: Stamp,
   insertImage: ImagePlus,
   insertPage: FilePlus,
+  copyPage: Files,
+  pastePage: ClipboardPaste,
   bringToFront: BringToFront,
   bringForward: ChevronUp,
   sendBackward: ChevronDown,

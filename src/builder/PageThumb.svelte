@@ -3,7 +3,7 @@
   import { annotationKinds } from '../core/registry/annotationKinds'
   import type { PageEntry } from '../core/session/pages'
   import type { DocumentSession } from '../core/session/session.svelte'
-  import { blankViewport, sourceViewport } from '../core/viewer/pageSource'
+  import { blankViewport, entryDoc, entryPage, sourceViewport } from '../core/viewer/pageSource'
   import { drawThumbnail, requestThumbnail, thumbnailPx } from '../core/viewer/thumbnails'
 
   let {
@@ -50,19 +50,27 @@
   const h = $derived(Math.max(1, Math.round(pageSize.height * k)))
 
   $effect(() => {
-    if (!visible || entry.kind !== 'source') {
+    const shows = entry
+    const pdf = entryDoc(session.doc, shows)
+    if (!visible || !pdf || shows.kind === 'blank') {
       // Off screen (or an empty page): give the pixels back.
       canvas.width = 0
       canvas.height = 0
       drawn = false
       return
     }
-    const rotate = entry.rotate
+    const rotate = shows.rotate
     const quarter = Math.abs(rotate) % 180 === 90
     const px = thumbnailPx(renderSize, dpr)
-    const req = requestThumbnail(session.doc, session.id, entry.source, first, px)
     let cancelled = false
-    req.promise
+    let cancelRequest = () => {}
+    pdf
+      .then((doc) => {
+        if (cancelled) throw new DOMException('Thumbnail no longer needed', 'AbortError')
+        const req = requestThumbnail(doc, session.id, shows.source, first, px)
+        cancelRequest = req.cancel
+        return req.promise
+      })
       .then((src) => {
         if (cancelled) return
         // Canvas pixels: the cached render's own size, turned (no resampling to the tile size).
@@ -78,7 +86,7 @@
       })
     return () => {
       cancelled = true
-      req.cancel()
+      cancelRequest()
     }
   })
 
@@ -94,10 +102,9 @@
       return
     }
     let cancelled = false
-    session.doc
-      .getPage(shows.source + 1)
-      .then((page) => {
-        if (!cancelled) vp = sourceViewport(page, shows, scale)
+    entryPage(session.doc, shows)
+      .then((p) => {
+        if (p && !cancelled) vp = sourceViewport(p.page, shows, scale)
       })
       .catch(() => {})
     return () => {
@@ -118,7 +125,7 @@
   ondblclick={() => onopen(index)}
 >
   <span class="box">
-    <span class="page" class:loading={entry.kind === 'source' && !drawn} style:width="{w}px" style:height="{h}px">
+    <span class="page" class:loading={entry.kind !== 'blank' && !drawn} style:width="{w}px" style:height="{h}px">
       <canvas bind:this={canvas}></canvas>
       {#if annotations.length > 0 && vp}
         <svg class="annotations" viewBox="0 0 {vp.width} {vp.height}" preserveAspectRatio="none" width="100%" height="100%">

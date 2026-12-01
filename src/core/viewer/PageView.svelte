@@ -3,7 +3,7 @@
   import { AnnotationMode, type RenderTask } from 'pdfjs-dist'
   import type { RGB } from '../session/model'
   import type { PageEntry } from '../session/pages'
-  import { entryOf, renderKey, sourceViewport } from './pageSource'
+  import { entryOf, entryPage, renderKey, sourceViewport } from './pageSource'
   import type { PdfDoc } from './pdfEngine'
   import TextLayer from './TextLayer.svelte'
   import { releaseCanvas, renderCache } from './renderCache'
@@ -83,11 +83,9 @@
     // Off screen: free the page's operator lists and page-level objects in
     // pdf.js (document-level fonts stay; pdf.js defers this until a
     // still-running render has finished).
-    if (shows.kind !== 'source') return
-    doc
-      .getPage(shows.source + 1)
-      .then((page) => {
-        if (!doc.destroyed) page.cleanup()
+    entryPage(doc, shows)
+      .then((p) => {
+        if (p && !p.doc.destroyed) p.page.cleanup()
       })
       .catch(() => {})
   })
@@ -115,7 +113,7 @@
     void contextResets
     const page = shows
     const pdf = doc
-    if (page.kind !== 'source') {
+    if (page.kind === 'blank') {
       hide()
       return
     }
@@ -131,7 +129,8 @@
     let cancelled = false
     let task: RenderTask | null = null
     void (async () => {
-      const proxy = await pdf.getPage(page.source + 1)
+      // A page of the file, or of another file (pasted from another document).
+      const proxy = (await entryPage(pdf, page))!.page
       if (cancelled) return
       const viewport = sourceViewport(proxy, page, rs)
       // Render off-screen so the previous (CSS-scaled) canvas stays visible meanwhile.

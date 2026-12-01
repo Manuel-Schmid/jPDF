@@ -9,6 +9,7 @@ use commands::files::{
     LaunchFiles, export_without_annotations, get_launch_files, merge_pdfs, open_pdf, path_exists, pdf_args, read_document, save_pdf,
 };
 use commands::links::{open_url, reveal_file};
+use commands::page_sources::{PageSourceStore, page_source_bytes, snapshot_page_source};
 use commands::recovery::{delete_recovery, file_stamp, list_recovery, read_recovery_image, write_recovery};
 use commands::settings::{load_from, load_settings, save_settings, settings_path};
 use commands::updates::restart_app;
@@ -54,6 +55,7 @@ pub fn run() {
         .manage(LastPlacement::default())
         // Empty until an AI run starts; nothing AI-related runs at startup.
         .manage(ai::CliRuns::default())
+        .manage(PageSourceStore::default())
         .manage(LaunchFiles::new(pdf_args(std::env::args().skip(1))))
         .invoke_handler(tauri::generate_handler![
             open_pdf,
@@ -66,6 +68,8 @@ pub fn run() {
             path_exists,
             merge_pdfs,
             export_without_annotations,
+            snapshot_page_source,
+            page_source_bytes,
             write_recovery,
             list_recovery,
             read_recovery_image,

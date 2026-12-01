@@ -4,7 +4,7 @@
   import type { Annotation } from '../session/model'
   import type { PageEntry } from '../session/pages'
   import type { DocumentSession } from '../session/session.svelte'
-  import { blankViewport, sourceViewport } from './pageSource'
+  import { blankViewport, entryDoc, entryPage, sourceViewport } from './pageSource'
   import { SIDEBAR_TILE, thumbnailSize } from './thumbnailList'
   import { drawThumbnail, requestThumbnail, thumbnailPx } from './thumbnails'
 
@@ -65,11 +65,12 @@
   }
 
   $effect(() => {
-    if (entry.kind !== 'source') {
+    const shows = entry
+    const pdf = entryDoc(session.doc, shows)
+    if (!pdf || shows.kind === 'blank') {
       drawn = false
       return
     }
-    const shows = entry
     const rotate = shows.rotate
     const quarter = Math.abs(rotate) % 180 === 90
     // Low resolution, sized for the tallest preview: one cached render serves every rotation.
@@ -78,9 +79,13 @@
     let cancelRequest = () => {}
     const cancelIdle = whenIdle(() => {
       if (cancelled) return
-      const req = requestThumbnail(session.doc, session.id, shows.source, first, px)
-      cancelRequest = req.cancel
-      req.promise
+      pdf
+        .then((doc) => {
+          if (cancelled) throw new DOMException('Thumbnail no longer needed', 'AbortError')
+          const req = requestThumbnail(doc, session.id, shows.source, first, px)
+          cancelRequest = req.cancel
+          return req.promise
+        })
         .then((src) => {
           if (cancelled) return
           canvas.width = quarter ? src.height : src.width
@@ -125,10 +130,9 @@
       return
     }
     let cancelled = false
-    session.doc
-      .getPage(shows.source + 1)
-      .then((page) => {
-        if (!cancelled) vp = sourceViewport(page, shows, scale)
+    entryPage(session.doc, shows)
+      .then((p) => {
+        if (p && !cancelled) vp = sourceViewport(p.page, shows, scale)
       })
       .catch(() => {})
     return () => {
@@ -147,7 +151,7 @@
   aria-current={current ? 'page' : undefined}
   onclick={() => onopen(index)}
 >
-  <span class="page" class:loading={entry.kind === 'source' && !drawn} style:width="{size.w}px" style:height="{size.h}px">
+  <span class="page" class:loading={entry.kind !== 'blank' && !drawn} style:width="{size.w}px" style:height="{size.h}px">
     <!-- The paper, apart from .page: dark page colours filter it without the current page's outline. -->
     <span class="paper">
       <canvas bind:this={canvas}></canvas>

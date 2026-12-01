@@ -16,7 +16,8 @@ import {
 } from './explanations'
 import type { Annotation, Explanation, Rect } from './model'
 import {
-  deletePage, deletePages, duplicatePage, duplicatePages, insertBlankPage, rotatePage, rotatePages, type PageTurn,
+  deletePage, deletePages, duplicatePage, duplicatePages, insertBlankPage, pastePages, rotatePage, rotatePages,
+  type PastedPage, type PageTurn,
 } from './pageCommands'
 import { identityPages, isIdentity, pagePlan, pageSizesOf, type PageEntry, type PageSize, type PageSpec } from './pages'
 import { AnnotationStore } from './store.svelte'
@@ -592,8 +593,9 @@ export class DocumentSession {
     return (await this.fileRotation(entry)) + entry.rotate
   }
 
-  /** The file page's own /Rotate of a source entry; 0 for an empty page. */
+  /** The file page's own /Rotate of a source or foreign entry; 0 for an empty page. */
   private async fileRotation(entry: PageEntry): Promise<number> {
+    if (entry.kind === 'foreign') return entry.fileRotate
     return entry.kind === 'source' ? (await this.doc.getPage(entry.source + 1)).rotate : 0
   }
 
@@ -623,6 +625,9 @@ export class DocumentSession {
     let blank: { width: number; height: number; rotate: number }
     if (entry.kind === 'blank') {
       blank = { width: entry.width, height: entry.height, rotate: entry.rotate }
+    } else if (entry.kind === 'foreign') {
+      const [x1, y1, x2, y2] = entry.box
+      blank = { width: x2 - x1, height: y2 - y1, rotate: normalizeRotation(entry.fileRotate + entry.rotate) }
     } else {
       const page = await this.doc.getPage(entry.source + 1)
       const { width, height } = page.getViewport({ scale: 1, rotation: 0 })
@@ -657,6 +662,13 @@ export class DocumentSession {
     const last = Math.max(...indices.filter((i) => this.pages[i]))
     this.history.execute(cmd)
     return Array.from({ length: n }, (_, k) => last + 1 + k)
+  }
+
+  /** Inserts pages from the page clipboard after page `after` (see pastePages). */
+  pastePages(after: number, pasted: readonly PastedPage[]): void {
+    this.commitPendingEdit()
+    const cmd = pastePages(this, after, pasted)
+    if (cmd) this.history.execute(cmd)
   }
 
   /** Deletes the pages; false when nothing was deleted (it would leave no page). */
@@ -695,6 +707,7 @@ export class DocumentSession {
   /** The unrotated user-space box of an entry's page (its crop box; [0 0 w h] for an empty page). */
   private async userBox(entry: PageEntry): Promise<Rect> {
     if (entry.kind === 'blank') return [0, 0, entry.width, entry.height]
+    if (entry.kind === 'foreign') return entry.box
     const page = await this.doc.getPage(entry.source + 1)
     const view = (page as { view?: number[] }).view
     if (view?.length === 4) return [view[0], view[1], view[2], view[3]]
