@@ -6,7 +6,7 @@ import { MARKER_PRESETS } from '../../../src/tools/marker/settings'
 const AI = { aiEnabled: false, aiCli: 'claude', aiChatName: '', aiChatAttach: true, aiClaudeModel: 'opus', aiClaudeEffort: 'medium', aiCodexModel: '', aiCodexEffort: 'medium', aiPictures: 'useful', aiClaudePath: '', aiCodexPath: '', aiClaudeToken: '' }
 /** The palettes' built-in colours (Settings → Colours). */
 const COLOURS = { penPalette: PEN_PRESETS, markerPalette: MARKER_PRESETS, markerLook: 'highlighter' }
-const PEN = { penSideButton: 'auto', penEraserButton: 'eraser' }
+const PEN = { penSideButton: 'lasso', penEraserButton: 'eraser' }
 const KEYS = { shortcutOverrides: {} }
 
 describe('preferences', () => {
@@ -118,7 +118,7 @@ describe('drawWithFinger preference', () => {
 })
 
 describe('pen button preferences', () => {
-  it('default to the side button acting like a right click and the eraser end erasing', () => {
+  it('default to the side button lassoing and the eraser end erasing', () => {
     expect(defaultPreferences()).toMatchObject(PEN)
   })
 

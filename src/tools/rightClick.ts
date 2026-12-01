@@ -46,8 +46,12 @@ export interface PenButtonMap {
   end: PenButtonAction
 }
 
-/** Today's behaviour: side button like the right mouse button, eraser end erases. */
-export const DEFAULT_PEN_BUTTONS: PenButtonMap = { side: 'auto', end: 'eraser' }
+/**
+ * Out of the box the side button lassoes and the eraser end erases, the setup
+ * that suits a pen best. Saved settings keep their value: the whole
+ * preferences object is saved, so a stored 'auto' may be a deliberate choice.
+ */
+export const DEFAULT_PEN_BUTTONS: PenButtonMap = { side: 'lasso', end: 'eraser' }
 
 /**
  * Which pen button a press is made with: 'end' for the pen's eraser end (or
