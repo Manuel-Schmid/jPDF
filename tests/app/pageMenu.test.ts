@@ -98,7 +98,9 @@ function actions(canDelete = true) {
   }
 }
 
-const item = (items: MenuItem[], label: string) => items.find((i) => i.label === label)!
+/** The items with each group's items after its row. */
+const all = (items: MenuItem[]): MenuItem[] => items.flatMap((i) => (i.items ? [i, ...i.items] : [i]))
+const item = (items: MenuItem[], label: string) => all(items).find((i) => i.label === label)!
 
 describe('pageMenuItems', () => {
   it('lists the page actions for the page that was right-clicked (1-based)', () => {
@@ -204,16 +206,15 @@ describe('pageMenuItems flatten and icons', () => {
     flattenPage: vi.fn(),
   })
 
-  it('offers flattening before delete; "Flatten selection" only with a selection on the page', () => {
+  it('offers flattening before delete; with a selection on the page, both in a Flatten submenu', () => {
     expect(pageMenuItems(2, actions(), undefined, flatten(0, 3)).map((i) => i.label).slice(-2)).toEqual([
       'Flatten all annotations on page 2',
       'Delete page 2',
     ])
-    expect(pageMenuItems(2, actions(), undefined, flatten(2, 3)).map((i) => i.label).slice(-3)).toEqual([
-      'Flatten selection',
-      'Flatten all annotations on page 2',
-      'Delete page 2',
-    ])
+    const items = pageMenuItems(2, actions(), undefined, flatten(2, 3))
+    expect(items.map((i) => i.label).slice(-2)).toEqual(['Flatten', 'Delete page 2'])
+    expect(item(items, 'Flatten').icon).toBe(actionIcons.flatten)
+    expect(item(items, 'Flatten').items!.map((i) => i.label)).toEqual(['Flatten selection', 'Flatten all annotations on page 2'])
   })
 
   it('runs the flatten actions; "Flatten all" is disabled on a page without annotations', () => {
@@ -228,7 +229,7 @@ describe('pageMenuItems flatten and icons', () => {
 
   it('gives every item its action icon, the same one wherever the action appears', () => {
     const items = pageMenuItems(3, actions(), undefined, flatten(1, 1))
-    expect(items.every((i) => i.icon)).toBe(true)
+    expect(all(items).every((i) => i.icon)).toBe(true)
     expect(item(items, 'Insert image').icon).toBe(actionIcons.insertImage)
     expect(item(items, 'Insert empty page after page 3').icon).toBe(actionIcons.insertPage)
     expect(item(items, 'Duplicate page 3').icon).toBe(actionIcons.duplicate)
@@ -283,10 +284,7 @@ describe('pageMenuItems for a right-clicked selection', () => {
       'Duplicate',
       'Copy',
       'Cut',
-      'Bring to front',
-      'Bring forward',
-      'Send backward',
-      'Send to back',
+      'Arrange',
       'Flatten',
       'Delete',
       'Insert image',
@@ -297,7 +295,10 @@ describe('pageMenuItems for a right-clicked selection', () => {
       'Flatten all annotations on page 2',
       'Delete page 2',
     ])
-    expect(items.filter((i) => i.separatorBefore).map((i) => i.label)).toEqual(['Bring to front', 'Flatten', 'Insert image'])
+    expect(items.filter((i) => i.separatorBefore).map((i) => i.label)).toEqual(['Arrange', 'Flatten', 'Insert image'])
+    // The stacking orders share one row.
+    expect(item(items, 'Arrange').icon).toBe(actionIcons.arrange)
+    expect(item(items, 'Arrange').items!.map((i) => i.label)).toEqual(['Bring to front', 'Bring forward', 'Send backward', 'Send to back'])
     expect(item(items, 'Delete').danger).toBe(true)
     expect(item(items, 'Duplicate').icon).toBe(actionIcons.duplicate)
     expect(item(items, 'Copy').icon).toBe(actionIcons.copy)
@@ -364,16 +365,20 @@ describe('pageMenuItems explanations', () => {
     const a = withExplanations(false)
     const generate = vi.fn()
     const items = pageMenuItems(2, a, undefined, undefined, undefined, { generate, busy: false })
-    const item = items.find((i) => i.label === 'Generate explanation with AI')!
-    expect(item.icon).toBe(actionIcons.generateExplanation)
-    expect(items.indexOf(item) + 1).toBe(items.findIndex((i) => i.label === 'Add explanation field'))
-    item.run()
+    // Both in an Explanation submenu before Delete page, Generate first.
+    const group = items.at(-2)!
+    expect(group.label).toBe('Explanation')
+    expect(group.icon).toBe(actionIcons.explanation)
+    expect(group.items!.map((i) => i.label)).toEqual(['Generate explanation with AI', 'Add explanation field'])
+    const gen = item(items, 'Generate explanation with AI')
+    expect(gen.icon).toBe(actionIcons.generateExplanation)
+    gen.run()
     expect(generate).toHaveBeenCalledWith(1)
     const busy = pageMenuItems(2, a, undefined, undefined, undefined, { generate, busy: true })
-    expect(busy.find((i) => i.label === 'Generate explanation with AI')!.disabled).toBe(true)
+    expect(item(busy, 'Generate explanation with AI').disabled).toBe(true)
     // Not for a page that has one (its field regenerates), nor with AI off.
-    expect(pageMenuItems(2, withExplanations(true), undefined, undefined, undefined, { generate, busy: false }).some((i) => i.label === 'Generate explanation with AI')).toBe(false)
-    expect(pageMenuItems(2, a).some((i) => i.label === 'Generate explanation with AI')).toBe(false)
+    expect(all(pageMenuItems(2, withExplanations(true), undefined, undefined, undefined, { generate, busy: false })).some((i) => i.label === 'Generate explanation with AI')).toBe(false)
+    expect(all(pageMenuItems(2, a)).some((i) => i.label === 'Generate explanation with AI')).toBe(false)
   })
 
   it('with selected text and AI on, "Explain selected text" comes first, disabled while a run is going', () => {
