@@ -101,20 +101,17 @@ function actions(canDelete = true) {
 /** The items with each group's items after its row. */
 const all = (items: MenuItem[]): MenuItem[] => items.flatMap((i) => (i.items ? [i, ...i.items] : [i]))
 const item = (items: MenuItem[], label: string) => all(items).find((i) => i.label === label)!
-/** The menu's rows, a group as `{ row: [its items] }`. */
-const shape = (items: MenuItem[]) => items.map((i) => (i.items ? { [i.label]: i.items.map((c) => c.label) } : i.label))
 
 describe('pageMenuItems', () => {
-  it('lists the page actions for the page that was right-clicked (1-based), grouped in submenus', () => {
-    const items = pageMenuItems(3, actions())
-    expect(shape(items)).toEqual([
-      { Insert: ['Insert image', 'Insert empty page after page 3'] },
-      { 'Page 3': ['Duplicate page 3', 'Rotate right', 'Rotate left', 'Delete page 3'] },
+  it('lists the page actions for the page that was right-clicked (1-based)', () => {
+    expect(pageMenuItems(3, actions()).map((i) => i.label)).toEqual([
+      'Insert image',
+      'Insert empty page after page 3',
+      'Duplicate page 3',
+      'Rotate right',
+      'Rotate left',
+      'Delete page 3',
     ])
-    expect(item(items, 'Insert').icon).toBe(actionIcons.insert)
-    expect(item(items, 'Page 3').icon).toBe(actionIcons.pageActions)
-    // Rotation and deleting are set apart inside the page's submenu.
-    expect(item(items, 'Page 3').items!.filter((i) => i.separatorBefore).map((i) => i.label)).toEqual(['Rotate right', 'Delete page 3'])
   })
 
   it('marks delete as dangerous', () => {
@@ -167,11 +164,11 @@ describe('pageMenuItems', () => {
     expect(Object.values(a).filter((f) => typeof f === 'function' && 'mock' in f && f.mock.calls.length)).toEqual([])
   })
 
-  it('offers "Paste annotation" on its own row after Insert only while annotations can be pasted', () => {
+  it('offers "Paste annotation" after Insert image only while annotations can be pasted', () => {
     const insert = vi.fn()
     const labels = (paste: Parameters<typeof pageMenuItems>[2]) => pageMenuItems(2, actions(), paste).map((i) => i.label)
     expect(labels({ image: null, insert, annotations: 0, pasteAnnotations: vi.fn() })).not.toContain('Paste annotation')
-    expect(labels({ image: null, insert, annotations: 1, pasteAnnotations: vi.fn() }).slice(0, 2)).toEqual(['Insert', 'Paste annotation'])
+    expect(labels({ image: null, insert, annotations: 1, pasteAnnotations: vi.fn() }).slice(0, 2)).toEqual(['Insert image', 'Paste annotation'])
     expect(labels({ image: null, insert, annotations: 3, pasteAnnotations: vi.fn() })).toContain('Paste 3 annotations')
   })
 
@@ -209,11 +206,15 @@ describe('pageMenuItems flatten and icons', () => {
     flattenPage: vi.fn(),
   })
 
-  it('offers flattening after the page row: one item alone, a Flatten submenu with "Flatten selection" too', () => {
-    expect(shape(pageMenuItems(2, actions(), undefined, flatten(0, 3))).slice(-1)).toEqual(['Flatten all annotations on page 2'])
+  it('offers flattening before delete; with a selection on the page, both in a Flatten submenu', () => {
+    expect(pageMenuItems(2, actions(), undefined, flatten(0, 3)).map((i) => i.label).slice(-2)).toEqual([
+      'Flatten all annotations on page 2',
+      'Delete page 2',
+    ])
     const items = pageMenuItems(2, actions(), undefined, flatten(2, 3))
-    expect(shape(items).slice(-1)).toEqual([{ Flatten: ['Flatten selection', 'Flatten all annotations on page 2'] }])
+    expect(items.map((i) => i.label).slice(-2)).toEqual(['Flatten', 'Delete page 2'])
     expect(item(items, 'Flatten').icon).toBe(actionIcons.flatten)
+    expect(item(items, 'Flatten').items!.map((i) => i.label)).toEqual(['Flatten selection', 'Flatten all annotations on page 2'])
   })
 
   it('runs the flatten actions; "Flatten all" is disabled on a page without annotations', () => {
@@ -279,19 +280,25 @@ describe('pageMenuItems for a right-clicked selection', () => {
 
   it('puts the selection actions first, then a divider and the page actions', () => {
     const items = pageMenuItems(2, actions(), undefined, flatten, selection(1))
-    expect(shape(items)).toEqual([
+    expect(items.map((i) => i.label)).toEqual([
       'Duplicate',
       'Copy',
       'Cut',
-      { Arrange: ['Bring to front', 'Bring forward', 'Send backward', 'Send to back'] },
+      'Arrange',
       'Flatten',
       'Delete',
-      { Insert: ['Insert image', 'Insert empty page after page 2'] },
-      { 'Page 2': ['Duplicate page 2', 'Rotate right', 'Rotate left', 'Delete page 2'] },
+      'Insert image',
+      'Insert empty page after page 2',
+      'Duplicate page 2',
+      'Rotate right',
+      'Rotate left',
       'Flatten all annotations on page 2',
+      'Delete page 2',
     ])
-    expect(items.filter((i) => i.separatorBefore).map((i) => i.label)).toEqual(['Flatten', 'Insert'])
+    expect(items.filter((i) => i.separatorBefore).map((i) => i.label)).toEqual(['Arrange', 'Flatten', 'Insert image'])
+    // The stacking orders share one row.
     expect(item(items, 'Arrange').icon).toBe(actionIcons.arrange)
+    expect(item(items, 'Arrange').items!.map((i) => i.label)).toEqual(['Bring to front', 'Bring forward', 'Send backward', 'Send to back'])
     expect(item(items, 'Delete').danger).toBe(true)
     expect(item(items, 'Duplicate').icon).toBe(actionIcons.duplicate)
     expect(item(items, 'Copy').icon).toBe(actionIcons.copy)
@@ -358,18 +365,16 @@ describe('pageMenuItems explanations', () => {
     const a = withExplanations(false)
     const generate = vi.fn()
     const items = pageMenuItems(2, a, undefined, undefined, undefined, { generate, busy: false })
-    // Both in an Explanation submenu, Generate first.
-    expect(shape(items).slice(-1)).toEqual([{ Explanation: ['Generate explanation with AI', 'Add explanation field'] }])
-    expect(item(items, 'Explanation').icon).toBe(actionIcons.explanation)
-    const gen = item(items, 'Generate explanation with AI')
-    expect(gen.icon).toBe(actionIcons.generateExplanation)
-    gen.run()
+    const item = items.find((i) => i.label === 'Generate explanation with AI')!
+    expect(item.icon).toBe(actionIcons.generateExplanation)
+    expect(items.indexOf(item) + 1).toBe(items.findIndex((i) => i.label === 'Add explanation field'))
+    item.run()
     expect(generate).toHaveBeenCalledWith(1)
     const busy = pageMenuItems(2, a, undefined, undefined, undefined, { generate, busy: true })
-    expect(item(busy, 'Generate explanation with AI').disabled).toBe(true)
+    expect(busy.find((i) => i.label === 'Generate explanation with AI')!.disabled).toBe(true)
     // Not for a page that has one (its field regenerates), nor with AI off.
-    expect(all(pageMenuItems(2, withExplanations(true), undefined, undefined, undefined, { generate, busy: false })).some((i) => i.label === 'Generate explanation with AI')).toBe(false)
-    expect(all(pageMenuItems(2, a)).some((i) => i.label === 'Generate explanation with AI')).toBe(false)
+    expect(pageMenuItems(2, withExplanations(true), undefined, undefined, undefined, { generate, busy: false }).some((i) => i.label === 'Generate explanation with AI')).toBe(false)
+    expect(pageMenuItems(2, a).some((i) => i.label === 'Generate explanation with AI')).toBe(false)
   })
 
   it('with selected text and AI on, "Explain selected text" comes first, disabled while a run is going', () => {
@@ -394,14 +399,13 @@ describe('pageMenuItems explanations', () => {
 
 describe('pageMenuItems page clipboard', () => {
   const clipboard = (count: number) => ({ count, copy: vi.fn(), paste: vi.fn() })
-  /** The labels in the page's submenu. */
   const labels = (count: number) =>
-    item(pageMenuItems(3, actions(), undefined, undefined, undefined, undefined, clipboard(count)), 'Page 3').items!.map((i) => i.label)
+    pageMenuItems(3, actions(), undefined, undefined, undefined, undefined, clipboard(count)).map((i) => i.label)
 
   it('offers "Copy page" after "Duplicate page", and "Paste" only while pages are copied', () => {
-    expect(labels(0).slice(0, 2)).toEqual(['Duplicate page 3', 'Copy page 3'])
+    expect(labels(0).slice(2, 4)).toEqual(['Duplicate page 3', 'Copy page 3'])
     expect(labels(0)).not.toContain('Paste page after page 3')
-    expect(labels(1).slice(0, 3)).toEqual(['Duplicate page 3', 'Copy page 3', 'Paste page after page 3'])
+    expect(labels(1).slice(2, 5)).toEqual(['Duplicate page 3', 'Copy page 3', 'Paste page after page 3'])
     expect(labels(2)).toContain('Paste 2 pages after page 3')
   })
 

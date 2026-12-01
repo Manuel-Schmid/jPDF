@@ -17,10 +17,8 @@ function store(...paths: string[]) {
 }
 
 const reveal = () => ({ folder: 'Explorer', reveal: vi.fn() })
-/** The items with each group's items after its row. */
-const all = (items: MenuItem[]): MenuItem[] => items.flatMap((i) => (i.items ? [i, ...i.items] : [i]))
-const item = (items: MenuItem[], label: string) => all(items).find((i) => i.label === label)!
-const disabled = (items: MenuItem[]) => all(items).filter((i) => i.disabled).map((i) => i.label)
+const item = (items: MenuItem[], label: string) => items.find((i) => i.label === label)!
+const disabled = (items: MenuItem[]) => items.filter((i) => i.disabled).map((i) => i.label)
 /** Lets the closeMany started by an item's run() finish. */
 const settle = () => new Promise((r) => setTimeout(r, 0))
 
@@ -28,13 +26,13 @@ describe('tabMenuItems', () => {
   it('lists the close entries, then Reveal after a separator, labelled with the platform', () => {
     const { t, ids } = store('a', 'b')
     const items = tabMenuItems(t, ids[0], { folder: 'Finder', reveal: vi.fn() })
-    expect(items.map((i) => i.label)).toEqual(['Close', 'Close tabs', 'Reveal in Finder'])
-    // The closes of several tabs share one row.
-    expect(item(items, 'Close tabs').items!.map((i) => i.label)).toEqual([
+    expect(items.map((i) => i.label)).toEqual([
+      'Close',
       'Close others',
       'Close tabs to the left',
       'Close tabs to the right',
       'Close all',
+      'Reveal in Finder',
     ])
     expect(item(items, 'Reveal in Finder').separatorBefore).toBe(true)
   })

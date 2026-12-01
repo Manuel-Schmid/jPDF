@@ -113,9 +113,9 @@ const Z_ORDER_ITEMS: { how: ZOrder; icon: MenuItem['icon'] }[] = [
 /**
  * Items of the page context menu (right-click with select, lasso or
  * the text-selection marker) for `page` (1-based) of the document `actions`
- * belongs to. Related actions share one row that opens a submenu (Arrange,
- * Insert, Page N, Flatten, Explanation; see menuGroup), so the menu stays
- * short however many features add to it. Each operation is one undo step. "Insert image" pastes the
+ * belongs to. The selection's stacking orders share one "Arrange" row, and
+ * the two flatten actions one "Flatten" row, each opening a submenu (see
+ * menuGroup). Each operation is one undo step. "Insert image" pastes the
  * clipboard image (`paste`); it is disabled while there is none. "Paste
  * annotation" pastes copied annotations where the page was clicked, while
  * there are any. With
@@ -186,6 +186,7 @@ export function pageMenuItems(
             disabled: !selection.canRestack(how),
             run: attempt('restack the selection on', () => selection.restack(how), 'Could not change the order'),
           })),
+          { separatorBefore: true },
         ),
         { label: what('Flatten'), icon: actionIcons.flatten, separatorBefore: true, run: attempt('flatten the selection on', selection.flatten, 'Could not flatten the selection') },
         { label: what('Delete'), icon: actionIcons.delete, danger: true, run: attempt('delete the selection on', selection.delete, 'Could not delete') },
@@ -199,10 +200,14 @@ export function pageMenuItems(
         run: () => ai.explainText!(i),
       }]
     : []
-  const insert = menuGroup('Insert', actionIcons.insert, [
+  return [
+    ...selectionItems,
+    ...explain,
     {
       label: 'Insert image',
       icon: actionIcons.insertImage,
+      // Apart from the selection's actions and "Explain selected text" above it.
+      separatorBefore: selectionItems.length > 0 || explain.length > 0,
       disabled: !paste?.image,
       run: attempt(
         'insert the image on',
@@ -212,38 +217,26 @@ export function pageMenuItems(
         'Could not insert the image',
       ),
     },
+    ...pasteItems(attempt, paste),
     {
       label: `Insert empty page after page ${page}`,
       icon: actionIcons.insertPage,
       run: attempt('insert an empty page after', () => actions.insertBlankPage(i)),
     },
-  ])
-  // What is done to the page itself: copies of it, its rotation, removing it.
-  // Delete is in here too, a step away from the selection's own Delete.
-  const pageItems = menuGroup(`Page ${page}`, actionIcons.pageActions, [
     { label: `Duplicate page ${page}`, icon: actionIcons.duplicate, run: attempt('duplicate', () => actions.duplicatePage(i)) },
     ...clipboardItems(page, attempt, clipboard),
-    { label: 'Rotate right', icon: actionIcons.rotateRight, separatorBefore: true, run: attempt('rotate', () => actions.rotatePage(i, 90)) },
+    { label: 'Rotate right', icon: actionIcons.rotateRight, run: attempt('rotate', () => actions.rotatePage(i, 90)) },
     { label: 'Rotate left', icon: actionIcons.rotateLeft, run: attempt('rotate', () => actions.rotatePage(i, -90)) },
+    ...menuGroup('Flatten', actionIcons.flatten, flattenItems),
+    ...explanationItems(i, actions, attempt, ai),
     {
       label: `Delete page ${page}`,
       icon: actionIcons.delete,
       danger: true,
-      separatorBefore: true,
       disabled: !actions.canDeletePage(),
       run: attempt('delete', () => actions.deletePage(i)),
     },
-  ])
-  const pageSection = [
-    ...insert,
-    ...pasteItems(attempt, paste),
-    ...pageItems,
-    ...menuGroup('Flatten', actionIcons.flatten, flattenItems),
-    ...menuGroup('Explanation', actionIcons.explanation, explanationItems(i, actions, attempt, ai)),
   ]
-  // Apart from the selection's actions and "Explain selected text" above it.
-  pageSection[0].separatorBefore = selectionItems.length > 0 || explain.length > 0
-  return [...selectionItems, ...explain, ...pageSection]
 }
 
 /** "Add explanation field" (to write in by hand; "Generate explanation with AI" next to it while AI is on) or "Remove explanation" for page `i`, if the actions support them. */
