@@ -7,7 +7,9 @@ import {
   type PDFDocumentProxy,
   type PDFPageProxy,
 } from 'pdfjs-dist'
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+// The legacy worker, like the legacy build vite.config.ts aliases
+// 'pdfjs-dist' to: the modern one needs Safari 26.2 (see `pdfjsAlias`).
+import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 
 GlobalWorkerOptions.workerSrc = workerUrl
 
