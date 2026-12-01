@@ -17,6 +17,16 @@ import type { PresetTool } from './toolPresets'
  */
 
 const PREFIX = 'jpdf1:'
+/**
+ * A toolbar file (#243) holds a code and a trailing newline, nothing else:
+ * one format and one validation path, and its text still pastes as a code.
+ */
+export const TOOLBAR_FILE_EXTENSION = 'jpdftoolbar'
+
+/** The toolbar files among `paths`, case-insensitively. */
+export function toolbarFilePaths(paths: readonly string[]): string[] {
+  return paths.filter((p) => p.toLowerCase().endsWith(`.${TOOLBAR_FILE_EXTENSION}`))
+}
 /** Longer pasted text is rejected unread (a real toolbar is a few hundred characters). */
 export const MAX_CODE_LENGTH = 20_000
 /** The decompressed JSON is read up to this many bytes, then rejected (a tiny code can inflate a lot). */

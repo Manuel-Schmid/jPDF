@@ -10,26 +10,63 @@ type OpenHandler = (path: string) => Promise<void>
 
 let openHandler: OpenHandler | null = null
 
-type DropTarget = (paths: string[]) => void
+interface DropTarget {
+  drop: (paths: string[]) => void
+  accepts: (paths: readonly string[]) => string[]
+  onDrag?: (active: boolean) => void
+}
 
-/** Takes dropped PDFs instead of opening them (the merge page lists them). */
-let dropTarget: DropTarget | null = null
+export interface DropTargetOptions {
+  /** The dropped paths the target takes (default: the PDFs); the others open as usual. */
+  accepts?: (paths: readonly string[]) => string[]
+  /** True while files the target takes are dragged over the window, false when that drag ends. */
+  onDrag?: (active: boolean) => void
+}
 
 /**
- * Sends dropped PDFs to `target` until the returned function is called
- * (a newer target replaces it; releasing an old one leaves the newer in place).
+ * Targets that take dropped files instead of opening them (the merge page
+ * lists PDFs, Settings → Toolbar loads a toolbar file); the newest one is
+ * active.
  */
-export function setDropTarget(target: DropTarget): () => void {
-  dropTarget = target
+const dropTargets: DropTarget[] = []
+/** Whether the drag over the window holds files the active target takes. */
+let dragging = false
+
+/**
+ * Sends dropped files `target` takes to it until the returned function is
+ * called. A newer target takes over; releasing it gives the drops back to
+ * the one before.
+ */
+export function setDropTarget(drop: (paths: string[]) => void, options: DropTargetOptions = {}): () => void {
+  const target: DropTarget = { drop, accepts: options.accepts ?? pdfPaths, onDrag: options.onDrag }
+  endDrag()
+  dropTargets.push(target)
   return () => {
-    if (dropTarget === target) dropTarget = null
+    if (dropTargets.at(-1) === target) endDrag()
+    const i = dropTargets.indexOf(target)
+    if (i >= 0) dropTargets.splice(i, 1)
   }
 }
 
+function endDrag(): void {
+  if (dragging) dropTargets.at(-1)?.onDrag?.(false)
+  dragging = false
+}
+
+function onDragEnter(paths: readonly string[]): void {
+  const target = dropTargets.at(-1)
+  dragging = !!target && target.accepts(paths).length > 0
+  if (dragging) target!.onDrag?.(true)
+}
+
 function onDrop(paths: readonly string[]): void {
-  if (!dropTarget) return void openFiles(paths)
-  const pdfs = pdfPaths(paths)
-  if (pdfs.length > 0) dropTarget(pdfs)
+  endDrag()
+  const target = dropTargets.at(-1)
+  if (!target) return void openFiles(paths)
+  const taken = target.accepts(paths)
+  if (taken.length > 0) target.drop(taken)
+  const rest = paths.filter((p) => !taken.includes(p))
+  if (rest.length > 0) void openFiles(rest)
 }
 
 export function pdfPaths(paths: readonly string[]): string[] {
@@ -90,7 +127,9 @@ export function initFileOpening(open: OpenHandler): () => void {
 
   track(
     getCurrentWebview().onDragDropEvent((e) => {
-      if (e.payload.type === 'drop') onDrop(e.payload.paths)
+      if (e.payload.type === 'enter') onDragEnter(e.payload.paths)
+      else if (e.payload.type === 'leave') endDrag()
+      else if (e.payload.type === 'drop') onDrop(e.payload.paths)
     }),
   )
   // The launch files only once open-files is listened to: after they are
