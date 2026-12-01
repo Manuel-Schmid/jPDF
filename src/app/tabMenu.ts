@@ -1,4 +1,4 @@
-import type { MenuItem } from '../ui/ContextMenu.svelte'
+import { menuGroup, type MenuItem } from '../ui/ContextMenu.svelte'
 import type { DocumentSession } from '../core/session/session.svelte'
 import type { CloseScope, TabsStore } from './tabs.svelte'
 
@@ -17,7 +17,7 @@ export interface TabMenuReveal {
 
 /**
  * The right-click menu of tab `id`: close it, the others, the ones to its
- * left / right or all, then save, save as, print and reveal its file. A close
+ * left / right or all (these four in a "Close tabs" submenu), then save, save as, print and reveal its file. A close
  * entry that would close nothing, and Save with nothing to save, are disabled.
  * Unsaved tabs are prompted for by the store's close guard; a cancelled prompt
  * stops the batch (TabsStore.closeMany).
@@ -54,10 +54,12 @@ export function tabMenuItems(tabs: TabsStore, id: string, reveal: TabMenuReveal)
   files[0].separatorBefore = true
   return [
     { label: 'Close', disabled: !session, run: () => void tabs.close(id) },
-    closing('Close others', 'others'),
-    closing('Close tabs to the left', 'left'),
-    closing('Close tabs to the right', 'right'),
-    closing('Close all', 'all'),
+    ...menuGroup('Close tabs', undefined, [
+      closing('Close others', 'others'),
+      closing('Close tabs to the left', 'left'),
+      closing('Close tabs to the right', 'right'),
+      closing('Close all', 'all'),
+    ]),
     ...files,
   ]
 }

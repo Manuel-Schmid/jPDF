@@ -4,9 +4,12 @@ import ChevronUp from '@lucide/svelte/icons/chevron-up'
 import ClipboardCopy from '@lucide/svelte/icons/clipboard-copy'
 import ClipboardPaste from '@lucide/svelte/icons/clipboard-paste'
 import Copy from '@lucide/svelte/icons/copy'
+import FileCog from '@lucide/svelte/icons/file-cog'
 import FilePlus from '@lucide/svelte/icons/file-plus'
 import Files from '@lucide/svelte/icons/files'
 import ImagePlus from '@lucide/svelte/icons/image-plus'
+import Layers from '@lucide/svelte/icons/layers'
+import MessageSquare from '@lucide/svelte/icons/message-square'
 import MessageSquarePlus from '@lucide/svelte/icons/message-square-plus'
 import MessageSquareX from '@lucide/svelte/icons/message-square-x'
 import RotateCcw from '@lucide/svelte/icons/rotate-ccw'
@@ -14,6 +17,7 @@ import RotateCw from '@lucide/svelte/icons/rotate-cw'
 import Scissors from '@lucide/svelte/icons/scissors'
 import SendToBack from '@lucide/svelte/icons/send-to-back'
 import Sparkles from '@lucide/svelte/icons/sparkles'
+import SquarePlus from '@lucide/svelte/icons/square-plus'
 import Stamp from '@lucide/svelte/icons/stamp'
 import Trash2 from '@lucide/svelte/icons/trash-2'
 
@@ -41,4 +45,9 @@ export const actionIcons = {
   addExplanation: MessageSquarePlus,
   removeExplanation: MessageSquareX,
   generateExplanation: Sparkles,
+  // Rows that open a submenu of the actions above (see menuGroup).
+  arrange: Layers,
+  insert: SquarePlus,
+  pageActions: FileCog,
+  explanation: MessageSquare,
 }

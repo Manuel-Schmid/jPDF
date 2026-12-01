@@ -48,6 +48,11 @@ say so (and suggest a lighter alternative) before implementing it.
   never with `keybindings.bind` or a component's own `keydown` handler, so
   it shows up in the list. A key a component must handle itself (held keys,
   keys of one tool or screen) gets a `fixed` entry so it is still listed.
+- Right-click menus (`src/app/pageMenu.ts`, `src/app/tabMenu.ts`) keep
+  related actions in one row that opens a submenu (`menuGroup` in
+  `src/ui/ContextMenu.svelte`: Arrange, Insert, Page N, Flatten …). A new
+  entry goes into the group it belongs to; only frequent actions get a row
+  of their own, so the menus stay short.
 
 ## Creating issues
 
