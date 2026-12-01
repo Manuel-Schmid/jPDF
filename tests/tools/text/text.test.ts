@@ -9,6 +9,7 @@ import { AnnotationStore } from '../../../src/core/session/store.svelte'
 import { settings as appSettings } from '../../../src/core/settings/settings.svelte'
 import {
   boxHeight, defaultBoxWidth, layoutLines, measureHelvetica, measureHelveticaBold, minBoxWidth, pageBoxRect,
+  shiftScreenOrigin, TEXT_PADDING,
 } from '../../../src/core/geometry/textLayout'
 
 /** A 600 x 800 pt page at scale 2; `screen` follows `pdf` on unrotated pages. */
@@ -91,22 +92,38 @@ describe('text tool', () => {
     expect(old.edit()!.draft.align).toBe('left')
   })
 
-  it('click creates a box at the click point in edit state', () => {
+  it('click creates a box centred vertically on the click and offset left by inner padding', () => {
     const t = setup()
     t.click([100, 500])
     const e = t.edit()!
     expect(e).not.toBeNull()
     expect(e.rotation).toBe(0)
-    // One line at 10pt: 10 * 1.2 + 2 * 1.5 = 15 tall, the placeholder's 23 wide, top-left at the click.
+    // One line at 10pt: 15 tall, centred at y=500 (492.5..507.5), left shifted by 1.5 pt padding (98.5..121.5).
     expect(e.sizing).toBe(false)
     expect(e.draft).toMatchObject({
-      kind: 'freetext', page: 1, sourceRef: null, text: '', rect: [100, 500 - ONE_LINE, 123, 500],
+      kind: 'freetext', page: 1, sourceRef: null, text: '',
+      rect: [100 - TEXT_PADDING, 500 - ONE_LINE / 2, 100 - TEXT_PADDING + 23, 500 + ONE_LINE / 2],
       fontSize: 10, textColor: [0, 0, 1], background: { color: [1, 1, 0], opacity: 0.5 },
       author: appSettings.data.author,
     })
     expect(t.store.all()).toEqual([])
     expect(t.history.canUndo).toBe(false)
     expect(t.session.pendingEdit).not.toBeNull()
+  })
+
+  it('clamps new box placement to the page top and left edges and scales with font size', () => {
+    // Larger font (20 pt): single-line height is larger, centred around the click.
+    const big = setup([], { ...SETTINGS, fontSize: 20 })
+    const bigH = boxHeight(1, 20)
+    big.click([100, 500])
+    expect(big.edit()!.draft.rect).toEqual(
+      pageBoxRect([100 - TEXT_PADDING, 500 + bigH / 2], defaultBoxWidth(20), bigH, 0),
+    )
+
+    // Clicking within < ONE_LINE/2 of the top edge (y=800) and < TEXT_PADDING of the left edge (x=0) clamps inside the page.
+    const edge = setup()
+    edge.click([0.5, 798])
+    expect(edge.edit()!.draft.rect).toEqual([0, 800 - ONE_LINE, defaultBoxWidth(10), 800])
   })
 
   it('commit adds the annotation with wrapped lines and fitted height', () => {
@@ -118,7 +135,8 @@ describe('text tool', () => {
     expect(t.edit()).toBeNull()
     expect(t.session.pendingEdit).toBeNull()
     const [a] = t.store.all() as FreeTextAnnotation[]
-    expect(a).toMatchObject({ text: 'Hello world\nsecond', lines: ['Hello world', 'second'], rect: [100, 500 - boxHeight(2, 10), 300, 500] })
+    const top = 500 + ONE_LINE / 2
+    expect(a).toMatchObject({ text: 'Hello world\nsecond', lines: ['Hello world', 'second'], rect: [100 - TEXT_PADDING, top - boxHeight(2, 10), 300, top] })
     expect(a.id).toBe(e.draft.id)
     e.commit() // blur after Escape: no second add
     expect(t.store.all()).toHaveLength(1)
@@ -214,22 +232,24 @@ describe('text tool', () => {
   })
 
   it('on a rotated page the box is laid out in the screen frame', () => {
-    const t = setup()
-    t.click([100, 500], 90)
-    const e = t.edit()!
-    expect(e.rotation).toBe(90)
-    expect(e.draft.rect).toEqual(pageBoxRect([100, 500], 23, ONE_LINE, 90))
-    e.setText('a\nb')
-    e.commit()
-    // Two lines: as tall on screen as wide in PDF x; top-left corner kept.
-    expect((t.store.all()[0] as FreeTextAnnotation).rect).toEqual([100, 500, 100 + boxHeight(2, 10), 523])
+    for (const rot of [90, 180, 270] as const) {
+      const t = setup()
+      t.click([100, 500], rot)
+      const e = t.edit()!
+      const origin = shiftScreenOrigin([100, 500], TEXT_PADDING, ONE_LINE / 2, rot)
+      expect(e.rotation).toBe(rot)
+      expect(e.draft.rect).toEqual(pageBoxRect(origin, 23, ONE_LINE, rot))
+      e.setText('a\nb')
+      e.commit()
+      expect((t.store.all()[0] as FreeTextAnnotation).rect).toEqual(pageBoxRect(origin, 23, boxHeight(2, 10), rot))
+    }
   })
 
   it('a new box shows on the press, unfocused (sizing) until release', () => {
     const t = setup()
     t.handler.onPointerDown!(ev([100, 500]))
     expect(t.edit()!.sizing).toBe(true)
-    expect(t.edit()!.draft.rect).toEqual([100, 500 - ONE_LINE, 123, 500])
+    expect(t.edit()!.draft.rect).toEqual([100 - TEXT_PADDING, 500 - ONE_LINE / 2, 100 - TEXT_PADDING + 23, 500 + ONE_LINE / 2])
     t.handler.onPointerUp!(ev([100, 500]))
     expect(t.edit()!.sizing).toBe(false)
   })
@@ -239,23 +259,23 @@ describe('text tool', () => {
     t.drag([100, 500], [150, 490], [250, 470])
     const e = t.edit()!
     expect(e.sizing).toBe(false)
-    expect(e.draft.rect).toEqual([100, 500 - ONE_LINE, 250, 500])
+    expect(e.draft.rect).toEqual([100 - TEXT_PADDING, 500 - ONE_LINE / 2, 250, 500 + ONE_LINE / 2])
     e.setText('typed')
     e.commit()
-    expect((t.store.all()[0] as FreeTextAnnotation).rect).toEqual([100, 500 - ONE_LINE, 250, 500])
+    expect((t.store.all()[0] as FreeTextAnnotation).rect).toEqual([100 - TEXT_PADDING, 500 - ONE_LINE / 2, 250, 500 + ONE_LINE / 2])
   })
 
   it('keeps the default width until the pointer passes its right edge', () => {
     const t = setup()
     const width = () => t.edit()!.draft.rect[2] - t.edit()!.draft.rect[0]
     t.handler.onPointerDown!(ev([100, 500]))
-    // Inside the default width (23) and to the left: unchanged.
-    for (const x of [105, 115, 123, 40]) {
+    // Inside the default width (98.5..121.5) and to the left: unchanged.
+    for (const x of [105, 115, 121.5, 40]) {
       t.handler.onPointerMove!(ev([x, 500]))
       expect(width()).toBe(defaultBoxWidth(10))
     }
     t.handler.onPointerMove!(ev([200, 500]))
-    expect(width()).toBe(100)
+    expect(width()).toBe(100 + TEXT_PADDING)
   })
 
   it('once past the default width, the right edge follows the pointer both ways, down to one letter', () => {
@@ -263,9 +283,9 @@ describe('text tool', () => {
     const width = () => t.edit()!.draft.rect[2] - t.edit()!.draft.rect[0]
     t.handler.onPointerDown!(ev([100, 500]))
     t.handler.onPointerMove!(ev([180, 500]))
-    expect(width()).toBe(80)
+    expect(width()).toBe(80 + TEXT_PADDING)
     t.handler.onPointerMove!(ev([130, 500]))
-    expect(width()).toBe(30)
+    expect(width()).toBe(30 + TEXT_PADDING)
     t.handler.onPointerMove!(ev([101, 500]))
     expect(width()).toBeCloseTo(minBoxWidth(10))
     t.handler.onPointerMove!(ev([20, 500]))
@@ -276,10 +296,11 @@ describe('text tool', () => {
 
   it('dragging on a rotated page widens along screen right', () => {
     const t = setup()
+    const origin = shiftScreenOrigin([100, 500], TEXT_PADDING, ONE_LINE / 2, 90)
     t.handler.onPointerDown!(ev([100, 500], 90))
     t.handler.onPointerMove!(ev([100, 620], 90))
     t.handler.onPointerUp!(ev([100, 620], 90))
-    expect(t.edit()!.draft.rect).toEqual(pageBoxRect([100, 500], 120, ONE_LINE, 90))
+    expect(t.edit()!.draft.rect).toEqual(pageBoxRect(origin, 120 + TEXT_PADDING, ONE_LINE, 90))
   })
 
   it('an aborted placement leaves nothing behind', () => {
@@ -331,14 +352,14 @@ describe('text tool', () => {
       const t = setup()
       t.click([550, 500])
       t.edit()!.setText('the quick brown fox jumps over the lazy dog')
-      expect(width(t)).toBe(50)
+      expect(width(t)).toBe(51)
     })
 
     it('a dragged box keeps its width', () => {
       const t = setup()
       t.drag([100, 500], [200, 500])
       t.edit()!.setText('the quick brown fox jumps over the lazy dog')
-      expect(width(t)).toBe(100)
+      expect(width(t)).toBe(100 + TEXT_PADDING)
     })
 
     it('an existing box keeps its width', () => {

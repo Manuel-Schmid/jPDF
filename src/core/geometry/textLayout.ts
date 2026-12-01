@@ -217,6 +217,25 @@ export function pageBoxRect(origin: Point, width: number, height: number, rotati
   }
 }
 
+/**
+ * Shifts a PDF point `p` left by `left` pt and up by `up` pt on screen, for a
+ * page with this /Rotate. Used to place a new text box centred on the click
+ * and aligned to its inner left padding.
+ */
+export function shiftScreenOrigin(p: Point, left: number, up: number, rotation: number): Point {
+  const [x, y] = p
+  switch (normalizeRotation(rotation)) {
+    case 90: // screen right = +y, down = +x
+      return [x - up, y - left]
+    case 180: // right = -x, down = +y
+      return [x + left, y - up]
+    case 270: // right = -y, down = -x
+      return [x + up, y + left]
+    default: // right = +x, down = -y
+      return [x - left, y + up]
+  }
+}
+
 /** Screen-aligned size of a box rect on a page with this /Rotate. */
 export function frameSize(rect: Rect, rotation: number): { width: number; height: number } {
   const w = rect[2] - rect[0]

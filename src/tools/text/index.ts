@@ -10,6 +10,8 @@ import {
   normalizeRotation,
   pageBoxRect,
   screenDx,
+  shiftScreenOrigin,
+  TEXT_PADDING,
 } from '../../core/geometry/textLayout'
 import { createTextEditing, layoutFreeText } from './editing'
 import Icon from './Icon.svelte'
@@ -28,16 +30,38 @@ const AUTO_WIDTH_PAGE_FRACTION = 0.25
  * to a quarter of the page width or the room left to the page's right edge,
  * whichever is smaller (never below the default).
  */
-export function autoWidthRange(e: PagePointerEvent, fontSize: number, bold = false): { min: number; max: number } {
+export function autoWidthRange(
+  e: PagePointerEvent,
+  fontSize: number,
+  bold = false,
+  leftShift = 0,
+): { min: number; max: number } {
   const min = defaultBoxWidth(fontSize, bold)
   const page = e.vp.width / e.vp.scale
-  const room = (e.vp.width - e.screen[0]) / e.vp.scale
+  const room = (e.vp.width - e.screen[0]) / e.vp.scale + leftShift
   return { min, max: Math.max(min, Math.floor(Math.min(page * AUTO_WIDTH_PAGE_FRACTION, room))) }
 }
 
 /**
+ * Screen-aligned top-left PDF origin of a new text box placed at `e`: shifted
+ * left by `TEXT_PADDING` so the caret starts at the click X and up by half a
+ * single-line box so the first line centres on the I-beam cursor, clamped to
+ * the page's top and left edges.
+ */
+export function newBoxOrigin(e: PagePointerEvent, fontSize: number): { origin: Point; leftShift: number } {
+  const scale = e.vp.scale
+  const leftShift = Math.min(TEXT_PADDING, Math.max(0, e.screen[0] / scale))
+  const upShift = Math.min(boxHeight(1, fontSize) / 2, Math.max(0, e.screen[1] / scale))
+  return {
+    origin: shiftScreenOrigin(e.pdf, leftShift, upShift, normalizeRotation(e.vp.rotation)),
+    leftShift,
+  }
+}
+
+/**
  * Click on a page: opens the editor for the topmost text box under the
- * pointer, or for a new box with its top-left corner at the click. A new box
+ * pointer, or for a new box vertically centred on the click with its first
+ * character aligned to the click X (clamped inside the page). A new box
  * appears on the press, with the placeholder and the default width (the
  * placeholder fits). It keeps that width until the pointer is dragged past its
  * right edge; from then on the right edge follows the pointer (wider and
@@ -52,10 +76,11 @@ export function createTextHandler(ctx: ToolContext, settings: () => TextSettings
   const editing = createTextEditing(ctx)
   /**
    * `placing`: a new box was opened by this press and follows the drag;
+   * `origin`: the new box's top-left corner in PDF space;
    * `following`: the pointer has passed the default width once, so the box's
    * right edge now tracks it.
    */
-  let press: { pdf: Point; closedEdit: boolean; placing: boolean; following: boolean } | null = null
+  let press: { pdf: Point; origin: Point; closedEdit: boolean; placing: boolean; following: boolean } | null = null
 
   function boxAt(e: PagePointerEvent, p: Point): FreeTextAnnotation | null {
     const tolerance = HIT_TOLERANCE_PX / e.vp.scale
@@ -94,20 +119,24 @@ export function createTextHandler(ctx: ToolContext, settings: () => TextSettings
       const closedEdit = editing.isOpen
       editing.commit()
       const placing = !closedEdit && !boxAt(e, e.pdf)
+      let origin = e.pdf
       // Shown right away but focused only on release (sizing), once the
       // press's own focus change (mousedown) is over.
       if (placing) {
+        const s = settings()
         const rotation = normalizeRotation(e.vp.rotation)
-        editing.begin(newBox(e.page, e.pdf, rotation), true, rotation, {
+        const placed = newBoxOrigin(e, s.fontSize)
+        origin = placed.origin
+        editing.begin(newBox(e.page, origin, rotation), true, rotation, {
           sizing: true,
-          autoWidth: autoWidthRange(e, settings().fontSize, settings().bold),
+          autoWidth: autoWidthRange(e, s.fontSize, s.bold, placed.leftShift),
         })
       }
-      press = { pdf: e.pdf, closedEdit, placing, following: false }
+      press = { pdf: e.pdf, origin, closedEdit, placing, following: false }
     },
     onPointerMove(e) {
       if (!press?.placing) return
-      const dx = screenDx(press.pdf, e.pdf, normalizeRotation(e.vp.rotation))
+      const dx = screenDx(press.origin, e.pdf, normalizeRotation(e.vp.rotation))
       const { fontSize, bold } = settings()
       const initial = defaultBoxWidth(fontSize, bold)
       if (!press.following && dx <= initial) return
