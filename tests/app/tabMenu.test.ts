@@ -37,6 +37,19 @@ describe('tabMenuItems', () => {
     expect(item(items, 'Reveal in Finder').separatorBefore).toBe(true)
   })
 
+  it('with print, lists Print… before Reveal and prints the right-clicked tab', () => {
+    const { t, ids } = store('a', 'b')
+    t.activeId = ids[0]
+    const print = vi.fn()
+    const items = tabMenuItems(t, ids[1], { folder: 'Explorer', reveal: vi.fn(), print })
+    expect(items.slice(-2).map((i) => [i.label, !!i.separatorBefore])).toEqual([
+      ['Print…', true],
+      ['Reveal in Explorer', false],
+    ])
+    item(items, 'Print…').run()
+    expect(print).toHaveBeenCalledWith(t.sessions[1])
+  })
+
   it('disables the entries that would close nothing', () => {
     const { t, ids } = store('a', 'b', 'c')
     expect(disabled(tabMenuItems(t, ids[0], reveal()))).toEqual(['Close tabs to the left'])

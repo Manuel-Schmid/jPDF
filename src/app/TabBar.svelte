@@ -6,6 +6,7 @@
   import { commands } from '../core/registry/commands'
   import ContextMenu, { type MenuItem } from '../ui/ContextMenu.svelte'
   import { toasts } from '../ui/toasts.svelte'
+  import { printSession } from './printFlow'
   import { tabMenuItems } from './tabMenu'
   import { scrollToReveal, wheelToScroll } from './tabStrip'
   import { tabs } from './tabs.svelte'
@@ -29,6 +30,7 @@
             console.error('Could not show the file', err)
             toasts.show(`Could not show the file in ${folder}`, 'error')
           }),
+        print: (s) => void printSession(s),
       }),
     }
   }

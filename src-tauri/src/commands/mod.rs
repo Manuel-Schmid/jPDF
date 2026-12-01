@@ -1,6 +1,7 @@
 pub mod files;
 pub mod links;
 pub mod page_sources;
+pub mod print;
 pub mod recovery;
 pub mod settings;
 pub mod toolbar_file;

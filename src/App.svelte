@@ -9,6 +9,7 @@
   import RestorePrompt, { askToRestore } from './app/RestorePrompt.svelte'
   import { recovery, restoreRecovered, trackPointerDown } from './app/recovery.svelte'
   import { deleteRecovery, fileStamp, listRecovery, readRecoveryImage } from './core/ipc/api'
+  import { registerPrintCommands } from './app/printFlow'
   import { confirmCloseAll, registerSaveCommands } from './app/saveFlow'
   import { commands } from './core/registry/commands'
   import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -483,6 +484,7 @@
     const disposeFind = registerFindCommands(find, () => tabs.active !== null)
     const disposeEdit = registerEditCommands(() => tabs.active)
     const disposeSave = registerSaveCommands(() => tabs.active)
+    const disposePrint = registerPrintCommands(() => tabs.active)
     const selectionTarget = () => (tabs.active ? { session: tabs.active, state: router.stateOf(tabs.active) } : null)
     const disposeSelection = registerSelectionCommands(selectionTarget)
     // After the selection commands: Ctrl+B makes selected text boxes bold
@@ -509,6 +511,7 @@
       disposeNudge()
       disposeSelection()
       disposeSave()
+      disposePrint()
       disposeCloseGuard()
       disposeToolShortcuts()
       stopRouter()
