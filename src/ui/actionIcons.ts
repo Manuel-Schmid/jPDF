@@ -8,6 +8,7 @@ import FilePlus from '@lucide/svelte/icons/file-plus'
 import Files from '@lucide/svelte/icons/files'
 import ImagePlus from '@lucide/svelte/icons/image-plus'
 import Layers from '@lucide/svelte/icons/layers'
+import MessageSquare from '@lucide/svelte/icons/message-square'
 import MessageSquarePlus from '@lucide/svelte/icons/message-square-plus'
 import MessageSquareX from '@lucide/svelte/icons/message-square-x'
 import RotateCcw from '@lucide/svelte/icons/rotate-ccw'
@@ -42,6 +43,7 @@ export const actionIcons = {
   addExplanation: MessageSquarePlus,
   removeExplanation: MessageSquareX,
   generateExplanation: Sparkles,
-  // A row that opens a submenu of the actions above (see menuGroup).
+  // Rows that open a submenu of the actions above (see menuGroup).
   arrange: Layers,
+  explanation: MessageSquare,
 }

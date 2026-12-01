@@ -113,9 +113,9 @@ const Z_ORDER_ITEMS: { how: ZOrder; icon: MenuItem['icon'] }[] = [
 /**
  * Items of the page context menu (right-click with select, lasso or
  * the text-selection marker) for `page` (1-based) of the document `actions`
- * belongs to. The selection's stacking orders share one "Arrange" row, and
- * the two flatten actions one "Flatten" row, each opening a submenu (see
- * menuGroup). Each operation is one undo step. "Insert image" pastes the
+ * belongs to. The selection's stacking orders share one "Arrange" row, the
+ * two flatten actions one "Flatten" row and the ways to add an explanation
+ * one "Explanation" row, each opening a submenu (see menuGroup). Each operation is one undo step. "Insert image" pastes the
  * clipboard image (`paste`); it is disabled while there is none. "Paste
  * annotation" pastes copied annotations where the page was clicked, while
  * there are any. With
@@ -228,7 +228,7 @@ export function pageMenuItems(
     { label: 'Rotate right', icon: actionIcons.rotateRight, run: attempt('rotate', () => actions.rotatePage(i, 90)) },
     { label: 'Rotate left', icon: actionIcons.rotateLeft, run: attempt('rotate', () => actions.rotatePage(i, -90)) },
     ...menuGroup('Flatten', actionIcons.flatten, flattenItems),
-    ...explanationItems(i, actions, attempt, ai),
+    ...menuGroup('Explanation', actionIcons.explanation, explanationItems(i, actions, attempt, ai)),
     {
       label: `Delete page ${page}`,
       icon: actionIcons.delete,

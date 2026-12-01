@@ -365,16 +365,20 @@ describe('pageMenuItems explanations', () => {
     const a = withExplanations(false)
     const generate = vi.fn()
     const items = pageMenuItems(2, a, undefined, undefined, undefined, { generate, busy: false })
-    const item = items.find((i) => i.label === 'Generate explanation with AI')!
-    expect(item.icon).toBe(actionIcons.generateExplanation)
-    expect(items.indexOf(item) + 1).toBe(items.findIndex((i) => i.label === 'Add explanation field'))
-    item.run()
+    // Both in an Explanation submenu before Delete page, Generate first.
+    const group = items.at(-2)!
+    expect(group.label).toBe('Explanation')
+    expect(group.icon).toBe(actionIcons.explanation)
+    expect(group.items!.map((i) => i.label)).toEqual(['Generate explanation with AI', 'Add explanation field'])
+    const gen = item(items, 'Generate explanation with AI')
+    expect(gen.icon).toBe(actionIcons.generateExplanation)
+    gen.run()
     expect(generate).toHaveBeenCalledWith(1)
     const busy = pageMenuItems(2, a, undefined, undefined, undefined, { generate, busy: true })
-    expect(busy.find((i) => i.label === 'Generate explanation with AI')!.disabled).toBe(true)
+    expect(item(busy, 'Generate explanation with AI').disabled).toBe(true)
     // Not for a page that has one (its field regenerates), nor with AI off.
-    expect(pageMenuItems(2, withExplanations(true), undefined, undefined, undefined, { generate, busy: false }).some((i) => i.label === 'Generate explanation with AI')).toBe(false)
-    expect(pageMenuItems(2, a).some((i) => i.label === 'Generate explanation with AI')).toBe(false)
+    expect(all(pageMenuItems(2, withExplanations(true), undefined, undefined, undefined, { generate, busy: false })).some((i) => i.label === 'Generate explanation with AI')).toBe(false)
+    expect(all(pageMenuItems(2, a)).some((i) => i.label === 'Generate explanation with AI')).toBe(false)
   })
 
   it('with selected text and AI on, "Explain selected text" comes first, disabled while a run is going', () => {

@@ -50,7 +50,7 @@ say so (and suggest a lighter alternative) before implementing it.
   keys of one tool or screen) gets a `fixed` entry so it is still listed.
 - Right-click menus can put variants of one action in a single row that
   opens a submenu (`menuGroup` in `src/ui/ContextMenu.svelte`; today
-  Arrange and Flatten in the page menu). A new entry that is another variant
+  Arrange, Flatten and Explanation in the page menu). A new entry that is another variant
   of such a group goes into it. Don't group actions that are merely related:
   ask the maintainer before adding a new submenu.
 
