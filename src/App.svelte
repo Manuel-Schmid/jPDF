@@ -36,6 +36,7 @@
   import { getVersion } from '@tauri-apps/api/app'
   import { toasts } from './ui/toasts.svelte'
   import { fullscreen, registerFullscreenCommands } from './app/fullscreen.svelte'
+  import FullscreenExit from './app/FullscreenExit.svelte'
   import { rememberWindowState } from './app/windowState'
   import { rememberView, restoreAfterResize, restoreView } from './app/keepView'
   import type { ToolbarPosition } from './core/settings/preferences'
@@ -667,6 +668,9 @@
 {/if}
 <RestorePrompt />
 <UpdatePrompt />
+{#if fullscreen.active}
+  <FullscreenExit />
+{/if}
 {#if settingsOpen}
   <SettingsDialog store={settings} updates={updateControls} category={settingsCategory} onclose={() => (settingsOpen = false)} />
 {/if}
