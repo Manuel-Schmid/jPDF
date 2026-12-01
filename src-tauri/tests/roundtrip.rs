@@ -1660,6 +1660,33 @@ fn line_polyline_and_arrow_roundtrip() {
 ").count(), 1, "{content}");
 }
 
+/// A bracket from the shape tool is a plain four-point polyline (#230): it
+/// comes back with the same corners and is drawn as one open path, so other
+/// viewers show the same `[` without a closing side.
+#[test]
+fn bracket_roundtrips_as_open_polyline() {
+    let orig = fixtures::simple_pdf(1);
+    let bracket = line("b", 0, vec![[120.0, 300.0], [100.0, 300.0], [100.0, 200.0], [120.0, 200.0]], false);
+    let (out, refs) = write(&orig, std::slice::from_ref(&bracket), &[]);
+    assert_eq!(read_annotations(&out).unwrap(), vec![with_ref(bracket, &refs["b"])]);
+
+    let doc = Document::load_mem(&out).unwrap();
+    let b = annot_dict(&doc, &refs["b"]);
+    assert_eq!(b.get(b"Subtype").unwrap().as_name().unwrap(), b"PolyLine");
+    assert_eq!(floats(b.get(b"Vertices").unwrap()), [120.0, 300.0, 100.0, 300.0, 100.0, 200.0, 120.0, 200.0]);
+    let content = String::from_utf8(ap_stream(&doc, b).decompressed_content().unwrap()).unwrap();
+    assert!(content.contains("120 300 m
+100 300 l
+100 200 l
+120 200 l
+S
+"), "{content}");
+    assert!(!content.contains(" h
+") && !content.contains("
+h
+"), "not closed: {content}");
+}
+
 #[test]
 fn line_edit_after_save_keeps_object() {
     let orig = fixtures::simple_pdf(1);

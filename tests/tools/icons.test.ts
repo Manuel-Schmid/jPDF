@@ -45,6 +45,7 @@ describe('shape icon', () => {
   it('draws the current shape', () => {
     const cases: [ShapeSettings['shape'], string][] = [
       ['rect', 'rect'], ['circle', 'circle'], ['line', 'line'], ['arrow', 'path'], ['polyline', 'polyline'],
+      ['bracket', 'path'],
     ]
     for (const [kind, tag] of cases) {
       const { g } = shape({ shape: kind, border: red, fill: null })

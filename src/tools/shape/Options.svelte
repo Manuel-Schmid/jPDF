@@ -32,6 +32,7 @@
       { value: 'line', label: 'Line' },
       { value: 'polyline', label: 'Polyline' },
       { value: 'arrow', label: 'Arrow' },
+      { value: 'bracket', label: 'Bracket' },
     ]}
     value={isLineShape(settings.shape) ? settings.shape : undefined}
     onchange={(shape) => update({ shape })}
@@ -46,6 +47,8 @@
     />
     {#if settings.shape === 'polyline'}
       <p class="hint">Click to add points, double-click or Enter to finish.</p>
+    {:else if settings.shape === 'bracket'}
+      <p class="hint">Drag left for [, right for ].</p>
     {/if}
   {:else}
   <StyleControls

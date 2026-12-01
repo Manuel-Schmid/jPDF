@@ -42,6 +42,23 @@ export function dragRect(shape: BoxShape, start: Point, end: Point, square: bool
   return [Math.min(sx, ex), Math.min(sy, ey), Math.max(sx, ex), Math.max(sy, ey)]
 }
 
+/**
+ * The bracket for a drag from `start` (the press) to `end`: the spine at the
+ * pointer's x, the two arms reaching back to the press's x, one at each
+ * end's y. Dragging left gives `[` (open to the right), dragging right `]`;
+ * up or down only decides which end the press is.
+ */
+export function bracketPoints(start: Point, end: Point): Point[] {
+  const [sx, sy] = start
+  const [ex, ey] = end
+  return [[sx, sy], [ex, sy], [ex, ey], [sx, ey]]
+}
+
+/** A bracket whose height or arm length is too small to see at `scale`. */
+export function bracketTooSmall(start: Point, end: Point, scale: number): boolean {
+  return Math.abs(end[0] - start[0]) * scale < MIN_RECT_PX || Math.abs(end[1] - start[1]) * scale < MIN_RECT_PX
+}
+
 function tooSmall(shape: BoxShape, r: Rect, scale: number): boolean {
   if (shape === 'circle') return ((r[2] - r[0]) / 2) * scale < MIN_RADIUS_PX
   return (r[2] - r[0]) * scale < MIN_RECT_PX || (r[3] - r[1]) * scale < MIN_RECT_PX
@@ -80,7 +97,9 @@ interface LineDraft {
  * end (the arrowhead). Polyline: each click places a vertex (a press dragged
  * and released places one where it ends), the next segment follows the
  * pointer; a double click or Enter finishes it, Backspace takes back the last
- * vertex, Escape drops it. Shift: square (rect) or 45° steps (lines).
+ * vertex, Escape drops it. Bracket: press = the end of one arm, drag = the
+ * other end of the spine (see bracketPoints). Shift: square (rect) or 45°
+ * steps (lines).
  * Previewed live and committed as one annotation.
  */
 export function createShapeHandler(ctx: ToolContext, settings: () => ShapeSettings): ToolHandler {
@@ -116,8 +135,9 @@ export function createShapeHandler(ctx: ToolContext, settings: () => ShapeSettin
     }
   }
 
-  /** The draft's points with the pointer position appended (unless it sits on the last point). */
+  /** The draft's points with the pointer position appended (unless it sits on the last point); a bracket's four corners. */
   function withEnd(d: LineDraft): Point[] {
+    if (d.shape === 'bracket') return bracketPoints(d.points[0], d.end)
     const last = d.points[d.points.length - 1]
     return last && dist(last, d.end) === 0 ? d.points : [...d.points, d.end]
   }
@@ -135,7 +155,7 @@ export function createShapeHandler(ctx: ToolContext, settings: () => ShapeSettin
 
   function trackLine(d: LineDraft, e: PagePointerEvent) {
     const last = d.points[d.points.length - 1]
-    d.end = e.native.shiftKey ? snap45(last, e.pdf) : e.pdf
+    d.end = e.native.shiftKey && d.shape !== 'bracket' ? snap45(last, e.pdf) : e.pdf
   }
 
   function reset() {
@@ -225,6 +245,11 @@ export function createShapeHandler(ctx: ToolContext, settings: () => ShapeSettin
         const d = line
         trackLine(d, e)
         reset()
+        if (d.shape === 'bracket') {
+          if (bracketTooSmall(d.points[0], d.end, e.vp.scale)) return
+          ctx.execute(addAnnotations([buildLine(d, bracketPoints(d.points[0], d.end))]))
+          return
+        }
         if (dist(d.points[0], d.end) * e.vp.scale < MIN_LINE_PX) return
         ctx.execute(addAnnotations([buildLine(d, [d.points[0], d.end])]))
         return
@@ -269,7 +294,7 @@ export function createShapeHandler(ctx: ToolContext, settings: () => ShapeSettin
 export const shapeTool: ToolDefinition<ShapeSettings> = {
   type: 'shape',
   displayName: 'Shape',
-  description: 'Draw rectangles, circles, lines, polylines and arrows',
+  description: 'Draw rectangles, circles, lines, polylines, arrows and brackets',
   shortcut: 'S',
   Icon,
   defaultSettings: { shape: 'rect', border: { color: [0.898, 0.224, 0.208], width: 2, opacity: 1 }, fill: null },
