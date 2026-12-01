@@ -3,6 +3,7 @@ import type { ToolContext, ToolDefinition, ToolHandler } from '../registry/tools
 import { isEditable } from '../session/model'
 import type { DocumentSession } from '../session/session.svelte'
 import { SessionToolState } from '../session/toolState.svelte'
+import { pointerInput } from './pointerInput.svelte'
 import type { ToolInstance } from '../settings/settings.svelte'
 
 export interface ActiveToolLike {
@@ -74,7 +75,7 @@ export class ToolRouter {
     const a = this.getActive()
     const session = this.getSession()
     const override = session ? this.stateOf(session).cursor : null
-    return override ?? a?.def.cursor?.(a.instance.settings)
+    return override ?? a?.def.cursor?.(a.instance.settings, pointerInput.stylus ? 'pen' : 'mouse')
   })
 
   private states = new WeakMap<DocumentSession, SessionToolState>()

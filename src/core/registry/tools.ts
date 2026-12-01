@@ -148,6 +148,9 @@ export interface ToolContext {
   hint?: { set(h: { page: number; text: string } | null): void }
 }
 
+/** The kind of the latest mouse-or-pen input (touch has no cursor). */
+export type PointerInput = 'pen' | 'mouse'
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export interface ToolDefinition<S = any> {
   type: string
@@ -157,7 +160,11 @@ export interface ToolDefinition<S = any> {
   Icon: Component<{ settings: S; size: number }>
   defaultSettings: S
   Options: Component<{ settings: S; update(patch: Partial<S>): void }> | null
-  cursor?(settings: S): string
+  /**
+   * CSS cursor while the tool is active. `input`: whether the latest mouse or
+   * pen input came from a stylus ('pen') or a mouse (see pointerInput).
+   */
+  cursor?(settings: S, input?: PointerInput): string
   /**
    * Whether a new instance is locked: a locked tool stays active after each
    * use, an unlocked one hands over to the select tool. The user toggles it
