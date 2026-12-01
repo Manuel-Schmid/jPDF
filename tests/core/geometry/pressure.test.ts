@@ -59,15 +59,8 @@ describe('strokeOutline', () => {
 
   it('widens with the per-point width', () => {
     const ops = strokeOutline([[0, 0], [10, 0]], [0.8, 3.2])
-    const cosA = Math.sqrt(1 - 0.12 * 0.12)
-    expect(ops[0].op).toBe('M')
-    expect((ops[0] as { op: 'M'; p: Point }).p[0]).toBeCloseTo(-0.048, 4)
-    expect((ops[0] as { op: 'M'; p: Point }).p[1]).toBeCloseTo(0.4 * cosA, 4)
-    expect(ops[1].op).toBe('L')
-    expect((ops[1] as { op: 'L'; p: Point }).p[0]).toBeCloseTo(9.808, 4)
-    expect((ops[1] as { op: 'L'; p: Point }).p[1]).toBeCloseTo(1.6 * cosA, 4)
-    // End cap passes through the furthest forward point (10 + 1.6, 0).
-    expect(ops.some((o) => o.op === 'C' && Math.abs(o.p[0] - 11.6) < 1e-6 && Math.abs(o.p[1]) < 1e-6)).toBe(true)
+    expect(ops[0]).toEqual({ op: 'M', p: [0, 0.4] })
+    expect(ops[1]).toEqual({ op: 'L', p: [10, 1.6] })
   })
 
   it('draws a single point (or a stroke without length) as a circle', () => {
@@ -90,9 +83,34 @@ describe('strokeOutline', () => {
     }
     const mOps = ops.filter((o) => o.op === 'M')
     const zOps = ops.filter((o) => o.op === 'Z')
-    expect(mOps.length).toBeGreaterThan(1)
-    expect(mOps).toHaveLength(zOps.length)
+    // A gentle bend keeps the single offset outline.
+    expect(mOps).toHaveLength(1)
+    expect(zOps).toHaveLength(1)
     expect(ops.at(-1)).toEqual({ op: 'Z' })
+  })
+
+  it('keeps ordinary handwriting to one outline per stroke, as compact as before', () => {
+    // A wavy line with pressure: turns of ~30° per piece, legs far longer than the width.
+    const pts: Point[] = []
+    const ws: number[] = []
+    for (let i = 0; i < 40; i++) {
+      pts.push([i * 3, 4 * Math.sin(i / 2)])
+      ws.push(1.5 + Math.sin(i / 4))
+    }
+    const ops = strokeOutline(pts, ws)
+    expect(ops.filter((o) => o.op === 'M')).toHaveLength(1)
+    // Left and right edge (one curve each per piece), two caps and a few joins: no capsule arcs.
+    expect(ops.length).toBeLessThanOrEqual(2 * pts.length + 8)
+  })
+
+  it('uses capsules only for the sharp turn of a stroke', () => {
+    // Gentle run, a hairpin, gentle run back.
+    const pts: Point[] = [[0, 0], [10, 1], [20, 3], [30, 3], [20, 4], [10, 6], [0, 7]]
+    const ops = strokeOutline(pts, pts.map(() => 2))
+    const subpaths = ops.filter((o) => o.op === 'M').length
+    expect(subpaths).toBeGreaterThan(2) // outline, capsules, outline
+    // Far fewer subpaths than one capsule per piece and subdivision step.
+    expect(subpaths).toBeLessThan(12)
   })
 
   it('renders 180-degree hairpins as closed clockwise capsules without spikes', () => {
