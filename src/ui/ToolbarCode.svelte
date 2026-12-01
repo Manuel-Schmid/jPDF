@@ -19,6 +19,17 @@
   let invalid = $state(false)
   /** Counts decodes, so only the latest text's result is shown (decoding is async). */
   let request = 0
+  let textarea: HTMLTextAreaElement | undefined = $state()
+
+  // The box grows with its text (one line when empty, the whole code once
+  // pasted) up to its CSS max-height, then scrolls. Measured, not
+  // `field-sizing: content`, which older WebKit (macOS) lacks.
+  $effect(() => {
+    void code
+    if (!textarea) return
+    textarea.style.height = 'auto'
+    textarea.style.height = `${textarea.scrollHeight + textarea.offsetHeight - textarea.clientHeight}px`
+  })
 
   async function copy() {
     try {
@@ -70,10 +81,11 @@
   <textarea
     aria-label="Paste a toolbar code"
     placeholder="Paste a toolbar code (jpdf1:…)"
-    rows="2"
+    rows="1"
     spellcheck="false"
     autocomplete="off"
     bind:value={code}
+    bind:this={textarea}
     {oninput}
   ></textarea>
   {#if tools}
@@ -131,7 +143,10 @@
     font: inherit;
     font-family: ui-monospace, Consolas, monospace;
     font-size: var(--font-size-dialog-hint);
-    resize: vertical;
+    line-height: 1.4;
+    max-height: calc(8lh + 14px);
+    resize: none;
+    overflow-y: auto;
   }
   textarea:focus {
     outline: none;
