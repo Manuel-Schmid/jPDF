@@ -5,7 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import '../../../src/annotations'
 import type { PagePointerEvent, ToolHandler } from '../../../src/core/registry/tools'
 import { AnnotationStore } from '../../../src/core/session/store.svelte'
-import Overlay, { cancelTouchGestures } from '../../../src/core/viewer/Overlay.svelte'
+import type { ShapeAnnotation } from '../../../src/core/session/model'
+import { ROTATE_CURSOR } from '../../../src/tools/select/handles'
+import Overlay, { cancelTouchGestures, touchMovesSelection } from '../../../src/core/viewer/Overlay.svelte'
 import { registerTextLayer } from '../../../src/core/viewer/textLayers'
 
 // Page 100pt tall at scale 2.
@@ -247,6 +249,146 @@ describe('Overlay: pen buttons mapped in Settings', () => {
     await fireEvent.pointerDown(svg, mouse())
     expect(ontoolpress).toHaveBeenCalledOnce()
     expect(tool.kinds()).toEqual(['down'])
+  })
+})
+
+describe('Overlay: the pen lasso selection', () => {
+  // Screen box [20, 40, 60, 80]; the rotate handle sits above it at (40, 18) (the bar goes below).
+  const square: ShapeAnnotation = {
+    id: 's', page: 0, sourceRef: null, modifiedAt: 't', author: 'A', kind: 'shape', shape: 'rect',
+    rect: [10, 60, 30, 80], border: null, fill: { color: [0, 1, 0], opacity: 1 },
+  }
+  function mountGroup(props: Record<string, unknown> = {}) {
+    const store = new AnnotationStore()
+    store.load([square])
+    const tool = spy()
+    const penLasso = spy()
+    const ontoolpress = vi.fn()
+    const r = mount({ store, tool: tool.handler, penLasso: penLasso.handler, penGroup: true, selection: ['s'], ontoolpress, ...props })
+    return { ...r, tool, penLasso, ontoolpress }
+  }
+  const on = { clientX: 40, clientY: 60 }
+  const off = { clientX: 150, clientY: 150 }
+  const pen = (over: Record<string, unknown> = {}) => ({ pointerType: 'pen', button: 0, buttons: 1, pointerId: 9, ...on, ...over })
+
+  it('a finger on it moves it with the pen lasso: no scrolling, the tool neither used nor dropped', async () => {
+    const { svg, page, tool, penLasso, ontoolpress } = mountGroup()
+    const down = new PointerEvent('pointerdown', { ...touch(on), bubbles: true, cancelable: true })
+    page.dispatchEvent(down)
+    expect(down.defaultPrevented).toBe(true)
+    expect(touchMovesSelection()).toBe(true)
+    expect(svg.setPointerCapture).toHaveBeenCalledWith(3)
+    await fireEvent.pointerMove(svg, touch({ clientX: 50, clientY: 60 }))
+    await fireEvent.pointerUp(svg, touch({ buttons: 0, clientX: 50, clientY: 60 }))
+    expect(penLasso.kinds()).toEqual(['down', 'move', 'up'])
+    expect(penLasso.events[0][1].pdf).toEqual([20, 70])
+    expect(tool.events).toEqual([])
+    expect(ontoolpress).not.toHaveBeenCalled()
+    expect(touchMovesSelection()).toBe(false)
+  })
+
+  it('also with finger drawing on; a finger elsewhere still goes to the tool', async () => {
+    const { svg, tool, penLasso, ontoolpress } = mountGroup({ drawWithFinger: true })
+    await fireEvent.pointerDown(svg, touch(on))
+    await fireEvent.pointerUp(svg, touch({ buttons: 0, ...on }))
+    expect(penLasso.kinds()).toEqual(['down', 'up'])
+    expect(tool.events).toEqual([])
+    await fireEvent.pointerDown(svg, touch({ pointerId: 4, ...off }))
+    expect(tool.kinds()).toEqual(['down'])
+    expect(ontoolpress).toHaveBeenCalledOnce()
+    expect(touchMovesSelection()).toBe(false)
+  })
+
+  it('a finger on its rotate handle turns it with the pen lasso', async () => {
+    const { svg, penLasso } = mountGroup()
+    await fireEvent.pointerDown(svg, touch({ clientX: 40, clientY: 18 }))
+    expect(penLasso.kinds()).toEqual(['down'])
+  })
+
+  it('the pen tip on it moves it too; outside it the tip draws with the tool', async () => {
+    const { svg, page, tool, penLasso, ontoolpress } = mountGroup()
+    const down = new PointerEvent('pointerdown', { ...pen(), bubbles: true, cancelable: true })
+    page.dispatchEvent(down)
+    expect(down.defaultPrevented).toBe(true)
+    // Only a finger keeps the viewer from scrolling.
+    expect(touchMovesSelection()).toBe(false)
+    await fireEvent.pointerMove(svg, pen({ clientX: 50 }))
+    await fireEvent.pointerUp(svg, pen({ buttons: 0, clientX: 50 }))
+    expect(penLasso.kinds()).toEqual(['down', 'move', 'up'])
+    expect(tool.events).toEqual([])
+    expect(ontoolpress).not.toHaveBeenCalled()
+    await fireEvent.pointerDown(svg, pen(off))
+    expect(tool.kinds()).toEqual(['down'])
+    expect(ontoolpress).toHaveBeenCalledOnce()
+  })
+
+  it("the mouse on it goes to the tool; so does the pen's eraser end", async () => {
+    const penEraser = spy()
+    const { svg, tool, penLasso } = mountGroup({ penEraser: penEraser.handler })
+    await fireEvent.pointerDown(svg, mouse(on))
+    await fireEvent.pointerUp(svg, mouse({ buttons: 0, ...on }))
+    expect(tool.kinds()).toEqual(['down', 'up'])
+    // An eraser end some drivers report as button 0 with buttons bit 32.
+    await fireEvent.pointerDown(svg, eraserEnd({ button: 0, ...on }))
+    expect(penLasso.events).toEqual([])
+    expect(penEraser.kinds()).toEqual(['down'])
+  })
+
+  it("a finger on a selection that is not the pen lasso's is not taken", async () => {
+    const { svg, penLasso } = mountGroup({ penGroup: false })
+    await fireEvent.pointerDown(svg, touch(on))
+    expect(penLasso.events).toEqual([])
+  })
+
+  it('a pinch cancels the move; a palm (pen in range) does not start one', async () => {
+    const { svg, penLasso } = mountGroup()
+    await fireEvent.pointerDown(svg, touch(on))
+    await fireEvent.pointerMove(svg, touch({ clientX: 50, clientY: 60 }))
+    cancelTouchGestures()
+    expect(penLasso.kinds()).toEqual(['down', 'move', 'cancel'])
+    expect(touchMovesSelection()).toBe(false)
+    penHover('pointerover')
+    await fireEvent.pointerDown(svg, touch({ pointerId: 4, ...on }))
+    expect(penLasso.kinds()).toEqual(['down', 'move', 'cancel'])
+  })
+
+  it('hovering it with the pen shows the move cursor (rotate on the handle); elsewhere and with the mouse the tool cursor', async () => {
+    const { svg } = mountGroup()
+    const hover = (over: Record<string, unknown>) => fireEvent.pointerMove(svg, pen({ button: -1, buttons: 0, ...over }))
+    await hover({})
+    expect(svg.style.cursor).toBe('move')
+    await hover({ clientX: 40, clientY: 18 })
+    expect(svg.style.cursor).toBe(ROTATE_CURSOR)
+    await hover(off)
+    expect(svg.style.cursor).toBe('copy')
+    await fireEvent.pointerMove(svg, mouse({ buttons: 0, ...on }))
+    expect(svg.style.cursor).toBe('copy')
+  })
+
+  it("over a selection that is not the pen lasso's (the lasso tool's), only with the lasso button held: move cursor", async () => {
+    const lasso = { ...spy().handler, groupSelection: true }
+    const { svg } = mountGroup({ tool: lasso, penGroup: false, penButtons: { side: 'lasso', end: 'eraser' } })
+    const hover = (over: Record<string, unknown>) => fireEvent.pointerMove(svg, pen({ button: -1, buttons: 0, ...over }))
+    await hover({})
+    expect(svg.style.cursor).toBe('copy')
+    await hover({ buttons: 2 })
+    expect(svg.style.cursor).toBe('move')
+    await hover({ buttons: 2, clientX: 40, clientY: 18 })
+    expect(svg.style.cursor).toBe(ROTATE_CURSOR)
+    await hover({ buttons: 2, ...off })
+    expect(svg.style.cursor).toBe('copy')
+    // The eraser end is mapped to Eraser here.
+    await hover({ buttons: 32 })
+    expect(svg.style.cursor).toBe('copy')
+  })
+
+  it('while the pen lasso moves it, the cursor is the move cursor instead of the lasso crosshair', async () => {
+    const { svg, rerender } = mountGroup({ penButtons: { side: 'lasso', end: 'eraser' } })
+    await fireEvent.pointerDown(svg, pen({ button: 2, buttons: 2 }))
+    expect(svg.style.cursor).toBe('crosshair')
+    // The pen lasso hides what it moves (drawn as previews).
+    await rerender({ hidden: new Set(['s']), previews: [{ ...square, rect: [15, 60, 35, 80] }] })
+    expect(svg.style.cursor).toBe('move')
   })
 })
 

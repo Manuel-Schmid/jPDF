@@ -103,6 +103,14 @@
 
   /** Touch input to ignore: a pen is in range (palm rejection). */
   const isPalm = (e: PointerEvent) => e.pointerType === 'touch' && penNear()
+
+  /** The finger moving the pen lasso's selection on some page (see onPenGroupPress), if any. */
+  let selectionTouch: number | null = null
+
+  /** Whether a finger is moving the pen lasso's selection: it does not scroll the viewer (see Viewer's touchPan). */
+  export function touchMovesSelection(): boolean {
+    return selectionTouch !== null
+  }
 </script>
 
 <script lang="ts">
@@ -121,7 +129,7 @@
   import type { LassoPath, PageFrame, PagePointerEvent, TextEdit, ToolHandler } from '../registry/tools'
   import SelectionBar from './SelectionBar.svelte'
   import { UNMARK_COLOR } from '../../tools/shared/unmark'
-  import { DEFAULT_PEN_BUTTONS, penButtonAction, type PenButtonMap } from '../../tools/rightClick'
+  import { DEFAULT_PEN_BUTTONS, penButton, penButtonAction, type PenButtonMap } from '../../tools/rightClick'
   import { cssColor } from '../../annotations/freetext/screen'
 
   const LASSO_COLOR = cssColor(UNMARK_COLOR)
@@ -134,7 +142,8 @@
   import TextEditor from '../../annotations/freetext/Editor.svelte'
   import {
     frameBounds, frameCentre, grabAt, HANDLE_PILL, HANDLE_PILL_WIDTH, HANDLE_RADIUS, HANDLE_TOLERANCE_PX, handlePoint, handlesFor,
-    isCorner, isRotatable, ROTATE_RADIUS, rotateHandlePoint, selectionFrame, toScreenRect, type Grab, type Handle, type ScreenFrame,
+    inRect, isCorner, isRotatable, ROTATE_CURSOR, ROTATE_RADIUS, rotateHandlePoint, selectionFrame, toScreenRect, type Grab, type Handle,
+    type ScreenFrame,
   } from '../../tools/select/handles'
   import { eraserTool } from '../../tools/eraser'
   import { lassoTool } from '../../tools/lasso'
@@ -465,6 +474,25 @@
   let erasing = $state<Erase>(false)
   const ERASER_CURSOR = eraserTool.cursor!(eraserTool.defaultSettings)
   const LASSO_CURSOR = lassoTool.cursor!({})
+  /**
+   * What a press of the hovering pen would do to the group selection under
+   * it: turn it, move it, or nothing (null). The tip does it on the pen
+   * lasso's selection (see onPenGroupPress), a button mapped to Lasso, held,
+   * on any group selection. Shown as the cursor (see overlayCursor).
+   */
+  let penOver = $state<'rotate' | 'move' | null>(null)
+  /**
+   * The cursor tells what a press does. A pen lasso gesture: the lasso's
+   * crosshair, the move or rotate cursor once it moves or turns the
+   * selection; a pen eraser gesture: the eraser's; the pen hovering a
+   * selection it would move or turn (penOver): move or rotate; else the tool's.
+   */
+  const overlayCursor = $derived.by(() => {
+    if (erasing && isLasso(erasing)) return rotating ? ROTATE_CURSOR : group?.moving ? 'move' : LASSO_CURSOR
+    if (erasing) return ERASER_CURSOR
+    if (penOver) return penOver === 'rotate' ? ROTATE_CURSOR : 'move'
+    return tool ? cursor : undefined
+  })
   /** Elements where a right click keeps its native behaviour (text box editor). */
   const EDITABLE = 'textarea, input, [contenteditable]:not([contenteditable="false"])'
   /**
@@ -506,6 +534,7 @@
       if (buttonTwo(gesture.erase)) guardContextMenu(gesture.erase !== 'right')
       if (activeErase === cancelErase) activeErase = null
     }
+    if (gesture.pointerType === 'touch' && selectionTouch === id) selectionTouch = null
     gesture = null
     lastMove = null
     erasing = false
@@ -570,6 +599,37 @@
       // Pointer already gone; the gesture ends with the next up/cancel.
     }
     handler.onPointerDown?.(pe)
+  }
+
+  /**
+   * A finger or the pen tip on the pen lasso's selection (inside its box, or
+   * on its rotate handle) moves or turns it with the pen lasso, whatever the
+   * tool and whether or not finger drawing is on (capture phase, so it also
+   * works while the overlay passes input through). The press is not
+   * reported (ontoolpress), so the selection stays and the tool does not
+   * change; a finger does not scroll the viewer either (touchMovesSelection).
+   * Outside the selection, and with the mouse, presses go to the tool as
+   * usual; a pinch cancels a finger's move like any touch gesture (cancelTouch).
+   */
+  function onPenGroupPress(e: PointerEvent) {
+    if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return
+    if (!penGroup || !penLasso || !vp || !group || gesture) return
+    // The tip only: the pen's buttons (eraser end, side button) keep their own mapping.
+    if (!isPrimaryPress(e) || penButton(e) || isPalm(e) || onPageUi(e)) return
+    const pe = toPageEvent(e, vp)
+    if (!groupGrabAt(pe.screen)) return
+    e.preventDefault()
+    e.stopPropagation()
+    gesture = { pointerId: e.pointerId, pointerType: e.pointerType, tool: penLasso, last: pe, erase: 'lasso' }
+    if (e.pointerType === 'touch') selectionTouch = e.pointerId
+    // The overlay takes the gesture's moves even while it passes other input through.
+    erasing = 'lasso'
+    try {
+      el.setPointerCapture?.(e.pointerId)
+    } catch {
+      // Pointer already gone; the gesture ends with the next up/cancel.
+    }
+    penLasso.onPointerDown?.(pe)
   }
 
   /**
@@ -722,9 +782,12 @@
     // Over the bar: nothing of the page is under the pointer.
     if (onPageUi(e)) {
       hoverHandle = null
+      penOver = null
       return
     }
     hoverHandle = vp && e.buttons === 0 ? handleUnder(toPageEvent(e, vp).screen) : null
+    const grabs = e.pointerType === 'pen' && ((e.buttons === 0 && penGroup) || lassoButtonHeld(e))
+    penOver = vp && grabs ? groupGrabAt(toPageEvent(e, vp).screen) : null
     if (!tool?.passThroughAt || !vp || e.buttons !== 0) return
     passAt = tool.passThroughAt(toPageEvent(e, vp))
   }
@@ -736,8 +799,27 @@
     return null
   }
 
+  /**
+   * Whether `e` is a hovering pen with a button mapped to Lasso held: the
+   * side button (buttons bit 2, see penButton) or the eraser end (bit 32).
+   */
+  function lassoButtonHeld(e: PointerEvent): boolean {
+    if (e.pointerType !== 'pen' || e.buttons === 0) return false
+    const button = (e.buttons & 32) !== 0 ? 5 : (e.buttons & 2) !== 0 ? 2 : -1
+    const pen = penButtonAction({ pointerType: 'pen', button, buttons: e.buttons }, !!tool?.textSelection?.(), penButtons)
+    return pen?.action === 'lasso'
+  }
+
+  /** What a pen lasso press at `p` (viewport px) does to the group selection: turn, move, or nothing. */
+  function groupGrabAt(p: Point): 'rotate' | 'move' | null {
+    if (!group) return null
+    if (handleUnder(p) === 'rotate') return 'rotate'
+    return inRect(group.rect, p) ? 'move' : null
+  }
+
   function onPageLeave() {
     if (!gesture) hoverHandle = null
+    penOver = null
   }
 
   /** A press that went through to the text layer (not to the overlay or a text box editor). */
@@ -761,6 +843,7 @@
     page.addEventListener('pointerdown', onPagePointerDown)
     // First: a reveal takes the press from every other listener.
     page.addEventListener('pointerdown', onAnnotationViewDown, { capture: true })
+    page.addEventListener('pointerdown', onPenGroupPress, { capture: true })
     page.addEventListener('pointerdown', onPageRightDown, { capture: true })
     page.addEventListener('contextmenu', onContextMenu)
     return () => {
@@ -768,6 +851,7 @@
       page.removeEventListener('pointerleave', onPageLeave)
       page.removeEventListener('pointerdown', onPagePointerDown)
       page.removeEventListener('pointerdown', onAnnotationViewDown, { capture: true })
+      page.removeEventListener('pointerdown', onPenGroupPress, { capture: true })
       page.removeEventListener('pointerdown', onPageRightDown, { capture: true })
       page.removeEventListener('contextmenu', onContextMenu)
     }
@@ -843,7 +927,7 @@
   class="overlay"
   class:interactive={(tool && !passThrough) || !!erasing}
   class:annotations-hidden={annotationView.hidden}
-  style:cursor={erasing ? (isLasso(erasing) ? LASSO_CURSOR : ERASER_CURSOR) : tool ? cursor : undefined}
+  style:cursor={overlayCursor}
   onpointerdown={onPointerDown}
   onpointermove={onPointerMove}
   onpointerup={onPointerUp}

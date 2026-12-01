@@ -104,6 +104,20 @@ export function createLassoHandler(ctx: ToolContext): ToolHandler {
     return grabAt(frame, screenOf(e), HANDLE_TOLERANCE_PX, [], true) === 'rotate' ? { sel, frame } : null
   }
 
+  /**
+   * Whether a press at `e` moves the selection (see onPointerDown): inside the
+   * selection's box, or on a selected annotation (its hit tolerance reaches
+   * past the box). Cheap enough for hover: only the selected annotations are
+   * hit-tested, and only outside the box.
+   */
+  function onSelection(e: PagePointerEvent): boolean {
+    const sel = selectedOn(e.page)
+    const box = groupBounds(sel)
+    if (!box) return false
+    if (inRect(toScreenRect(box, e.vp), screenOf(e))) return true
+    return hitAnnotations(sel, e.pdf, HIT_TOLERANCE_PX / e.vp.scale).length > 0
+  }
+
   /** The targets turned by the drag to `e` around the group's centre; Shift snaps the turn. */
   function turned(g: Turn, e: PagePointerEvent): Annotation[] {
     const c = frameCentre(g.frame)
@@ -176,8 +190,9 @@ export function createLassoHandler(ctx: ToolContext): ToolHandler {
 
     rotatingFrame: () => rotation.frame,
 
+    // The cursor tells what a press does: turn, move, or lasso (the tool's crosshair).
     onHover(e) {
-      ctx.cursor.set(rotateHandleAt(e) ? ROTATE_CURSOR : null)
+      ctx.cursor.set(rotateHandleAt(e) ? ROTATE_CURSOR : onSelection(e) ? 'move' : null)
     },
 
     onPointerDown(e) {
