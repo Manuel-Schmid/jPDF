@@ -16,15 +16,19 @@ function span(text: string, left: number): HTMLSpanElement {
 }
 
 const original = Range.prototype.getClientRects
+/** Client px per character and per line (zoom): 10 and 20 at 100%. */
+let zoom = 1
 
 beforeEach(() => {
+  zoom = 1
   Range.prototype.getClientRects = function (this: Range) {
     const left = Number(this.startContainer.parentElement?.dataset.left ?? 0)
     if (this.collapsed) return [] as unknown as DOMRectList
-    const l = left + this.startOffset * 10
-    const r = left + this.endOffset * 10
+    const l = left + this.startOffset * 10 * zoom
+    const r = left + this.endOffset * 10 * zoom
+    const top = 100 * zoom, bottom = 120 * zoom
     return [
-      { left: l, top: 100, right: r, bottom: 120, width: r - l, height: 20 },
+      { left: l, top, right: r, bottom, width: r - l, height: bottom - top },
     ] as unknown as DOMRectList
   }
 })
@@ -119,5 +123,35 @@ describe('text markup on the real glyph positions', () => {
     const quads = mark(rangeOver(s.firstChild!, 0, 3), el, info)
     const ys = quads.flatMap((q) => [q[1], q[3], q[5], q[7]])
     expect([Math.min(...ys), Math.max(...ys)]).toEqual([885, 895])
+  })
+
+  // Issue #234: pdf.js makes a separate text item (span, then <br>) at each
+  // style change, and the word space between two items is only a gap, not
+  // a character the selection covers.
+  it.each([1, 2])('marks a line split at style changes as one stripe at zoom %d', (z) => {
+    zoom = z
+    const el = document.createElement('div')
+    const a = span('weder', 0)
+    const b = span('vollständig statt', 56 * z)
+    const c = span('gar nicht.', 232 * z)
+    el.append(a, document.createElement('br'), b, document.createElement('br'), c)
+    document.body.append(el)
+    // Client (x, y) maps to PDF (x / z, 1000 - y / z); the real glyphs end a
+    // little before each layout box, so the gaps are ~8 pt wide.
+    const info: TextLayerPage = {
+      page: 0,
+      toPdf: (x, y) => [x / z, 1000 - y / z],
+      toClient: (x, y) => [x * z, (1000 - y) * z],
+      textEdges: (node, start, end) => {
+        const left = Number(node.parentElement?.dataset.left) / z
+        return [
+          [left + start * 10, 900],
+          [left + end * 10 - 2, 900],
+        ]
+      },
+    }
+    const quads = mark(rangeOver(a.firstChild!, 0, 10, c.firstChild!), el, info)
+    expect(quads).toHaveLength(1)
+    expect(xExtent(quads)).toEqual([0, 330])
   })
 })
