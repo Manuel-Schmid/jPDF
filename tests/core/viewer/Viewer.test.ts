@@ -3,7 +3,11 @@ import { tick } from 'svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeRenderDoc } from './fakeDoc'
 
-const mocks = vi.hoisted(() => ({ doc: null as unknown }))
+const mocks = vi.hoisted(() => ({ doc: null as unknown, touchMovesSelection: false }))
+vi.mock('../../../src/core/viewer/Overlay.svelte', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  touchMovesSelection: () => mocks.touchMovesSelection,
+}))
 vi.mock('../../../src/core/ipc/api', () => ({
   openPdf: async () => new ArrayBuffer(8),
   readDocument: async () => ({ annotations: [], explanations: [] }),
@@ -283,6 +287,18 @@ describe('Viewer', () => {
     dispatchTouch('touchend', [])
     penEvent('pointerup', { button: 0, buttons: 0 })
     penEvent('pointerout', { relatedTarget: null })
+
+    // 5. A finger moving the pen lasso's selection (its pointerdown came first) does not pan.
+    mocks.touchMovesSelection = true
+    try {
+      dispatchTouch('touchstart', [{ identifier: 6, clientX: 200, clientY: 200, touchType: 'direct' }])
+      expect(dispatchTouch('touchmove', [{ identifier: 6, clientX: 150, clientY: 120, touchType: 'direct' }]).defaultPrevented).toBe(false)
+      expect(viewer.scrollLeft).toBe(80)
+      expect(viewer.scrollTop).toBe(155)
+      dispatchTouch('touchend', [])
+    } finally {
+      mocks.touchMovesSelection = false
+    }
 
     unmount()
     await session.dispose()
