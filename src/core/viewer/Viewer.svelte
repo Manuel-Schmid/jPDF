@@ -31,6 +31,7 @@
     penGroup = false,
     ontoolpress,
     onpagemenu,
+    onpageclick,
     cursor,
     toolPreview = null,
     toolPagePreviews = [],
@@ -59,6 +60,8 @@
     ontoolpress?: () => void
     /** Right-click without the temporary eraser: open the page menu (page 0-based, client coordinates, the point on the page). */
     onpagemenu?: (page: number, clientX: number, clientY: number, at?: PageMenuPoint) => void
+    /** A stationary left click on a page (see Overlay's onpageclick). */
+    onpageclick?: (page: number, at: PageMenuPoint) => void
     cursor?: string
     /** The tool's live, uncommitted annotation, drawn on its page. */
     toolPreview?: Annotation | null
@@ -572,6 +575,7 @@
             {penButtons}
             {ontoolpress}
             {onpagemenu}
+            {onpageclick}
             {frames}
             rescrollMoves={!!crossDrag}
             {onstyle}

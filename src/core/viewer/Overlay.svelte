@@ -179,6 +179,7 @@
     selection = [],
     viewport,
     onpagemenu,
+    onpageclick,
     frames,
     rescrollMoves = false,
     onstyle,
@@ -240,6 +241,12 @@
      * open the page menu for this page (0-based) at client coordinates.
      */
     onpagemenu?: (page: number, clientX: number, clientY: number, at?: PageMenuPoint) => void
+    /**
+     * A stationary left click (pen tip, finger) anywhere on this page (0-based):
+     * on blank space, text or an annotation, whatever the tool; not on page UI
+     * or in a text box editor. Where the select tool's Ctrl+V pastes next.
+     */
+    onpageclick?: (page: number, at: PageMenuPoint) => void
     /** Registry of mounted pages' frames (see SessionToolState.frames): this page registers itself. */
     frames?: Map<number, () => PageFrame | null>
     /**
@@ -838,9 +845,35 @@
     passAt = tool.passThroughAt(pe)
   }
 
+  /** Travel (client px) up to which a press and its release still count as a click (onpageclick). */
+  const CLICK_SLOP_PX = 3
+  /** A left press that may become a click (onpageclick). */
+  let clickPress: { id: number; x: number; y: number } | null = null
+
+  function onClickDown(e: PointerEvent) {
+    clickPress = null
+    if (!onpageclick || !isPrimaryPress(e) || eraseKind(e) !== false || isPalm(e) || onPageUi(e)) return
+    if (e.target instanceof Element && e.target.closest(EDITABLE)) return
+    clickPress = { id: e.pointerId, x: e.clientX, y: e.clientY }
+  }
+
+  function onClickUp(e: PointerEvent) {
+    const p = clickPress
+    clickPress = null
+    if (!p || p.id !== e.pointerId || !vp || !onpageclick) return
+    if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > CLICK_SLOP_PX) return
+    onpageclick(pageNumber - 1, { pdf: clientToPdf(e.clientX, e.clientY, vp), vp })
+  }
+
+  const dropClick = () => (clickPress = null)
+
   $effect(() => {
     const page = el.parentElement
     if (!page) return
+    // Only watches: never stops or changes the press (a reveal in memory mode stops it first).
+    page.addEventListener('pointerdown', onClickDown, { capture: true })
+    page.addEventListener('pointerup', onClickUp, { capture: true })
+    page.addEventListener('pointercancel', dropClick, { capture: true })
     page.addEventListener('pointermove', onHover)
     page.addEventListener('pointerleave', onPageLeave)
     page.addEventListener('pointerdown', onPagePointerDown)
@@ -850,6 +883,9 @@
     page.addEventListener('pointerdown', onPageRightDown, { capture: true })
     page.addEventListener('contextmenu', onContextMenu)
     return () => {
+      page.removeEventListener('pointerdown', onClickDown, { capture: true })
+      page.removeEventListener('pointerup', onClickUp, { capture: true })
+      page.removeEventListener('pointercancel', dropClick, { capture: true })
       page.removeEventListener('pointermove', onHover)
       page.removeEventListener('pointerleave', onPageLeave)
       page.removeEventListener('pointerdown', onPagePointerDown)

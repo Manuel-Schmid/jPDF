@@ -20,11 +20,15 @@ export interface PageMenuActions {
   removeExplanation?(i: number): void
 }
 
-/** Pasting the clipboard image onto the page ("Insert image"). */
+/** Pasting onto the page: the clipboard image ("Insert image") and copied annotations ("Paste annotation"). */
 export interface PageMenuPaste {
   /** The clipboard image read when the menu opened; null while unknown or when there is none. */
   image: ClipboardImage | null
   insert(image: ClipboardImage): void | Promise<void>
+  /** Annotations a paste would add (copied or cut in the app, still current); the item shows only when > 0. */
+  annotations?: number
+  /** Pastes them where the page was right-clicked. */
+  pasteAnnotations?(): void | Promise<unknown>
 }
 
 /** Flattening annotations of the page into its content (on the next save). */
@@ -88,6 +92,10 @@ export interface PageMenuSelection {
   /** Number of selected annotations. */
   count: number
   duplicate(): void | Promise<unknown>
+  /** Copies the selection to the app's clipboard (Ctrl+C). */
+  copy(): void | Promise<unknown>
+  /** Copies the selection, then deletes it (Ctrl+X). */
+  cut(): void | Promise<unknown>
   /** Changes the selection's stacking order; its item is disabled while `canRestack(how)` is false. */
   restack(how: ZOrder): void | Promise<unknown>
   canRestack(how: ZOrder): boolean
@@ -106,7 +114,9 @@ const Z_ORDER_ITEMS: { how: ZOrder; icon: MenuItem['icon'] }[] = [
  * Items of the page context menu (right-click with select, lasso or
  * the text-selection marker) for `page` (1-based) of the document `actions`
  * belongs to. Each operation is one undo step. "Insert image" pastes the
- * clipboard image (`paste`); it is disabled while there is none. With
+ * clipboard image (`paste`); it is disabled while there is none. "Paste
+ * annotation" pastes copied annotations where the page was clicked, while
+ * there are any. With
  * `flatten`, the selection or all annotations of the page can be flattened.
  * With `selection` (the click was on it), its actions come first, then a
  * divider, then the page actions ("Flatten selection" is then left out).
@@ -163,6 +173,8 @@ export function pageMenuItems(
     ? []
     : [
         { label: what('Duplicate'), icon: actionIcons.duplicate, run: attempt('duplicate the selection on', selection.duplicate, 'Could not duplicate') },
+        { label: what('Copy'), icon: actionIcons.copy, run: attempt('copy the selection on', selection.copy, 'Could not copy') },
+        { label: what('Cut'), icon: actionIcons.cut, run: attempt('cut the selection on', selection.cut, 'Could not cut') },
         ...Z_ORDER_ITEMS.map(({ how, icon }, k) => ({
           label: Z_ORDER_LABELS[how],
           icon,
@@ -198,6 +210,7 @@ export function pageMenuItems(
         'Could not insert the image',
       ),
     },
+    ...pasteItems(attempt, paste),
     {
       label: `Insert empty page after page ${page}`,
       icon: actionIcons.insertPage,
@@ -250,6 +263,21 @@ function explanationItems(
           run: attempt('add an explanation to', () => addExplanation.call(actions, i), 'Could not add an explanation'),
         },
       ]
+}
+
+/** "Paste annotation" or "Paste N annotations", while copied annotations can be pasted. */
+function pasteItems(
+  attempt: (what: string, op: () => void | Promise<unknown>, failure?: string) => () => void,
+  paste?: PageMenuPaste,
+): MenuItem[] {
+  const n = paste?.annotations ?? 0
+  const run = paste?.pasteAnnotations
+  if (n === 0 || !run) return []
+  return [{
+    label: n === 1 ? 'Paste annotation' : `Paste ${n} annotations`,
+    icon: actionIcons.paste,
+    run: attempt('paste annotations on', () => run.call(paste), 'Could not paste'),
+  }]
 }
 
 /** "Copy page N" and, while the clipboard has pages, "Paste page after page N". */

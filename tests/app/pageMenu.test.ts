@@ -162,6 +162,29 @@ describe('pageMenuItems', () => {
     expect(Object.values(a).filter((f) => typeof f === 'function' && 'mock' in f && f.mock.calls.length)).toEqual([])
   })
 
+  it('offers "Paste annotation" after Insert image only while annotations can be pasted', () => {
+    const insert = vi.fn()
+    const labels = (paste: Parameters<typeof pageMenuItems>[2]) => pageMenuItems(2, actions(), paste).map((i) => i.label)
+    expect(labels({ image: null, insert, annotations: 0, pasteAnnotations: vi.fn() })).not.toContain('Paste annotation')
+    expect(labels({ image: null, insert, annotations: 1, pasteAnnotations: vi.fn() }).slice(0, 2)).toEqual(['Insert image', 'Paste annotation'])
+    expect(labels({ image: null, insert, annotations: 3, pasteAnnotations: vi.fn() })).toContain('Paste 3 annotations')
+  })
+
+  it('"Paste annotation" pastes, and reports a failure with a toast', async () => {
+    const pasteAnnotations = vi.fn()
+    const i = item(pageMenuItems(1, actions(), { image: null, insert: vi.fn(), annotations: 1, pasteAnnotations }), 'Paste annotation')
+    expect(i.icon).toBe(actionIcons.paste)
+    i.run()
+    expect(pasteAnnotations).toHaveBeenCalledOnce()
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const failing = vi.fn(() => {
+      throw new Error('boom')
+    })
+    item(pageMenuItems(1, actions(), { image: null, insert: vi.fn(), annotations: 1, pasteAnnotations: failing }), 'Paste annotation').run()
+    await vi.waitFor(() => expect(toasts.items.at(-1)?.message).toBe('Could not paste'))
+    err.mockRestore()
+  })
+
   it('reports a failed insert with a toast', async () => {
     const insert = vi.fn(async () => {
       throw new Error('boom')
@@ -250,7 +273,7 @@ describe('pageFlatten', () => {
 
 describe('pageMenuItems for a right-clicked selection', () => {
   const selection = (count: number, canRestack = (_how: ZOrder) => true) => ({
-    count, duplicate: vi.fn(), restack: vi.fn(), canRestack, flatten: vi.fn(), delete: vi.fn(),
+    count, duplicate: vi.fn(), copy: vi.fn(), cut: vi.fn(), restack: vi.fn(), canRestack, flatten: vi.fn(), delete: vi.fn(),
   })
   const flatten = { selected: 1, onPage: 2, flattenSelection: vi.fn(), flattenPage: vi.fn() }
 
@@ -258,6 +281,8 @@ describe('pageMenuItems for a right-clicked selection', () => {
     const items = pageMenuItems(2, actions(), undefined, flatten, selection(1))
     expect(items.map((i) => i.label)).toEqual([
       'Duplicate',
+      'Copy',
+      'Cut',
       'Bring to front',
       'Bring forward',
       'Send backward',
@@ -275,6 +300,8 @@ describe('pageMenuItems for a right-clicked selection', () => {
     expect(items.filter((i) => i.separatorBefore).map((i) => i.label)).toEqual(['Bring to front', 'Flatten', 'Insert image'])
     expect(item(items, 'Delete').danger).toBe(true)
     expect(item(items, 'Duplicate').icon).toBe(actionIcons.duplicate)
+    expect(item(items, 'Copy').icon).toBe(actionIcons.copy)
+    expect(item(items, 'Cut').icon).toBe(actionIcons.cut)
     expect(item(items, 'Flatten').icon).toBe(actionIcons.flatten)
     expect(item(items, 'Delete').icon).toBe(actionIcons.delete)
   })
@@ -283,9 +310,11 @@ describe('pageMenuItems for a right-clicked selection', () => {
     const s = selection(3)
     const items = pageMenuItems(1, actions(), undefined, undefined, s)
     item(items, 'Duplicate 3 annotations').run()
+    item(items, 'Copy 3 annotations').run()
+    item(items, 'Cut 3 annotations').run()
     item(items, 'Flatten 3 annotations').run()
     item(items, 'Delete 3 annotations').run()
-    expect([s.duplicate, s.flatten, s.delete].map((f) => f.mock.calls.length)).toEqual([1, 1, 1])
+    expect([s.duplicate, s.copy, s.cut, s.flatten, s.delete].map((f) => f.mock.calls.length)).toEqual([1, 1, 1, 1, 1])
   })
 
   it('restacks the selection; an order change that would move nothing is disabled', () => {
