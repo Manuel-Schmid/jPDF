@@ -182,7 +182,7 @@ function isValid(v: unknown): v is Settings {
 }
 
 /** Tools that were merged into another one: their saved instances become that tool. */
-const RETIRED_TOOLS: Record<string, string> = {
+export const RETIRED_TOOLS: Record<string, string> = {
   // The select tool pans by dragging blank space.
   hand: 'select',
 }
