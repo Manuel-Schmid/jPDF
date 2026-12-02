@@ -188,7 +188,7 @@ describe('Overlay as a colour source', () => {
     const onPointerDown = vi.fn()
     const tool: ToolHandler = { onPointerDown }
     const r = render(Overlay, { props: { pageNumber: 1, scale: 2, store, viewport: vp, tool } })
-    const svg = r.container.querySelector('svg')!
+    const svg = r.container.querySelector('svg.overlay')!
     svg.getBoundingClientRect = () => rectOf(0, 0, 200, 200)
     svg.setPointerCapture = vi.fn()
     return { svg, onPointerDown }

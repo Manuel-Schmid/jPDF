@@ -43,7 +43,7 @@ function spyTool(): ToolHandler & { downs: number } {
 
 function mount(props: Record<string, unknown> = {}, store = new AnnotationStore()) {
   const r = render(Overlay, { props: { pageNumber: 1, scale: 2, store, viewport: vp, ...props } })
-  const svg = r.container.querySelector('svg')!
+  const svg = r.container.querySelector('svg.overlay')!
   svg.getBoundingClientRect = () => ({ left: 0, top: 0, width: 200, height: 200, right: 200, bottom: 200, x: 0, y: 0 }) as DOMRect
   svg.setPointerCapture = vi.fn()
   return { ...r, svg, page: svg.parentElement! }
@@ -191,7 +191,7 @@ describe('memory mode', () => {
     flushSync()
     expect(container.querySelector('[data-reveal="h1"]')).toBeNull()
     // Revealed: the next press is the tool's again.
-    await fireEvent.pointerDown(container.querySelector('svg')!, left)
+    await fireEvent.pointerDown(container.querySelector('svg.overlay')!, left)
     expect(tool.downs).toBe(1)
   })
 })
