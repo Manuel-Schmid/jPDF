@@ -248,15 +248,20 @@ pub fn home_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// [`find`] against the real environment, then (for Claude, without a custom
-/// path) the copy inside the Claude desktop app ([`find_in_desktop_app`]).
+/// [`find`] against the real environment, then (without a custom path) the
+/// copy inside the Claude desktop app ([`find_in_desktop_app`]) for Claude,
+/// or the Codex home's packages ([`find_in_codex_packages`]) for Codex.
 pub fn find_default(kind: CliKind, custom: &str) -> Option<Program> {
     let path = std::env::var_os("PATH");
     let home = home_dir();
     let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
     find(kind, custom, path.as_deref(), home.as_deref(), appdata.as_deref()).or_else(|| {
-        if kind != CliKind::Claude || !custom.trim().is_empty() {
+        if !custom.trim().is_empty() {
             return None;
+        }
+        if kind == CliKind::Codex {
+            let codex_home = codex_home(std::env::var_os("CODEX_HOME").as_deref(), home.as_deref())?;
+            return find_in_codex_packages(&codex_home);
         }
         if cfg!(windows) {
             let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)?;
@@ -320,6 +325,35 @@ pub fn find_in_mac_desktop_app(home: &Path) -> Option<Program> {
     newest_versions_first(subdirs(&root)).iter().find_map(|v| {
         let exe = v.join("claude.app").join("Contents").join("MacOS").join("claude");
         is_runnable(&exe).then(|| Program { exe, prefix_args: vec![] })
+    })
+}
+
+/// Codex's own folder: `CODEX_HOME` when set, else `~/.codex`.
+fn codex_home(env: Option<&OsStr>, home: Option<&Path>) -> Option<PathBuf> {
+    match env.filter(|e| !e.is_empty()) {
+        Some(e) => Some(PathBuf::from(e)),
+        None => home.map(|h| h.join(".codex")),
+    }
+}
+
+/// Codex as OpenAI's standalone installer and the Codex desktop app ship it:
+/// `<codex home>/packages/standalone/current/bin/codex(.exe)` (the
+/// installer; it puts a link to that folder on the user PATH, which an
+/// already running JuliePDF doesn't see) and
+/// `<codex home>/packages/app-server-daemon/current/bin/codex(.exe)` (the
+/// desktop app, which puts nothing on PATH). `current` is a link to the
+/// selected release and moves with each Codex update, so it is looked up
+/// each time; the standalone copy is the one installed as a CLI, so it wins.
+pub fn find_in_codex_packages(codex_home: &Path) -> Option<Program> {
+    let names = file_names(base_name(CliKind::Codex));
+    ["standalone", "app-server-daemon"].iter().find_map(|variant| {
+        let bin = codex_home.join("packages").join(variant).join("current").join("bin");
+        names
+            .iter()
+            .map(|n| bin.join(n))
+            // Only the binary: these packages never hold an npm shim.
+            .find(|exe| exe.extension().is_none_or(|e| e.eq_ignore_ascii_case("exe")) && is_runnable(exe))
+            .map(|exe| Program { exe, prefix_args: vec![] })
     })
 }
 
@@ -701,6 +735,38 @@ mod tests {
         assert!(find_in_mac_desktop_app(&t.0).is_none());
         fs::create_dir_all(t.0.join("Library/Application Support/Claude/claude-code/2.1.247")).unwrap();
         assert!(find_in_mac_desktop_app(&t.0).is_none());
+    }
+
+    #[test]
+    fn finds_codex_in_its_packages_standalone_first() {
+        let t = Tmp::new();
+        let exe = if cfg!(windows) { "codex.exe" } else { "codex" };
+        // The Codex desktop app's copy (a daemon-only install).
+        let daemon = touch_runnable(&t, &format!("packages/app-server-daemon/current/bin/{exe}"));
+        let p = find_in_codex_packages(&t.0).unwrap();
+        assert_eq!(p, Program { exe: daemon, prefix_args: vec![] });
+        // The standalone installer's copy wins: it is the one the user installed as a CLI.
+        let standalone = touch_runnable(&t, &format!("packages/standalone/current/bin/{exe}"));
+        assert_eq!(find_in_codex_packages(&t.0).unwrap().exe, standalone);
+    }
+
+    #[test]
+    fn no_codex_packages_means_none() {
+        let t = Tmp::new();
+        assert!(find_in_codex_packages(&t.0).is_none());
+        // A release folder without the selected `current`, or without the binary.
+        touch_runnable(&t, "packages/standalone/releases/0.172.0/bin/codex.exe");
+        fs::create_dir_all(t.0.join("packages/app-server-daemon/current/bin")).unwrap();
+        assert!(find_in_codex_packages(&t.0).is_none());
+    }
+
+    #[test]
+    fn codex_home_honours_the_env_override() {
+        let home = Path::new("/h");
+        assert_eq!(codex_home(None, Some(home)), Some(home.join(".codex")));
+        assert_eq!(codex_home(Some(OsStr::new("")), Some(home)), Some(home.join(".codex")));
+        assert_eq!(codex_home(Some(OsStr::new("/c")), Some(home)), Some(PathBuf::from("/c")));
+        assert_eq!(codex_home(None, None), None);
     }
 
     #[test]
