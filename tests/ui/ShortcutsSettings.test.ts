@@ -78,7 +78,10 @@ describe('ShortcutsSettings', () => {
   })
 })
 
-describe('ShortcutsSettings editing', () => {
+// Each test renders the whole list and clicks through it: alone well under a
+// second, but on a loaded machine (the full suite in parallel) a test could
+// pass vitest's 5 s default and fail at random.
+describe('ShortcutsSettings editing', { timeout: 15_000 }, () => {
   const pen = [{ type: 'pen', displayName: 'Pen', shortcut: 'P' }]
 
   it('records a key and saves it as a change', async () => {
