@@ -178,21 +178,63 @@ export function pageLeft(l: Layout, i: number, containerW: number): number {
   return (contentWidth(l, containerW) - l.widths[i]) / 2;
 }
 
-export function zoomAround(
-  l0: Layout, l1: Layout, s0: number, s1: number,
-  anchor: { x: number; y: number }, scroll: { top: number; left: number }, containerW: number,
-): { top: number; left: number } {
-  if (l0.tops.length === 0 || l1.tops.length === 0) return { top: scroll.top, left: scroll.left };
-  const cx = scroll.left + anchor.x;
-  const cy = scroll.top + anchor.y;
+/**
+ * Where the content point (cx, cy) of `l0` (zoom s0) lies in `l1` (zoom s1):
+ * the same spot of the same page. Both layouts must have pages.
+ */
+function zoomPoint(
+  l0: Layout, l1: Layout, s0: number, s1: number, cx: number, cy: number, containerW: number,
+): { x: number; y: number } {
   const i = pageAt(l0, cy);
   const offX = (cx - pageLeft(l0, i, containerW)) / s0;
-  const nx = pageLeft(l1, i, containerW) + offX * s1;
+  const x = pageLeft(l1, i, containerW) + offX * s1;
   // Below the page (on its field, which does not scale): keep the distance
   // from the page's bottom edge.
   const bottom0 = l0.tops[i] + l0.heights[i];
-  const ny = cy > bottom0
+  const y = cy > bottom0
     ? l1.tops[i] + l1.heights[i] + (cy - bottom0)
     : l1.tops[i] + ((cy - l0.tops[i]) / s0) * s1;
-  return { top: Math.max(0, ny - anchor.y), left: Math.max(0, nx - anchor.x) };
+  return { x, y };
+}
+
+/**
+ * Scroll position in `l1` (zoom s1) that puts the content under `anchor`
+ * (viewport coordinates) in `l0` at `scroll` under `toAnchor` (default: the
+ * same spot, a plain zoom). A touchscreen pinch passes where its fingers
+ * ended up, so the zoom also pans with them.
+ */
+export function zoomAround(
+  l0: Layout, l1: Layout, s0: number, s1: number,
+  anchor: { x: number; y: number }, scroll: { top: number; left: number }, containerW: number,
+  toAnchor: { x: number; y: number } = anchor,
+): { top: number; left: number } {
+  if (l0.tops.length === 0 || l1.tops.length === 0) return { top: scroll.top, left: scroll.left };
+  const p = zoomPoint(l0, l1, s0, s1, scroll.left + anchor.x, scroll.top + anchor.y, containerW);
+  return { top: Math.max(0, p.y - toAnchor.y), left: Math.max(0, p.x - toAnchor.x) };
+}
+
+/**
+ * Clamps a touchscreen pinch's pan (how far its fingers' midpoint moved from
+ * `anchor`, where it started) so the zoom committed with zoomAround(…,
+ * anchor + pan) stays inside the scrollable range of `l1`, the layout at the
+ * pinch's zoom. The live preview pans by the clamped amount, so it stops at
+ * the zoomed document's edges and lifting the fingers never snaps. Where `l1`
+ * has no room to scroll (a page narrower than the view), the pan is the one
+ * that shows `l1` as it will be, centred.
+ */
+export function clampPinchPan(
+  l0: Layout, l1: Layout, s0: number, s1: number,
+  anchor: { x: number; y: number }, scroll: { top: number; left: number },
+  containerW: number, containerH: number, pan: { x: number; y: number },
+): { x: number; y: number } {
+  if (l0.tops.length === 0 || l1.tops.length === 0) return { x: 0, y: 0 };
+  const p = zoomPoint(l0, l1, s0, s1, scroll.left + anchor.x, scroll.top + anchor.y, containerW);
+  const maxLeft = Math.max(0, contentWidth(l1, containerW) - containerW);
+  const maxTop = Math.max(0, l1.totalHeight - containerH);
+  // Committed scroll = p - anchor - pan, which must lie in [0, max].
+  const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+  return {
+    x: clamp(pan.x, p.x - anchor.x - maxLeft, p.x - anchor.x),
+    y: clamp(pan.y, p.y - anchor.y - maxTop, p.y - anchor.y),
+  };
 }

@@ -1,7 +1,7 @@
 import { SvelteSet } from 'svelte/reactivity'
 import { openPdf, readDocument, type DocumentData } from '../ipc/api'
 import {
-  anchorShift, centredScroll, clampScale, computeLayout, contentWidth, fitPageScale, fitWidthScale, flipTransform, initialScale,
+  anchorShift, centredScroll, clampPinchPan, clampScale, computeLayout, contentWidth, fitPageScale, fitWidthScale, flipTransform, initialScale,
   pageAt, pageFullyVisible, pageLeft, zoomAround, PAGE_GAP, type Layout,
 } from '../viewer/layout'
 import { loadPdf, type PdfDoc } from '../viewer/pdfEngine'
@@ -452,19 +452,34 @@ export class DocumentSession {
 
   /**
    * Zooms to `scale` (clamped) keeping the content point under `anchor`
-   * (viewport coordinates, default: viewport centre) fixed on screen.
+   * (viewport coordinates, default: viewport centre) fixed on screen, or
+   * moving it to `toAnchor` (a touchscreen pinch that also panned).
    */
-  zoomTo(scale: number, anchor?: { x: number; y: number }): void {
+  zoomTo(scale: number, anchor?: { x: number; y: number }, toAnchor?: { x: number; y: number }): void {
     const s1 = clampScale(scale)
-    if (s1 === this.scale) return
     const a = anchor ?? { x: this.viewportW / 2, y: this.viewportH / 2 }
-    const l1 = computeLayout(this.pageSizes, s1, this.fieldExtras)
+    const to = toAnchor ?? a
+    if (s1 === this.scale && to.x === a.x && to.y === a.y) return
+    const l1 = s1 === this.scale ? this.layout : computeLayout(this.pageSizes, s1, this.fieldExtras)
     const pos = zoomAround(
       this.layout, l1, this.scale, s1, a,
-      { top: this.scrollTop, left: this.scrollLeft }, this.viewportW,
+      { top: this.scrollTop, left: this.scrollLeft }, this.viewportW, to,
     )
     this.scale = s1
     this.setScroll(pos.top, pos.left)
+  }
+
+  /**
+   * A touchscreen pinch's pan, clamped so that zooming to `scale` with it
+   * stays inside the scrollable range (see clampPinchPan).
+   */
+  clampPinchPan(scale: number, anchor: { x: number; y: number }, pan: { x: number; y: number }): { x: number; y: number } {
+    const s1 = clampScale(scale)
+    const l1 = s1 === this.scale ? this.layout : computeLayout(this.pageSizes, s1, this.fieldExtras)
+    return clampPinchPan(
+      this.layout, l1, this.scale, s1, anchor,
+      { top: this.scrollTop, left: this.scrollLeft }, this.viewportW, this.viewportH, pan,
+    )
   }
 
   fitWidth(): void {
