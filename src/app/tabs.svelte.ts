@@ -29,15 +29,23 @@ export class TabsStore {
     return this.sessions.find((x) => x.path.toLowerCase() === key)
   }
 
-  add(s: DocumentSession): void {
+  /**
+   * Adds a tab at index `at` of the strip (default: the end) and, unless
+   * `activate` is false, makes it active (a tab reopened in the background
+   * leaves the focus where it is). A file already open is activated instead
+   * (when `activate`) and the new session dropped; returns false then.
+   */
+  add(s: DocumentSession, at: number | null = null, activate = true): boolean {
     const existing = this.findByPath(s.path)
     if (existing) {
-      this.activeId = existing.id
+      if (activate) this.activeId = existing.id
       if (existing !== s) void s.dispose()
-      return
+      return false
     }
-    this.sessions.push(s)
-    this.activeId = s.id
+    if (at === null) this.sessions.push(s)
+    else this.sessions.splice(Math.max(0, Math.min(at, this.sessions.length)), 0, s)
+    if (activate || this.activeId === null) this.activeId = s.id
+    return true
   }
 
   /** Closes a tab once the close guard allows it; false if it stays open. */

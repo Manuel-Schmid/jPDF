@@ -21,7 +21,8 @@ export const MAX_REMEMBERED_VIEWS = 50
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 
-function readView(v: unknown): RememberedView | null {
+/** A stored view, or null when malformed. */
+export function readView(v: unknown): RememberedView | null {
   if (typeof v !== 'object' || v === null) return null
   const o = v as Record<string, unknown>
   if (typeof o.path !== 'string' || o.path === '') return null

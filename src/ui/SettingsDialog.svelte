@@ -90,7 +90,7 @@
     { value: 'start', label: 'First page' },
   ]
 
-  const fingerDrawOptions: { value: 'off' | 'on'; label: string }[] = [
+  const onOffOptions: { value: 'off' | 'on'; label: string }[] = [
     { value: 'off', label: 'Off' },
     { value: 'on', label: 'On' },
   ]
@@ -242,11 +242,23 @@
       {:else if category === 'files'}
         <div class="row">
           <div class="text">
-            <span class="label">Reopen files</span>
+            <span class="label">Restore tabs on start</span>
+            <span class="hint">Reopens the files that were open when JuliePDF closed. After an update they always reopen.</span>
+          </div>
+          <Segmented
+            label="Restore tabs on start"
+            options={onOffOptions}
+            value={store.data.preferences.restoreTabs ? 'on' : 'off'}
+            onchange={(v) => store.setPreference('restoreTabs', v === 'on')}
+          />
+        </div>
+        <div class="row">
+          <div class="text">
+            <span class="label">Open files at</span>
             <span class="hint">The page a file opens on.</span>
           </div>
           <Segmented
-            label="Reopen files"
+            label="Open files at"
             options={reopenOptions}
             value={store.data.preferences.reopenAt}
             onchange={(v) => store.setPreference('reopenAt', v)}
@@ -278,7 +290,7 @@
           </div>
           <Segmented
             label="Draw with finger"
-            options={fingerDrawOptions}
+            options={onOffOptions}
             value={store.data.preferences.drawWithFinger ? 'on' : 'off'}
             onchange={(v) => store.setPreference('drawWithFinger', v === 'on')}
           />

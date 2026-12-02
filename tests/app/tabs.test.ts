@@ -21,6 +21,24 @@ describe('TabsStore', () => {
     expect(t.sessions).toHaveLength(2)
   })
 
+  it('add can insert at an index without taking the focus (a tab reopened in the background)', () => {
+    const t = new TabsStore()
+    const a = fake('C:\a.pdf')
+    const b = fake('C:\b.pdf')
+    const c = fake('C:\c.pdf')
+    expect(t.add(b, null, false)).toBe(true)
+    // The first tab becomes active even in the background: something must be.
+    expect(t.activeId).toBe(b.id)
+    t.add(a, 0, false)
+    t.add(c, 9, false)
+    expect(t.sessions.map((s) => s.path)).toEqual(['C:\a.pdf', 'C:\b.pdf', 'C:\c.pdf'])
+    expect(t.activeId).toBe(b.id)
+    const dup = fake('c:\A.PDF')
+    expect(t.add(dup, null, false)).toBe(false)
+    expect(t.activeId).toBe(b.id)
+    expect(dup.dispose).toHaveBeenCalled()
+  })
+
   it('add same path twice activates existing, keeps one tab', () => {
     const t = new TabsStore()
     const a = fake('C:\\a.pdf')

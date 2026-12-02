@@ -118,7 +118,12 @@ export async function pickAndOpen(): Promise<void> {
   await openFiles(Array.isArray(picked) ? picked : [picked])
 }
 
-export function initFileOpening(open: OpenHandler): () => void {
+/**
+ * Starts opening dropped files, launch files and files handed over later.
+ * The launch files wait for `launchReady` (the first reopened tab at
+ * startup), so they open after it and end up active.
+ */
+export function initFileOpening(open: OpenHandler, launchReady: Promise<unknown> = Promise.resolve()): () => void {
   openHandler = open
   let disposed = false
   const unlisteners: Array<() => void> = []
@@ -139,7 +144,7 @@ export function initFileOpening(open: OpenHandler): () => void {
   const listening = listen<string[]>('open-files', (e) => void openFiles(e.payload))
   track(listening)
   void listening.then(() => {
-    if (!disposed) void getLaunchFiles().then((files) => openFiles(files))
+    if (!disposed) void Promise.all([getLaunchFiles(), launchReady]).then(([files]) => openFiles(files))
   })
 
   return () => {

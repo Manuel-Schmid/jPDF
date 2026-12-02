@@ -12,7 +12,7 @@ export type Theme = (typeof THEMES)[number]
 export const TOOLBAR_POSITIONS = ['right', 'left', 'top', 'bottom'] as const
 export type ToolbarPosition = (typeof TOOLBAR_POSITIONS)[number]
 
-/** Where a reopened file opens: where it was left (the default) or at its first page. */
+/** Where a file opens again (Settings → Files → Open files at): where it was left (the default) or at its first page. */
 export const REOPEN_AT = ['last', 'start'] as const
 export type ReopenAt = (typeof REOPEN_AT)[number]
 
@@ -104,6 +104,8 @@ export const PREFERENCES = {
   theme: oneOf(THEMES, 'dark'),
   toolbarPosition: oneOf(TOOLBAR_POSITIONS, 'right'),
   reopenAt: oneOf(REOPEN_AT, 'last'),
+  /** Reopen the tabs open at the last quit when JuliePDF starts (Settings → Files; after an update they always reopen). */
+  restoreTabs: flag(false),
   pageColors: oneOf(PAGE_COLORS, 'original'),
   /** Whether the page thumbnail sidebar is open (toggled from the status bar, Ctrl+B or F4, not the dialog). */
   thumbnails: flag(false),

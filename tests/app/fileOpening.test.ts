@@ -65,6 +65,19 @@ describe('fileOpening', () => {
     dispose()
   })
 
+  it('the launch files wait for launchReady (the first reopened tab), so they open after it', async () => {
+    h.launch = ['l.pdf']
+    let ready!: () => void
+    const open = vi.fn(async () => {})
+    const dispose = initFileOpening(open, new Promise<void>((r) => (ready = r)))
+    await flush()
+    expect(open).not.toHaveBeenCalled()
+    ready()
+    await flush()
+    expect(open).toHaveBeenCalledWith('l.pdf')
+    dispose()
+  })
+
   it('pdfPaths keeps only .pdf files, case-insensitively', () => {
     expect(pdfPaths(['a.pdf', 'B.PDF', 'c.txt', 'd.pdf.exe', 'e.Pdf'])).toEqual([
       'a.pdf',

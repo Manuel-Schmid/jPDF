@@ -4,6 +4,7 @@ import { defaultPreferences, readPreferences, type Preferences } from './prefere
 import type { RGB } from '../session/model'
 import { TOOL_PRESETS, presetSettings, type ToolPreset } from './toolPresets'
 import { findView, readViews, withView, type RememberedView } from './viewMemory'
+import { readOpenTabs, type OpenTabs } from './openTabs'
 import { readRecentFiles, withRecentFile, withoutRecentFile, type RecentFile } from './recentFiles'
 
 /** The colour palettes in the preferences (Settings → Colours). */
@@ -49,6 +50,12 @@ export interface Settings {
   views: RememberedView[]
   /** Recently opened files for the start page, most recent first and bounded (recentFiles.ts). */
   recent: RecentFile[]
+  /**
+   * The tabs open at the last quit, for the next start to reopen
+   * (openTabs.ts); null when there is nothing to reopen. Taken (and
+   * cleared) at startup.
+   */
+  openTabs: OpenTabs | null
 }
 
 /**
@@ -127,6 +134,7 @@ function defaultSettings(): Settings {
     window: null,
     views: [],
     recent: [],
+    openTabs: null,
   }
 }
 
@@ -248,6 +256,7 @@ export class SettingsStore {
         window: readWindowState(o.window),
         views: readViews(o.views),
         recent: readRecentFiles(o.recent),
+        openTabs: readOpenTabs(o.openTabs),
       }
     } else {
       this.data = defaultSettings()
@@ -380,6 +389,19 @@ export class SettingsStore {
   /** Where the file at `path` was left when it was last closed, if remembered. */
   viewFor(path: string): RememberedView | undefined {
     return findView(this.data.views, path)
+  }
+
+  /** Records the tabs to reopen at the next start (on quit; `flush` writes it), or null for none. */
+  setOpenTabs(tabs: OpenTabs | null): void {
+    this.data.openTabs = tabs
+    this.scheduleSave()
+  }
+
+  /** The tabs saved at the last quit, cleared so they are reopened at most once. */
+  takeOpenTabs(): OpenTabs | null {
+    const tabs = this.data.openTabs ? $state.snapshot(this.data.openTabs) : null
+    if (tabs) this.setOpenTabs(null)
+    return tabs
   }
 
   /** Puts `path` first in the recent files (it was just opened). */

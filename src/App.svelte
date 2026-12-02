@@ -13,7 +13,7 @@
   import { confirmCloseAll, registerSaveCommands } from './app/saveFlow'
   import { commands } from './core/registry/commands'
   import { getCurrentWindow } from '@tauri-apps/api/window'
-  import { DocumentSession } from './core/session/session.svelte'
+  import { DocumentSession, fileNameOf } from './core/session/session.svelte'
   import { tabs } from './app/tabs.svelte'
   import EmptyState from './app/EmptyState.svelte'
   import StatusBar from './app/StatusBar.svelte'
@@ -39,6 +39,7 @@
   import FullscreenExit from './app/FullscreenExit.svelte'
   import { rememberWindowState } from './app/windowState'
   import { rememberView, restoreAfterResize, restoreView } from './app/keepView'
+  import { restoreTabs, shouldRestore, tabsToSave } from './core/settings/openTabs'
   import type { ToolbarPosition } from './core/settings/preferences'
   import { shellLayout, sidebarSide } from './toolbar/placement'
   import ThumbnailSidebar from './core/viewer/ThumbnailSidebar.svelte'
@@ -395,15 +396,19 @@
   }
 
   /**
-   * Gets ready for the app to exit (window close, installing an update):
-   * Save / Don't save / Cancel for each dirty tab, then the window state and
-   * settings are saved. False when the user cancelled.
+   * Gets ready for the app to exit (window close, or installing the update
+   * to version `updatingTo`): Save / Don't save / Cancel for each dirty tab,
+   * then the tabs to reopen next time, the window state and settings are
+   * saved. False when the user cancelled.
    */
-  async function prepareToQuit(): Promise<boolean> {
+  async function prepareToQuit(updatingTo?: string): Promise<boolean> {
     if (!(await confirmCloseAll(tabs.sessions))) return false
     // Every tab was saved or its changes discarded: no snapshot is needed.
     await recovery.forgetAll()
     for (const s of tabs.sessions) rememberView(settings, s)
+    settings.setOpenTabs(
+      tabsToSave(tabs.sessions, tabs.activeId, settings.data.preferences.restoreTabs, updatingTo, settings.data.openTabs),
+    )
     await rememberWindowState(settings)
     await settings.flush()
     return true
@@ -414,7 +419,7 @@
     check: checkRelease,
     ask: askToUpdate,
     progress: showUpdateProgress,
-    quit: prepareToQuit,
+    quit: (version) => prepareToQuit(version),
     notify: (message, kind, action) => void toasts.show(message, kind, action),
   })
   /** The running version, for the settings dialog. */
@@ -480,7 +485,33 @@
       settings.addRecentFile(path)
       return tabs.findByPath(path)
     }
-    const disposeOpening = initFileOpening(async (path) => void (await openTab(path)))
+    const versionReady = getVersion()
+    // The tabs open at the last quit (Settings → Files → Restore tabs on
+    // start, and always right after an update): the active one first, then
+    // the rest in the background. Files opened at launch wait for the first.
+    const firstRestored = Promise.all([settingsReady, versionReady])
+      .then(([, version]) => {
+        const saved = settings.takeOpenTabs()
+        if (!saved || !shouldRestore(saved, settings.data.preferences.restoreTabs, version)) return
+        // After an update each tab is back where it was; on a plain start
+        // "Open files at" decides, as for any file opened again.
+        const keepView = saved.afterUpdate === version || settings.data.preferences.reopenAt === 'last'
+        return restoreTabs(saved, {
+          open: async (tab, at, activate) => {
+            if (tabs.findByPath(tab.path)) return false
+            const s = await DocumentSession.open(tab.path)
+            if (keepView && tab.view) s.initialView = tab.view
+            return tabs.add(s, at, activate)
+          },
+          paths: () => tabs.sessions.map((s) => s.path),
+          failed: (paths) => {
+            const names = paths.map(fileNameOf).join(', ')
+            toasts.show(paths.length === 1 ? `${names} could not be reopened` : `These files could not be reopened: ${names}`, 'warning')
+          },
+        }).firstShown
+      })
+      .catch((e) => console.error('Could not reopen the last tabs', e))
+    const disposeOpening = initFileOpening(async (path) => void (await openTab(path)), firstRestored)
     // Crash recovery: snapshots of dirty tabs (written off the drawing path),
     // and the snapshots a crashed run left, offered back.
     const pointer = trackPointerDown(window)
@@ -503,7 +534,7 @@
     const cancelUpdateCheck = updater.scheduleStartupCheck(
       () => !import.meta.env.DEV && settingsLoaded && settings.data.preferences.checkUpdates,
     )
-    getVersion()
+    versionReady
       .then((v) => (appVersion = v))
       .catch(console.error)
     const disposeAppCommands = registerAppCommands({
