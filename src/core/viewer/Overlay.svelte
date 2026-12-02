@@ -134,6 +134,7 @@
   import { UNMARK_COLOR } from '../../tools/shared/unmark'
   import { DEFAULT_PEN_BUTTONS, penButton, penButtonAction, type PenButtonMap } from '../../tools/rightClick'
   import { cssColor } from '../../annotations/freetext/screen'
+  import { isTouchMenu } from '../../ui/longPress'
 
   const LASSO_COLOR = cssColor(UNMARK_COLOR)
   const LASSO_FILL_OPACITY = 0.15
@@ -718,8 +719,27 @@
   })
 
   /**
+   * One finger draws with the active tool (finger drawing on, a tool with the
+   * temporary eraser: pen, text box, shape, freehand marker, eraser): a finger
+   * long-press on this page opens no menu (see trackLongPress), so holding it
+   * still never interrupts a stroke.
+   */
+  const fingerDraws = $derived(drawWithFinger && !!eraser)
+
+  $effect(() => {
+    const page = el.parentElement
+    if (!page) return
+    page.toggleAttribute('data-finger-draws', fingerDraws)
+    return () => page.removeAttribute('data-finger-draws')
+  })
+
+  /**
    * No browser context menu over the page, except in the text box editor:
    * a right drag erases, or (tools without the temporary eraser) the page menu opens.
+   * A finger long-press (isTouchMenu) opens the page menu whatever the tool:
+   * pen and touch users erase with the pen's buttons or the eraser tool and
+   * have no right button for the menu. Its touch gesture on the page, if
+   * any, is dropped first.
    */
   function onContextMenu(e: MouseEvent) {
     const t = e.target
@@ -727,7 +747,12 @@
     e.preventDefault()
     const toText = rightToText
     rightToText = false
-    if ((eraser && !toText) || onPageUi(e)) return
+    const touch = isTouchMenu(e)
+    if (touch) {
+      if (fingerDraws) return
+      cancelTouch()
+    }
+    if ((eraser && !toText && !touch) || onPageUi(e)) return
     if (!vp) return onpagemenu?.(pageNumber - 1, e.clientX, e.clientY)
     // The tool first: it may select what was right-clicked for the menu.
     const onSelection = tool?.onContextMenu?.(toPageEvent(e as PointerEvent, vp)) ?? false
