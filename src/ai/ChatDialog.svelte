@@ -84,7 +84,7 @@
           Paste the prompt and send it. {copied ? 'It is on the clipboard.' : ''}
           <button type="button" class="link" onclick={copyAgain}>Copy prompt again</button>
         </li>
-        <li>Copy the chat's whole answer and paste it here:</li>
+        <li>Copy the chat's answer with the Copy button of its code block, and paste it here:</li>
       </ol>
 
       <textarea

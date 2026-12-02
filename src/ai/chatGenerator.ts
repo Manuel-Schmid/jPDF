@@ -8,7 +8,7 @@
 import { DEFAULT_LIMITS, type ChunkLimits } from './chunking'
 import { chatDialog, type ChatAsk, type ChatReply } from './chatRequest.svelte'
 import type { ExplanationGenerator } from './generator'
-import { attachedPrompt, chatPrompt } from './prompt'
+import { attachedPrompt, chatFollowUp, chatPrompt } from './prompt'
 
 /**
  * Chat answers get cut off sooner than the CLIs' (and are pasted by hand),
@@ -73,8 +73,8 @@ export function chatGenerator(opts: ChatOptions): ChatGenerator {
     async generate(request, onLine, signal) {
       if (signal.aborted) return 'cancelled'
       const continued = sent
-      // The instructions go once per chat; later parts need only the request.
-      const prompt = continued ? request.user : chatPrompt(request.system, request.user, opts.attach)
+      // The instructions go once per chat; later parts need only the request and a format reminder.
+      const prompt = continued ? chatFollowUp(request.user) : chatPrompt(request.system, request.user, opts.attach)
       // A clipboard that cannot be written still leaves the dialog's Copy button.
       const copied = await copy(prompt).then(
         () => true,
