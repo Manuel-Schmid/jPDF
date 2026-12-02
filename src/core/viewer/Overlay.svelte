@@ -156,6 +156,7 @@
   import { annotationView } from './annotationView.svelte'
   import { annotationColor, canvasColorAt, registerColorSource } from './eyedropper.svelte'
   import { hitAnnotations } from '../geometry/hit'
+  import { inBlendLayer } from './blendLayer'
 
   let {
     doc,
@@ -331,6 +332,16 @@
    * drawn instead of the stored annotations until the preview is over.
    */
   let styleLive = $state.raw<ReadonlyMap<string, Annotation> | null>(null)
+
+  /** Whether `a` (as drawn) goes in the blend layer, see `inBlendLayer`. */
+  const blended = (a: Annotation): boolean => inBlendLayer(a, annotationView.covers(a.id))
+
+  /** The blend layer exists only on pages with such marks: no extra layer elsewhere. */
+  const hasBlended = $derived(
+    annotations.some((s) => !hidden?.has(s.id) && blended(styleLive?.get(s.id) ?? s)) ||
+      (!!preview && blended(preview)) ||
+      previews.some(blended),
+  )
 
   /** Annotation `id` as drawn now: its preview while dragged, nothing while hidden. */
   function drawn(id: string): Annotation | undefined {
@@ -958,6 +969,46 @@
   })
 </script>
 
+<!-- The annotations as drawn: the marks of the blend layer, or all others. -->
+{#snippet marks(vp: PageViewport, inLayer: boolean)}
+  {#each annotations as stored (stored.id)}
+    {#if !hidden?.has(stored.id)}
+      {@const a = styleLive?.get(stored.id) ?? stored}
+      {#if blended(a) === inLayer}
+        {@const K = annotationKinds.get(a.kind)}
+        <K.Render {a} {vp} selected={false} />
+      {/if}
+    {/if}
+  {/each}
+  {#if preview && blended(preview) === inLayer}
+    {@const K = annotationKinds.get(preview.kind)}
+    <K.Render a={preview} {vp} selected={false} />
+  {/if}
+  {#each previews as p (p.id)}
+    {#if blended(p) === inLayer}
+      {@const K = annotationKinds.get(p.kind)}
+      <K.Render a={p} {vp} selected={false} />
+    {/if}
+  {/each}
+{/snippet}
+
+<!-- The blend layer (see blendLayer.ts): under the overlay, in the same box
+     with the same viewBox, multiplied with the page as a whole. Takes no input. -->
+{#if vp && hasBlended}
+  <svg
+    class="blend-layer"
+    class:annotations-hidden={annotationView.hidden}
+    data-testid="blend-layer"
+    aria-hidden="true"
+    width="100%"
+    height="100%"
+    viewBox={`0 0 ${vp.width} ${vp.height}`}
+    preserveAspectRatio="none"
+  >
+    {@render marks(vp, true)}
+  </svg>
+{/if}
+
 <!-- Same CSS box as the canvas, so it scales with it during the zoom preview. -->
 <!-- viewBox = the viewport's own size, so a stale viewport (scale just changed,
      page not yet reloaded) still scales with the resized box. -->
@@ -980,21 +1031,7 @@
 >
   {#if hint}<title>{hint}</title>{/if}
   {#if vp}
-    {#each annotations as stored (stored.id)}
-      {#if !hidden?.has(stored.id)}
-        {@const a = styleLive?.get(stored.id) ?? stored}
-        {@const K = annotationKinds.get(a.kind)}
-        <K.Render {a} {vp} selected={false} />
-      {/if}
-    {/each}
-    {#if preview}
-      {@const K = annotationKinds.get(preview.kind)}
-      <K.Render a={preview} {vp} selected={false} />
-    {/if}
-    {#each previews as p (p.id)}
-      {@const K = annotationKinds.get(p.kind)}
-      <K.Render a={p} {vp} selected={false} />
-    {/each}
+    {@render marks(vp, false)}
     {#if group}
       {@const r = group.frame.rect}
       {@const [cx, cy] = frameCentre(group.frame)}
@@ -1087,6 +1124,13 @@
     overflow: hidden;
     /* Click-through unless a tool takes pointer input. */
     pointer-events: none;
+  }
+  .blend-layer {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    mix-blend-mode: multiply;
   }
   .selection {
     pointer-events: none;
