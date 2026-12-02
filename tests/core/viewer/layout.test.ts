@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  computeLayout, visibleRange, pageAt, clampScale, fitWidthScale, initialScale, zoomAround,
+  computeLayout, visibleRange, pageAt, clampScale, fitWidthScale, initialScale, zoomAround, clampPinchPan,
   contentWidth, pageLeft, PAGE_GAP, anchorShift, fitPageScale, centredScroll, pageFullyVisible, flipTransform,
 } from '../../../src/core/viewer/layout';
 
@@ -116,7 +116,68 @@ describe('zoomAround', () => {
     expect(r.top).toBeGreaterThanOrEqual(0);
     expect(r.left).toBeGreaterThanOrEqual(0);
   });
+  it('moves the point under the start anchor to a distinct end anchor (pinch that pans)', () => {
+    const cw = 1000, a = { x: 500, y: 300 }, to = { x: 420, y: 360 }, scroll = { top: 200, left: 0 };
+    const s0 = 1, s1 = 2;
+    const before = docPoint(s0, scroll, a, cw);
+    const r = zoomAround(computeLayout(sizes, s0), computeLayout(sizes, s1), s0, s1, a, scroll, cw, to);
+    const after = docPoint(s1, r, to, cw);
+    expect(after.i).toBe(before.i);
+    expect(Math.abs(after.x - before.x) * s1).toBeLessThan(0.5);
+    expect(Math.abs(after.y - before.y) * s1).toBeLessThan(0.5);
+    // Same scale: a plain pan by the anchors' difference.
+    const l = computeLayout(sizes, 1);
+    expect(zoomAround(l, l, 1, 1, a, scroll, cw, to)).toEqual({ top: 200 - 60, left: 0 + 80 });
+  });
   it('exports PAGE_GAP', () => expect(PAGE_GAP).toBe(16));
+});
+
+describe('clampPinchPan', () => {
+  const sizes = [{ width: 600, height: 800 }, { width: 600, height: 800 }];
+  const cw = 1000, ch = 700;
+  const l1x = computeLayout(sizes, 1);
+  /** Scroll the pinch would commit (unclamped), for checking it lies in range. */
+  const committed = (s1: number, a: { x: number; y: number }, scroll: { top: number; left: number }, pan: { x: number; y: number }) =>
+    zoomAround(l1x, computeLayout(sizes, s1), 1, s1, a, scroll, cw, { x: a.x + pan.x, y: a.y + pan.y });
+
+  it('leaves a pan inside the zoomed range unchanged', () => {
+    const a = { x: 500, y: 300 }, scroll = { top: 100, left: 0 };
+    expect(clampPinchPan(l1x, computeLayout(sizes, 2), 1, 2, a, scroll, cw, ch, { x: 30, y: -40 }))
+      .toEqual({ x: 30, y: -40 });
+  });
+
+  it('stops the pan at the zoomed document edges, so the commit needs no clamping', () => {
+    const a = { x: 500, y: 300 }, scroll = { top: 0, left: 0 };
+    const l2 = computeLayout(sizes, 2);
+    // Page 1200 wide at left 16 (content 1232, max scroll 232); the anchor
+    // point is 300 pt into it, at x 616: it can move right by at most 116.
+    const right = clampPinchPan(l1x, l2, 1, 2, a, scroll, cw, ch, { x: 500, y: 0 });
+    expect(right.x).toBeCloseTo(116);
+    expect(committed(2, a, scroll, right).left).toBeCloseTo(0);
+    const left = clampPinchPan(l1x, l2, 1, 2, a, scroll, cw, ch, { x: -500, y: 0 });
+    expect(left.x).toBeCloseTo(116 - 232);
+    expect(committed(2, a, scroll, left).left).toBeCloseTo(232);
+    // Vertically likewise, against the top and the end of the document.
+    const up = clampPinchPan(l1x, l2, 1, 2, a, scroll, cw, ch, { x: 0, y: -1e6 });
+    expect(committed(2, a, scroll, up).top).toBeCloseTo(l2.totalHeight - ch);
+    const down = clampPinchPan(l1x, l2, 1, 2, a, scroll, cw, ch, { x: 0, y: 1e6 });
+    expect(committed(2, a, scroll, down).top).toBeCloseTo(0);
+  });
+
+  it('pins the pan to the centred view where the zoomed page is still narrower than the view', () => {
+    // Zoom 1.2: page 720 wide, centred at left 140, no horizontal scroll room.
+    const a = { x: 300, y: 300 }, scroll = { top: 0, left: 0 };
+    const p = clampPinchPan(l1x, computeLayout(sizes, 1.2), 1, 1.2, a, scroll, cw, ch, { x: 75, y: 0 });
+    // The anchor point (100 pt into the page) lands at 140 + 120 = 260.
+    expect(p.x).toBeCloseTo(-40);
+    expect(committed(1.2, a, scroll, p).left).toBeCloseTo(0);
+  });
+
+  it('returns no pan for an empty document', () => {
+    const empty = computeLayout([], 1);
+    expect(clampPinchPan(empty, empty, 1, 2, { x: 1, y: 1 }, { top: 0, left: 0 }, cw, ch, { x: 5, y: 5 }))
+      .toEqual({ x: 0, y: 0 });
+  });
 });
 
 describe('anchorShift', () => {
