@@ -38,11 +38,19 @@ describe('SettingsDialog', () => {
     ])
     expect(selectedTab()).toBe('Appearance')
     expect(screen.getByRole('tabpanel', { name: 'Appearance' })).toBeTruthy()
-    expect(screen.queryByRole('radiogroup', { name: 'Reopen files' })).toBeNull()
+    expect(screen.queryByRole('radiogroup', { name: 'Open files at' })).toBeNull()
     await fireEvent.click(screen.getByRole('tab', { name: 'Files' }))
     expect(selectedTab()).toBe('Files')
-    expect(screen.getByRole('radiogroup', { name: 'Reopen files' })).toBeTruthy()
+    expect(screen.getByRole('radiogroup', { name: 'Open files at' })).toBeTruthy()
     expect(screen.queryByRole('radiogroup', { name: 'Theme' })).toBeNull()
+  })
+
+  it('Files: Restore tabs on start is off by default and saves the choice', async () => {
+    const { store } = setup('files')
+    const group = screen.getByRole('radiogroup', { name: 'Restore tabs on start' })
+    expect(within(group).getByRole('radio', { name: 'Off' }).getAttribute('aria-checked')).toBe('true')
+    await fireEvent.click(within(group).getByRole('radio', { name: 'On' }))
+    expect(store.data.preferences.restoreTabs).toBe(true)
   })
 
   it("says the System theme follows Windows' setting", () => {

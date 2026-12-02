@@ -110,6 +110,8 @@ describe('Updater: installing', () => {
     await updater.checkNow()
     expect(deps.ask).toHaveBeenCalledWith('1.0.4', 'Faster saving')
     expect(order).toEqual(['download', 'quit', 'install'])
+    // The tabs are saved for the new version to reopen.
+    expect(deps.quit).toHaveBeenCalledWith('1.0.4')
     expect(deps.progress.mock.calls).toEqual([[null], [0.5], [undefined]])
   })
 
