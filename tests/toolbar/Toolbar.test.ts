@@ -3,6 +3,7 @@ import { tick } from 'svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Toolbar from '../../src/toolbar/Toolbar.svelte'
 import { fakeSetup, fakeTool } from './fakeTools'
+import { LONG_PRESS_MS, trackLongPress } from '../../src/ui/longPress'
 
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
@@ -445,5 +446,107 @@ describe('Toolbar', () => {
     list.dispatchEvent(e)
     expect(list.scrollLeft).toBe(0)
     expect(e.defaultPrevented).toBe(false)
+  })
+})
+
+describe('Toolbar: finger input', () => {
+  const three = (position?: 'top' | 'bottom') =>
+    mount(
+      fakeSetup(
+        [
+          { instanceId: 'a', type: 'pen', settings: { width: 1 } },
+          { instanceId: 'b', type: 'pen', settings: { width: 2 } },
+          { instanceId: 'c', type: 'hand', settings: {} },
+        ],
+        position,
+      ),
+    )
+  /** Stacks the buttons 48px apart (jsdom has no layout), along y or x. */
+  function layOut(buttons: HTMLElement[], horizontal = false) {
+    buttons.forEach((b, i) => {
+      const at = i * 48
+      b.getBoundingClientRect = () =>
+        (horizontal
+          ? { left: at, right: at + 40, top: 0, bottom: 40, width: 40, height: 40, x: at, y: 0 }
+          : { top: at, bottom: at + 40, left: 0, right: 40, width: 40, height: 40, x: 0, y: at }) as DOMRect
+    })
+  }
+  const finger = (over: Record<string, unknown>) => ({ button: 0, pointerId: 1, pointerType: 'touch', isPrimary: true, ...over })
+  let stopLongPress: (() => void) | null = null
+  beforeEach(() => {
+    stopLongPress = trackLongPress(window)
+  })
+  afterEach(() => stopLongPress?.())
+
+  it('a quick finger swipe scrolls a vertical strip: no reorder, no click', async () => {
+    const r = three()
+    const buttons = toolButtons(r)
+    layOut(buttons)
+    const list = r.container.querySelector<HTMLElement>('.list')!
+    const active = r.store.data.activeInstanceId
+    await fireEvent.pointerDown(buttons[1], finger({ clientX: 20, clientY: 80 }))
+    await fireEvent.pointerMove(buttons[1], finger({ clientX: 20, clientY: 70 }))
+    await fireEvent.pointerMove(buttons[1], finger({ clientX: 21, clientY: 50 }))
+    expect(list.scrollTop).toBe(30)
+    expect(shifts(buttons)).toEqual([0, 0, 0])
+    expect(buttons[1].classList.contains('dragging')).toBe(false)
+    // Held still now, past the long-press delay: still a scroll, never a reorder.
+    vi.advanceTimersByTime(1000)
+    await fireEvent.pointerMove(buttons[1], finger({ clientX: 21, clientY: 140 }))
+    expect(shifts(buttons)).toEqual([0, 0, 0])
+    await fireEvent.pointerUp(buttons[1], finger({ clientX: 21, clientY: 140 }))
+    await fireEvent.click(buttons[1])
+    await tick()
+    expect(r.store.data.toolbar.map((i) => i.instanceId)).toEqual(['a', 'b', 'c'])
+    expect(r.store.data.activeInstanceId).toBe(active)
+  })
+
+  it('a quick finger swipe scrolls a horizontal strip sideways', async () => {
+    const r = three('bottom')
+    const buttons = toolButtons(r)
+    layOut(buttons, true)
+    const list = r.container.querySelector<HTMLElement>('.list')!
+    await fireEvent.pointerDown(buttons[0], finger({ clientX: 60, clientY: 20 }))
+    await fireEvent.pointerMove(buttons[0], finger({ clientX: 20, clientY: 22 }))
+    expect(list.scrollLeft).toBe(40)
+    expect(shifts(buttons)).toEqual([0, 0, 0])
+  })
+
+  it('a long-press, then a drag, reorders and closes the menu the long-press opened', async () => {
+    const r = three()
+    const buttons = toolButtons(r)
+    layOut(buttons)
+    await fireEvent.pointerDown(buttons[0], finger({ clientX: 20, clientY: 20 }))
+    vi.advanceTimersByTime(LONG_PRESS_MS)
+    await tick()
+    expect(r.getByRole('menu')).toBeTruthy()
+    await fireEvent.pointerMove(buttons[0], finger({ clientX: 20, clientY: 130 }))
+    expect(shifts(buttons)).toEqual([96, -48, -48])
+    await tick()
+    expect(r.queryByRole('menu')).toBeNull()
+    await fireEvent.pointerUp(buttons[0], finger({ clientX: 20, clientY: 130 }))
+    await tick()
+    expect(r.store.data.toolbar.map((i) => i.instanceId)).toEqual(['b', 'c', 'a'])
+  })
+
+  it('a long-press lifted without dragging leaves the menu open', async () => {
+    const r = three()
+    const buttons = toolButtons(r)
+    layOut(buttons)
+    await fireEvent.pointerDown(buttons[0], finger({ clientX: 20, clientY: 20 }))
+    vi.advanceTimersByTime(LONG_PRESS_MS)
+    await fireEvent.pointerUp(buttons[0], finger({ clientX: 20, clientY: 20 }))
+    await tick()
+    expect(r.getByRole('menu')).toBeTruthy()
+    expect(r.store.data.toolbar.map((i) => i.instanceId)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('a finger tap still activates the tool', async () => {
+    const r = three()
+    const buttons = toolButtons(r)
+    await fireEvent.pointerDown(buttons[2], finger({ clientX: 20, clientY: 116 }))
+    await fireEvent.pointerUp(buttons[2], finger({ clientX: 20, clientY: 116 }))
+    await fireEvent.click(buttons[2])
+    expect(r.store.data.activeInstanceId).toBe('c')
   })
 })

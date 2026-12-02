@@ -6,6 +6,7 @@
   import Plus from '@lucide/svelte/icons/plus'
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal'
   import { actionIcons } from '../ui/actionIcons'
+  import { isTouchMenu } from '../ui/longPress'
   import { toolRegistry, type ToolDefinition, type ToolRegistry } from '../core/registry/tools'
   import { SELECT_TOOL, settings, type SettingsStore } from '../core/settings/settings.svelte'
   import ContextMenu, { type MenuItem } from '../ui/ContextMenu.svelte'
@@ -54,6 +55,14 @@
     startX: number
     startY: number
     active: boolean
+    /**
+     * A finger press (see onPointerMove): it reorders only once held
+     * (`held`, its long-press fired); before that, moving it scrolls the
+     * strip (`pan`: the last pointer position it scrolled from).
+     */
+    touch: boolean
+    held: boolean
+    pan: { x: number; y: number } | null
     /** Visible index of the dragged button when the drag started. */
     from: number
     /** Insertion slot among the other visible buttons; the dragged button is shown there. */
@@ -111,6 +120,8 @@
 
   function onContextMenu(id: string, e: MouseEvent) {
     e.preventDefault()
+    // A finger long-press on the pressed button: from now on its drag reorders.
+    if (drag?.id === id && drag.touch && !drag.pan && isTouchMenu(e)) drag.held = true
     flyout = null
     const def = visible.find((v) => v.instance.instanceId === id)?.def
     const anchor = e.currentTarget as HTMLElement
@@ -141,14 +152,47 @@
     suppressClick = false
     // A right-click (also a Mac Ctrl-click) opens the button's menu instead.
     if (!isPrimaryPress(e)) return
-    drag = { id, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, active: false, from: 0, slot: 0, starts: [], centres: [], grab: 0, at: 0 }
+    const touch = e.pointerType === 'touch'
+    drag = {
+      id,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      active: false,
+      touch,
+      held: false,
+      pan: null,
+      from: 0,
+      slot: 0,
+      starts: [],
+      centres: [],
+      grab: 0,
+      at: 0,
+    }
     ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
+  }
+
+  /**
+   * A finger swipe scrolls the strip along its axis, as the buttons take
+   * touch input themselves (`touch-action: none`, for the reorder drag).
+   */
+  function panBy(e: PointerEvent, pan: { x: number; y: number }) {
+    if (vertical) list.scrollTop -= e.clientY - pan.y
+    else list.scrollLeft -= e.clientX - pan.x
+    pan.x = e.clientX
+    pan.y = e.clientY
   }
 
   function onPointerMove(e: PointerEvent) {
     if (!drag || drag.pointerId !== e.pointerId) return
+    if (drag.pan) return panBy(e, drag.pan)
     if (!drag.active) {
       if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) <= DRAG_THRESHOLD) return
+      // A finger that moves before its long-press scrolls; it never reorders.
+      if (drag.touch && !drag.held) {
+        drag.pan = { x: drag.startX, y: drag.startY }
+        return panBy(e, drag.pan)
+      }
       // Measured once: nothing is offset yet, so these are the laid-out positions.
       // Everything runs along the toolbar's axis: y for a vertical strip, x for a horizontal one.
       const els = buttons()
@@ -192,6 +236,8 @@
     // Where it is shown, relative to its gap (slot `d.slot` is laid out at centres[d.slot]).
     const held = d.active ? followOffset(d.centres, d.slot, d.at) : 0
     drag = null
+    // A swipe that scrolled is not a click on the button it started on.
+    if (d.pan) suppressClick = true
     if (!d.active) return
     suppressClick = true
     void settleDropped(d.id, held)
