@@ -3,6 +3,8 @@
   import { initFileOpening, openFiles, openRecentFile, pickAndOpen } from './app/fileOpening'
   import { guardPageZoom } from './app/pageZoomGuard'
   import { guardBrowserBehavior } from './app/browserGuard'
+  import { trackLongPress } from './ui/longPress'
+  import { penNear } from './core/viewer/Overlay.svelte'
   import ConfirmClose from './app/ConfirmClose.svelte'
   import ConfirmDialog from './ui/ConfirmDialog.svelte'
   import { chatDialog } from './ai/chatRequest.svelte'
@@ -472,6 +474,8 @@
     const disposeToolShortcuts = registerToolShortcuts()
     const disposePageZoomGuard = guardPageZoom(window)
     const disposeBrowserGuard = guardBrowserBehavior(window)
+    // A finger long-press opens the right-click menu under it, anywhere in the app.
+    const disposeLongPress = trackLongPress(window, { penNear: () => penNear() })
     const openTab = async (path: string) => {
       const existing = tabs.findByPath(path)
       if (existing) tabs.activeId = existing.id
@@ -597,6 +601,7 @@
       pointer.dispose()
       disposePageZoomGuard()
       disposeBrowserGuard()
+      disposeLongPress()
     }
   })
 </script>

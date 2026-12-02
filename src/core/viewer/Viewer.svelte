@@ -17,6 +17,7 @@
   import { ctrlWheelAction, trackCtrlKey } from './ctrlKey'
   import { trackGesturePinch } from './gesturePinch'
   import { pinchState, startPinch, type Pinch } from './touchPinch'
+  import { isTouchMenu } from '../../ui/longPress'
   import { settings } from '../settings/settings.svelte'
   import { fieldAi } from '../../ai/pageRegeneration'
 
@@ -442,6 +443,11 @@
     commitZoom()
   }
 
+  /** A finger long-press opened a menu (see trackLongPress): that finger no longer scrolls. */
+  function onTouchMenu(e: Event) {
+    if (isTouchMenu(e)) touchPan = null
+  }
+
   function commitZoom() {
     clearTimeout(commitTimer)
     if (!preview) return
@@ -478,6 +484,7 @@
     el.addEventListener('touchmove', onTouchMove, { passive: false })
     el.addEventListener('touchend', onTouchEnd)
     el.addEventListener('touchcancel', onTouchEnd)
+    el.addEventListener('contextmenu', onTouchMenu, true)
     el.addEventListener('pointerdown', onPanDown, { capture: true })
     el.addEventListener('pointermove', onPanMove, { capture: true })
     el.addEventListener('pointerup', endPan, { capture: true })
@@ -511,6 +518,7 @@
       el.removeEventListener('touchmove', onTouchMove)
       el.removeEventListener('touchend', onTouchEnd)
       el.removeEventListener('touchcancel', onTouchEnd)
+      el.removeEventListener('contextmenu', onTouchMenu, true)
       pinch = null
       pinchStartMid = null
       touchPan = null
