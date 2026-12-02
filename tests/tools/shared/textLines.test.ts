@@ -106,8 +106,9 @@ describe('focusLine', () => {
     expect(focusLine(lines, 1, { x: 50, y: 104 }, band)).toBe(0)
   })
 
-  it('outside the band but between lines: the nearer line', () => {
-    expect(focusLine(lines, 0, { x: 50, y: 118 }, band)).toBe(1)
+  it('outside the band but between lines: stays on the line until the pointer is on the next', () => {
+    expect(focusLine(lines, 0, { x: 50, y: 118 }, band)).toBe(0)
+    expect(focusLine(lines, 1, { x: 50, y: 112 }, band)).toBe(1)
   })
 
   it('past the end of the text: the last line, not lost', () => {
@@ -125,6 +126,50 @@ describe('focusLine', () => {
       { box: box(0, 20, 50, 30), item: 'left 2' },
     ])
     expect(focusLine(cols, 0, { x: 220, y: 6 }, band)).toBe(1)
+  })
+
+  /**
+   * A ragged paragraph (short line, long line, short line, tight leading)
+   * and the first line of the next paragraph after a wider gap.
+   */
+  const ragged = groupLines([
+    { box: box(10, 100, 60, 110), item: 'short' },
+    { box: box(10, 114, 200, 124), item: 'long' },
+    { box: box(10, 128, 40, 138), item: 'shorter' },
+    { box: box(10, 160, 150, 170), item: 'next paragraph' },
+  ])
+
+  it('dragging far past the end of a line keeps that line, not the longer one below', () => {
+    expect(focusLine(ragged, 0, { x: 180, y: 105 }, band)).toBe(0)
+    // Within the band, already inside the long line's box: still not on its text.
+    expect(focusLine(ragged, 0, { x: 180, y: 114.5 }, band)).toBe(0)
+  })
+
+  it('beside a short line, level with it: moves to that line', () => {
+    expect(focusLine(ragged, 1, { x: 180, y: 133 }, band)).toBe(2)
+    expect(focusLine(ragged, 2, { x: 180, y: 119 }, band)).toBe(1)
+  })
+
+  it('in the gap between paragraphs: stays on the line it came from', () => {
+    expect(focusLine(ragged, 2, { x: 20, y: 150 }, band)).toBe(2)
+    expect(focusLine(ragged, 3, { x: 20, y: 148 }, band)).toBe(3)
+  })
+
+  it('a fast drag that skipped lines: the last line the pointer passed', () => {
+    expect(focusLine(ragged, 0, { x: 20, y: 150 }, band)).toBe(2)
+    expect(focusLine(ragged, 3, { x: 180, y: 95 }, band)).toBe(0)
+  })
+
+  it('below its column, beside another column: stays in its own column', () => {
+    const cols = groupLines([
+      { box: box(0, 0, 50, 10), item: 'left' },
+      { box: box(200, 2, 250, 12), item: 'right' },
+      { box: box(0, 20, 50, 30), item: 'left 2' },
+      { box: box(200, 40, 250, 50), item: 'right 2' },
+    ])
+    expect(focusLine(cols, 2, { x: 180, y: 45 }, band)).toBe(2)
+    // On the other column's text: moves there.
+    expect(focusLine(cols, 2, { x: 220, y: 45 }, band)).toBe(3)
   })
 })
 

@@ -116,12 +116,21 @@ export interface Band {
   min: number
 }
 
+/** Whether two boxes share some x range (lines of one column). */
+const overlapsX = (a: ScreenRect, b: ScreenRect) => a.left <= b.right && b.left <= a.right
+
 /**
  * The line a drag's focus is on, with the pointer at `p`, when it was on
- * line `current`. It stays there while the pointer is within the band
- * above/below that line (and roughly level with it horizontally); then it
- * moves to the line the pointer is clearly on, else to the nearest line, so
- * dragging past the text stops the selection at its edge instead of losing it.
+ * line `current`. It switches lines only when the pointer is on another
+ * line's text or level with another line of its column:
+ * - within the band above/below the line it stays there, however far beside
+ *   the text (past the end of a short line above a longer one), unless it
+ *   is on the text of another column;
+ * - outside the band it moves to the line whose text it is on, else to the
+ *   last line of the column it has reached: level with a line beside its
+ *   text, or the line before a gap (between paragraphs, past the end of the
+ *   column), so a gap keeps the line it came from and a fast drag that
+ *   skipped lines still gets the right one.
  */
 export function focusLine<T>(
   lines: readonly TextLine<T>[],
@@ -130,18 +139,36 @@ export function focusLine<T>(
   band: Band,
 ): number {
   const cur = lines[current]
-  if (cur) {
-    const h = height(cur.box)
-    const b = Math.max(band.min, band.ratio * h)
-    // A pointer far beside the line (another column) is not straying from it.
-    const level = p.x >= cur.box.left - h && p.x <= cur.box.right + h
-    if (level && p.y >= cur.box.top - b && p.y <= cur.box.bottom + b) return current
+  if (!cur) return nearestLine(lines, p, current)
+  const b = Math.max(band.min, band.ratio * height(cur.box))
+  if (p.y >= cur.box.top - b && p.y <= cur.box.bottom + b) {
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i]
+      if (i !== current && !overlapsX(l.box, cur.box) && boxDistance(l.box, p) === 0) return i
+    }
+    return current
   }
-  let nearest = current
+  for (let i = 0; i < lines.length; i++) if (boxDistance(lines[i].box, p) === 0) return i
+  // Reached in its column: below the line, the lowest line starting above
+  // the pointer; above it, the highest line ending below the pointer.
+  const down = p.y > cur.box.bottom
+  let reached = -1
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i].box
+    if (!overlapsX(l, cur.box)) continue
+    if (down ? l.top > p.y : l.bottom < p.y) continue
+    const r = reached < 0 ? null : lines[reached].box
+    if (!r || (down ? l.top > r.top : l.top < r.top)) reached = i
+  }
+  return reached >= 0 ? reached : nearestLine(lines, p, current)
+}
+
+/** The line nearest to `p` (`fallback` without lines). */
+function nearestLine<T>(lines: readonly TextLine<T>[], p: LocalPoint, fallback: number): number {
+  let nearest = fallback
   let nearestD = Infinity
   for (let i = 0; i < lines.length; i++) {
     const d = boxDistance(lines[i].box, p)
-    if (d === 0) return i
     if (d < nearestD) {
       nearest = i
       nearestD = d
