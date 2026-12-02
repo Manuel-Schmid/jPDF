@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Point } from '../../../src/core/session/model'
 import { settings } from '../../../src/core/settings/settings.svelte'
 import { cancelTouchGestures } from '../../../src/core/viewer/Overlay.svelte'
-import { pageTextLayers, registerTextLayer, textLayerFor } from '../../../src/core/viewer/textLayers'
+import {
+  pageTextLayers,
+  registerTextLayer,
+  textLayerFor,
+} from '../../../src/core/viewer/textLayers'
 import { textReach } from '../../../src/tools/shared/textDrag'
 import { listenForTextSelection } from '../../../src/tools/shared/textMarkup'
 
@@ -168,6 +172,52 @@ describe('dragging out a text selection', () => {
     press(el, 96, 125)
     release(64, 106)
     expect(committed).toEqual([' worldsecond li'])
+  })
+
+  it('a press on the right half of a letter still selects that letter when dragging forwards', () => {
+    const el = twoLines()
+    listen()
+    // "H" spans 10–20: 17 is past its middle.
+    press(el, 17, 105)
+    release(46, 105)
+    expect(committed).toEqual(['Hell'])
+  })
+
+  it('…also when the drag ends in the next span', () => {
+    const el = twoLines()
+    listen()
+    // The "o" of "Hello" spans 50–60.
+    press(el, 57, 105)
+    release(96, 105)
+    expect(committed).toEqual(['o wor'])
+  })
+
+  it('a press on the left half of a letter selects it when dragging backwards', () => {
+    const el = twoLines()
+    listen()
+    // The "w" of "world" spans 70–80.
+    press(el, 73, 105)
+    release(34, 105)
+    expect(committed).toEqual(['llo w'])
+  })
+
+  it('a click on a letter, or a move within its half, selects nothing', () => {
+    const el = twoLines()
+    listen()
+    press(el, 17, 105)
+    release(19, 105)
+    press(el, 12, 105)
+    release(12, 105)
+    expect(committed).toEqual([])
+  })
+
+  it('a press on a space starts at the nearest caret (no leading space)', () => {
+    const el = twoLines()
+    listen()
+    // The space after "Hello" spans 60–70: past its middle, the caret after it.
+    press(el, 67, 105)
+    release(96, 105)
+    expect(committed).toEqual(['wor'])
   })
 
   it('moves are applied once per frame', () => {
@@ -404,6 +454,8 @@ describe('text boxes (a FreeText layer above the page text)', () => {
 
   it('textReach is near anywhere in a box', () => {
     const { boxes } = pageWithBox()
-    expect(textReach(boxes, { page: 0, toPdf: (x, y) => [x, 1000 - y], freeText: true }, 400, 300)).toBe('near')
+    expect(
+      textReach(boxes, { page: 0, toPdf: (x, y) => [x, 1000 - y], freeText: true }, 400, 300),
+    ).toBe('near')
   })
 })
