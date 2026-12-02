@@ -88,14 +88,43 @@ interface Caret {
   offset: number
 }
 
-/** Centre x (local) of character i of `node`. */
-function charCentre(info: TextLayerPage, node: Text, i: number): number {
+/** Local box of character i of `node`. */
+function charBox(info: TextLayerPage, node: Text, i: number): ScreenRect {
   const range = document.createRange()
   range.setStart(node, i)
   range.setEnd(node, i + 1)
-  const r = range.getBoundingClientRect()
-  const b = localBox(info, r)
+  return localBox(info, range.getBoundingClientRect())
+}
+
+/** Centre x (local) of character i of `node`. */
+function charCentre(info: TextLayerPage, node: Text, i: number): number {
+  const b = charBox(info, node, i)
   return (b.left + b.right) / 2
+}
+
+/**
+ * The character of `line` under x, as the caret before it; null when x is
+ * not on a glyph (beside the text, in a gap, on whitespace).
+ */
+function glyphOnLine(info: TextLayerPage, line: TextLine<Text>, x: number): Caret | null {
+  const { span, edge } = spanAt(line, x)
+  if (edge) return null
+  const node = span.item
+  // The characters whose right edge is left of x come before the one under it.
+  const i = Math.min(
+    node.length - 1,
+    caretOffset(node.length, (k) => charBox(info, node, k).right, x),
+  )
+  const b = charBox(info, node, i)
+  // Exactly between two letters: on neither.
+  if (x <= b.left || x >= b.right || /\s/.test(node.data[i])) return null
+  return { node, offset: i }
+}
+
+/** Whether caret `c` comes after the start of character `g` (in document order). */
+function isAfter(c: Caret, g: Caret): boolean {
+  if (c.node === g.node) return c.offset > g.offset
+  return (g.node.compareDocumentPosition(c.node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
 }
 
 /** The caret on `line` nearest to x: at a span's edge, or between its characters. */
@@ -151,7 +180,12 @@ export type TextReach = 'near' | 'far' | 'none'
  * `el` (the same start area as startTextDrag). Uses the cached index: cheap
  * enough to call on hover.
  */
-export function textReach(el: Element, info: TextLayerPage, clientX: number, clientY: number): TextReach {
+export function textReach(
+  el: Element,
+  info: TextLayerPage,
+  clientX: number,
+  clientY: number,
+): TextReach {
   const index = indexOf(el, info)
   if (index.lines.length === 0) return 'none'
   return nearestSpan(index.lines, toLocal(info, clientX, clientY), reachOf(index)) ? 'near' : 'far'
@@ -178,9 +212,24 @@ export function startTextDrag(
   if (!hit || !sel) return null
   e.preventDefault()
   const anchor = caretOnLine(info, index.lines[hit.line], p.x)
+  // A press on a letter selects it, whichever half was pressed: the
+  // selection starts before it when dragging forwards, after it when
+  // dragging backwards (see anchorFor). The nearest caret alone would leave
+  // out a letter pressed on its far half.
+  const glyph = glyphOnLine(info, index.lines[hit.line], p.x)
   let focus: DragLayer = { el, info, index, line: hit.line }
   let last: Caret = anchor
   sel.setBaseAndExtent(anchor.node, anchor.offset, anchor.node, anchor.offset)
+
+  /**
+   * Where the selection starts for focus caret `c`: the press's nearest
+   * caret while the pointer has not left it (nothing selected yet), else
+   * around the pressed letter so that it is included.
+   */
+  function anchorFor(c: Caret): Caret {
+    if (!glyph || (c.node === anchor.node && c.offset === anchor.offset)) return anchor
+    return isAfter(c, glyph) ? glyph : { node: glyph.node, offset: glyph.offset + 1 }
+  }
 
   let pointer = { x: e.clientX, y: e.clientY }
   let dirty = false
@@ -214,7 +263,8 @@ export function startTextDrag(
     const caret = caretOnLine(fi, fx.lines[focus.line], q.x)
     if (caret.node === last.node && caret.offset === last.offset) return
     last = caret
-    sel!.setBaseAndExtent(anchor.node, anchor.offset, caret.node, caret.offset)
+    const from = anchorFor(caret)
+    sel!.setBaseAndExtent(from.node, from.offset, caret.node, caret.offset)
   }
 
   let frame = requestAnimationFrame(function step() {
