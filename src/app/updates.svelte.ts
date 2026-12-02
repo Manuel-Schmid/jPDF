@@ -21,11 +21,12 @@ export interface UpdaterDeps {
   /** Shows the download progress (a fraction, or null when unknown); undefined hides it. */
   progress(fraction: number | null | undefined): void
   /**
-   * Gets ready for the app to exit, like closing the window: Save / Don't
-   * save / Cancel for each dirty tab, then the window state and settings are
-   * saved. False when the user cancelled.
+   * Gets ready for the app to exit to install `version`, like closing the
+   * window: Save / Don't save / Cancel for each dirty tab, then the open tabs
+   * (to reopen in `version`), the window state and settings are saved. False
+   * when the user cancelled.
    */
-  quit(): Promise<boolean>
+  quit(version: string): Promise<boolean>
   notify(message: string, kind: ToastKind, action?: ToastAction): void
 }
 
@@ -39,7 +40,7 @@ export const STARTUP_DELAY_MS = 5000
  * silent unless there is an update; "Check now" in the settings also says
  * when JuliePDF is up to date or the check failed. The installer is
  * downloaded first (the user can keep working), then the open tabs are
- * closed like on exit, then it runs.
+ * closed like on exit (and reopened by the new version), then it runs.
  */
 export class Updater {
   /** A check is running ("Check now" shows "Checking…"). */
@@ -104,7 +105,7 @@ export class Updater {
 
   /** Closes the tabs like on exit, then runs the installer; a Cancel leaves a toast to try again. */
   private async install(update: AvailableUpdate): Promise<void> {
-    if (!(await this.deps.quit())) {
+    if (!(await this.deps.quit(update.version))) {
       this.deps.notify(`JuliePDF ${update.version} is ready to install`, 'info', {
         label: 'Install',
         run: () => void this.install(update),
