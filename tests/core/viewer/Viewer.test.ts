@@ -222,6 +222,55 @@ describe('Viewer', () => {
     await session.dispose()
   })
 
+  it('pinch-zooms and pans from a centred, unscrolled page without scrolling until the fingers lift', async () => {
+    // A page narrower than the view: no horizontal scroll room at the start.
+    const { doc } = fakeRenderDoc(1, { width: 300, height: 400 })
+    mocks.doc = doc
+    const session = await DocumentSession.open('C:/docs/v.pdf')
+    await session.pageSizesLoaded
+    const { container, unmount } = render(Viewer, { props: { session } })
+    session.setViewport(800, 600)
+    session.zoomTo(1)
+    session.setScroll(0, 0)
+    await tick()
+    const viewer = container.querySelector('.viewer') as HTMLElement
+    const pages = () => container.querySelector<HTMLElement>('.pages')!
+    const finger = (id: number, x: number, y = 200) => ({ identifier: id, clientX: x, clientY: y })
+    const dispatchTouch = (type: string, list: ReturnType<typeof finger>[]) => {
+      const e = new Event(type, { bubbles: true, cancelable: true })
+      Object.defineProperty(e, 'touches', { value: Object.assign([...list], { item: (i: number) => list[i] ?? null }) })
+      viewer.dispatchEvent(e)
+      return e
+    }
+
+    // Fingers 200 px apart around (400, 200); jsdom puts the viewer at (0, 0).
+    expect(dispatchTouch('touchstart', [finger(1, 300), finger(2, 500)]).defaultPrevented).toBe(true)
+    // Spread to 600 px (zoom 3) with the midpoint 100 px right: at zoom 3 the
+    // document point under (400, 200) can move at most 66 px right (scroll 0).
+    dispatchTouch('touchmove', [finger(1, 200), finger(2, 800)])
+    await tick()
+    expect(pages().style.transform).toBe('translate(66px, 0px) scale(3)')
+    expect(pages().style.transformOrigin).toBe('400px 200px')
+    // Back 50 px left of the start: inside the range, followed 1:1.
+    dispatchTouch('touchmove', [finger(1, 50), finger(2, 650)])
+    await tick()
+    expect(pages().style.transform).toBe('translate(-50px, 0px) scale(3)')
+    // Panning never scrolled the (old-sized) content.
+    expect(viewer.scrollLeft).toBe(0)
+    expect(viewer.scrollTop).toBe(0)
+
+    dispatchTouch('touchend', [])
+    await tick()
+    expect(session.scale).toBe(3)
+    // The point that was under (400, 200) ends under the fingers at (350, 200):
+    // page 900 px wide at left 16, the point 450 px into it.
+    expect(session.scrollLeft).toBeCloseTo(16 + 450 - 350)
+    expect(viewer.scrollLeft).toBeCloseTo(116)
+    expect(pages().style.transform).toBe('')
+    unmount()
+    await session.dispose()
+  })
+
   it('touchPan scrolls for fingers when drawWithFinger is off, but ignores stylus and palm while pen is in range', async () => {
     const { doc } = fakeRenderDoc(5)
     mocks.doc = doc

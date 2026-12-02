@@ -94,7 +94,9 @@
   // Live Ctrl + mouse wheel / pinch preview: the committed layout is CSS-scaled by
   // preview.scale / session.scale around `origin` (content coordinates) until
   // the gesture pauses (wheel) or ends (touchscreen pinch) and the zoom is committed.
-  let preview = $state<{ scale: number; origin: { x: number; y: number } } | null>(null)
+  // A touchscreen pinch also pans: `pan` (screen pixels) translates the preview
+  // instead of scrolling, which a page narrower than the view could not do.
+  let preview = $state<{ scale: number; origin: { x: number; y: number }; pan: { x: number; y: number } } | null>(null)
   let zoomAnchor = { x: 0, y: 0 }
   let commitTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -308,6 +310,7 @@
     preview = {
       scale: session.scale,
       origin: { x: el.scrollLeft + zoomAnchor.x, y: el.scrollTop + zoomAnchor.y },
+      pan: { x: 0, y: 0 },
     }
     return preview
   }
@@ -337,7 +340,8 @@
   // the fingers lift. Touch events, not pointer events: they keep coming when
   // the browser takes a finger for scrolling, and cancelling them stops that.
   let pinch: Pinch | null = null
-  let pinchLastMid: { x: number; y: number } | null = null
+  /** Where the pinch's fingers met (client coordinates): its pan is measured from there. */
+  let pinchStartMid: { x: number; y: number } | null = null
   let touchPan: { id: number; x: number; y: number; moved: boolean } | null = null
   const TOUCH_PAN_IGNORE = 'textarea, input, button, [data-page-ui]'
   const isStylusTouch = (t: Touch): boolean => (t as Touch & { touchType?: string }).touchType === 'stylus'
@@ -364,13 +368,8 @@
       if (!start) return
       commitZoom()
       pinch = start.pinch
-      pinchLastMid = start.mid
-      const r = el.getBoundingClientRect()
-      zoomAnchor = { x: start.mid.x - r.left, y: start.mid.y - r.top }
-      preview = {
-        scale: session.scale,
-        origin: { x: el.scrollLeft + zoomAnchor.x, y: el.scrollTop + zoomAnchor.y },
-      }
+      pinchStartMid = start.mid
+      startPreview(start.mid.x, start.mid.y)
       return
     }
     if (e.touches.length === 1 && !drawWithFinger && !pinch) {
@@ -386,15 +385,15 @@
     if (pinch) {
       e.preventDefault()
       const next = pinchState(pinch, e.touches)
-      if (next) {
-        if (pinchLastMid) {
-          el.scrollLeft -= next.mid.x - pinchLastMid.x
-          el.scrollTop -= next.mid.y - pinchLastMid.y
-        }
-        pinchLastMid = next.mid
-        const r = el.getBoundingClientRect()
-        zoomAnchor = { x: next.mid.x - r.left, y: next.mid.y - r.top }
-        if (preview) preview.scale = next.scale
+      if (next && preview && pinchStartMid) {
+        // No scrolling until the commit (the scroll range is still the old
+        // zoom's): the preview follows the fingers by translating, kept within
+        // where the zoomed document can scroll to.
+        preview.scale = next.scale
+        preview.pan = session.clampPinchPan(next.scale, zoomAnchor, {
+          x: next.mid.x - pinchStartMid.x,
+          y: next.mid.y - pinchStartMid.y,
+        })
       }
       return
     }
@@ -439,16 +438,23 @@
     }
     if (!pinch || pinchState(pinch, e.touches) !== null) return
     pinch = null
-    pinchLastMid = null
+    pinchStartMid = null
     commitZoom()
   }
 
   function commitZoom() {
     clearTimeout(commitTimer)
     if (!preview) return
-    const scale = preview.scale
+    const { scale, pan } = preview
     preview = null
-    session.zoomTo(scale, zoomAnchor)
+    if (pan.x === 0 && pan.y === 0) session.zoomTo(scale, zoomAnchor)
+    else session.zoomTo(scale, zoomAnchor, { x: zoomAnchor.x + pan.x, y: zoomAnchor.y + pan.y })
+  }
+
+  /** The preview's CSS transform (around preview.origin). */
+  function previewTransform(p: NonNullable<typeof preview>): string {
+    const scale = `scale(${p.scale / session.scale})`
+    return p.pan.x === 0 && p.pan.y === 0 ? scale : `translate(${p.pan.x}px, ${p.pan.y}px) ${scale}`
   }
 
   onMount(() => {
@@ -506,7 +512,7 @@
       el.removeEventListener('touchend', onTouchEnd)
       el.removeEventListener('touchcancel', onTouchEnd)
       pinch = null
-      pinchLastMid = null
+      pinchStartMid = null
       touchPan = null
       stopPenTrack()
       ctrlKey?.dispose()
@@ -527,7 +533,7 @@
       class="pages"
       bind:this={pagesEl}
       class:previewing={preview}
-      style:transform={preview ? `scale(${preview.scale / session.scale})` : undefined}
+      style:transform={preview ? previewTransform(preview) : undefined}
       style:transform-origin={preview ? `${preview.origin.x}px ${preview.origin.y}px` : undefined}
     >
       {#each pages as i (i)}
@@ -615,6 +621,8 @@
     position: relative;
     /* A CSS-scaled preview must not grow the scrollable area. */
     overflow: clip;
+    /* A short document still fills the view, so a zoom preview is not clipped below it. */
+    min-height: 100%;
   }
   .pages {
     position: absolute;
