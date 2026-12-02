@@ -194,14 +194,34 @@ export function selectionPrompt(input: SelectionInput): string {
 export const CONTEXT_SENTENCE = 'You get the text of the whole document for context, and pictures of some pages.'
 const FILE_SENTENCE = 'The document is attached as a PDF file: read its text and look at its pages, pictures included.'
 
+/** The system prompt's answer format line (raw JSON lines, for the CLIs), which a chat replaces. */
+export const FORMAT_SENTENCE = 'Answer with exactly one JSON object per line and nothing else (no code fences, no comments), in page order:'
+/**
+ * A chat renders its answer as Markdown, where `\"` shows as a plain `"`, so
+ * copying the rendered text breaks the JSON on every line with a quote.
+ * Inside a code block the text stays as written, and the chat shows a Copy
+ * button for it.
+ */
+const CHAT_FORMAT_SENTENCE =
+  'Answer with exactly one JSON object per line, in page order, all inside one single fenced code block (```json … ```) and nothing outside it (no comments, no other text):'
+/** Added to later parts of a run, which go to the same chat without the instructions. */
+export const CHAT_REMINDER = 'Answer as before: one JSON line per page, all inside one single fenced code block (```json … ```).'
+
 /**
  * One text to paste into an AI chat, which has no system prompt field: the
- * instructions, then the request. `attached`: the PDF is attached to the
- * chat, so the instructions say so instead of promising page text.
+ * instructions, then the request. The answer is asked for in a code block
+ * (see CHAT_FORMAT_SENTENCE). `attached`: the PDF is attached to the chat,
+ * so the instructions say so instead of promising page text.
  */
 export function chatPrompt(system: string, user: string, attached: boolean): string {
-  const instructions = attached ? system.replace(CONTEXT_SENTENCE, FILE_SENTENCE) : system
+  const fenced = system.replace(FORMAT_SENTENCE, CHAT_FORMAT_SENTENCE)
+  const instructions = attached ? fenced.replace(CONTEXT_SENTENCE, FILE_SENTENCE) : fenced
   return `${instructions}\n\n${user}`
+}
+
+/** A later part's request to the same chat, which has the instructions already: the request and a format reminder. */
+export function chatFollowUp(user: string): string {
+  return `${user}\n\n${CHAT_REMINDER}`
 }
 
 /** A request to a chat with the PDF attached: which pages, by position in the file. */

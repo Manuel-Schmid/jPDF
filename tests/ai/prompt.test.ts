@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { attachedPrompt, chatPrompt, CONTEXT_SENTENCE, SYSTEM_PROMPT, pageRanges, revisionNote, userPrompt, type PromptInput } from '../../src/ai/prompt'
+import { attachedPrompt, CHAT_REMINDER, chatFollowUp, chatPrompt, CONTEXT_SENTENCE, FORMAT_SENTENCE, SYSTEM_PROMPT, pageRanges, revisionNote, userPrompt, type PromptInput } from '../../src/ai/prompt'
 
 const pg = (...n: number[]) => n.map((page) => ({ page, text: `text ${page}` }))
 
@@ -122,8 +122,29 @@ describe('chat prompts', () => {
     expect(attached.endsWith('\n\nExplain page 1.')).toBe(true)
   })
 
-  it('pasting text keeps the instructions as they are', () => {
-    expect(chatPrompt(SYSTEM_PROMPT, 'u', false)).toBe(`${SYSTEM_PROMPT}\n\nu`)
+  it('pasting text keeps the instructions apart from the answer format', () => {
+    const p = chatPrompt(SYSTEM_PROMPT, 'u', false)
+    expect(p).toContain(CONTEXT_SENTENCE)
+    expect(p.replace(/^Answer with exactly one JSON object per line.*$/m, FORMAT_SENTENCE)).toBe(`${SYSTEM_PROMPT}\n\nu`)
+  })
+
+  it('asks a chat for one fenced code block (so Markdown keeps the escaped quotes), the CLIs for raw lines', () => {
+    expect(SYSTEM_PROMPT).toContain(FORMAT_SENTENCE)
+    expect(SYSTEM_PROMPT).toContain('no code fences')
+    for (const attached of [true, false]) {
+      const p = chatPrompt(SYSTEM_PROMPT, 'u', attached)
+      expect(p).not.toContain(FORMAT_SENTENCE)
+      expect(p).not.toContain('no code fences')
+      expect(p).toContain('all inside one single fenced code block (```json … ```) and nothing outside it')
+      expect(p).toContain('{"page": <page number>, "text": "<explanation>"}')
+      expect(p).toContain('Escape quotes and line breaks inside the text as JSON requires.')
+    }
+  })
+
+  it('a later part in the same chat repeats the code block request after the request', () => {
+    const p = chatFollowUp('Explain pages 41–42.')
+    expect(p).toBe(`Explain pages 41–42.\n\n${CHAT_REMINDER}`)
+    expect(CHAT_REMINDER).toContain('fenced code block')
   })
 
   it('names pages by position in the file, gives the page count and sends no text', () => {

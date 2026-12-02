@@ -3,7 +3,7 @@ import { CHAT_LIMITS, CHAT_TEXT_LIMITS, chatGenerator, chatLimits, type ChatOpti
 import type { ChatAsk, ChatReply } from '../../src/ai/chatRequest.svelte'
 import { chatDialog } from '../../src/ai/chatRequest.svelte'
 import type { GenerationRequest } from '../../src/ai/generator'
-import { SYSTEM_PROMPT } from '../../src/ai/prompt'
+import { CHAT_REMINDER, SYSTEM_PROMPT } from '../../src/ai/prompt'
 
 const request = (more: Partial<GenerationRequest> = {}): GenerationRequest => ({
   system: SYSTEM_PROMPT,
@@ -50,7 +50,7 @@ describe('chatGenerator', () => {
     const signal = new AbortController().signal
     await gen.generate(request({ part: { index: 1, count: 2 } }), () => {}, signal)
     await gen.generate(request({ user: 'Explain pages 3–4.', pages: [3, 4], part: { index: 2, count: 2 } }), () => {}, signal)
-    expect(copy.mock.calls[1]![0]).toBe('Explain pages 3–4.')
+    expect(copy.mock.calls[1]![0]).toBe(`Explain pages 3–4.\n\n${CHAT_REMINDER}`)
     expect(asks[1]).toMatchObject({ part: 2, parts: 2, continued: true, canSwitch: false })
   })
 

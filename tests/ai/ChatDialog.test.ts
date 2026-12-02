@@ -44,6 +44,23 @@ describe('ChatDialog', () => {
     expect(await reply).toEqual({ kind: 'answer', text })
   })
 
+  it("asks for the code block's Copy button, and recognises a pasted code block with escaped quotes", async () => {
+    const reply = chatDialog.open(ask())
+    render(ChatDialog)
+    expect(screen.getByText(/Copy button of its code block/)).toBeTruthy()
+    const text = [
+      '```json',
+      '{"page": 1, "text": "Use @JoinColumn(name = \\"post_id\\") on the owning side."}',
+      '{"page": 2, "text": "Holes are \\"programming with holes\\"."}',
+      '{"page": 3, "text": "Line one\\nline two."}',
+      '```',
+    ].join('\n')
+    await fireEvent.input(screen.getByLabelText("The chat's answer"), { target: { value: text } })
+    expect(screen.getByRole('status').textContent).toContain('3 of 3 pages recognised')
+    await fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(await reply).toEqual({ kind: 'answer', text })
+  })
+
   it('shows the file to attach in its folder, and copies the prompt again', async () => {
     void chatDialog.open(ask())
     render(ChatDialog)
