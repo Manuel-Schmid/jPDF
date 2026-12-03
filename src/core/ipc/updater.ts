@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { check, type DownloadEvent } from '@tauri-apps/plugin-updater'
+import { changesSince } from '../../app/releaseChanges'
 import type { AvailableUpdate } from '../../app/updates.svelte'
 
 /**
@@ -12,7 +13,8 @@ export async function checkRelease(): Promise<AvailableUpdate | null> {
   if (!update) return null
   return {
     version: update.version,
-    notes: update.body?.trim() || undefined,
+    currentVersion: update.currentVersion,
+    changes: changesSince(update.currentVersion, update.version, update.rawJson.history, update.body),
     // The plugin verifies the installer's signature against the public key
     // in tauri.conf.json before it can be installed.
     download: (progress) => update.download(downloadProgress(progress)),
