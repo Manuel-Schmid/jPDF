@@ -70,9 +70,13 @@ async function readManaged(path: string): Promise<{ annotations: Annotation[]; e
     return await readDocument(path)
   } catch (e) {
     console.error(`Failed to read annotations of ${path}`, e)
-    toasts.show('Annotations in this file could not be loaded', 'warning')
     return { annotations: [], explanations: null }
   }
+}
+
+/** Reports annotations `readManaged` could not read. Only for a PDF that did open: one that didn't is reported as such. */
+function warnIfUnread(read: { explanations: unknown }): void {
+  if (read.explanations === null) toasts.show('Annotations in this file could not be loaded', 'warning')
 }
 
 /**
@@ -255,6 +259,7 @@ export class DocumentSession {
   static async open(path: string): Promise<DocumentSession> {
     const [bytes, read] = await Promise.all([openPdf(path), readManaged(path)])
     const doc = await loadPdf(bytes)
+    warnIfUnread(read)
     try {
       const annotations = await withFreeTextLines(doc, read.annotations)
       return new DocumentSession(path, doc, await pageSizeOf(doc, 1), annotations, read.explanations)
@@ -766,6 +771,7 @@ export class DocumentSession {
   async loadSaved(): Promise<ReloadedDocument> {
     const [bytes, read] = await Promise.all([openPdf(this.path), readManaged(this.path)])
     const doc = await loadPdf(bytes)
+    warnIfUnread(read)
     try {
       return { doc, annotations: await withFreeTextLines(doc, read.annotations), explanations: read.explanations }
     } catch (e) {
