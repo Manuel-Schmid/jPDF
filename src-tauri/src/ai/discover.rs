@@ -250,7 +250,8 @@ pub fn home_dir() -> Option<PathBuf> {
 
 /// [`find`] against the real environment, then (without a custom path) the
 /// copy inside the Claude desktop app ([`find_in_desktop_app`]) for Claude,
-/// or the Codex home's packages ([`find_in_codex_packages`]) for Codex.
+/// or the Codex home's packages ([`find_in_codex_packages`]) and, on macOS,
+/// the desktop app's bundle ([`find_in_mac_codex_app`]) for Codex.
 pub fn find_default(kind: CliKind, custom: &str) -> Option<Program> {
     let path = std::env::var_os("PATH");
     let home = home_dir();
@@ -260,8 +261,16 @@ pub fn find_default(kind: CliKind, custom: &str) -> Option<Program> {
             return None;
         }
         if kind == CliKind::Codex {
-            let codex_home = codex_home(std::env::var_os("CODEX_HOME").as_deref(), home.as_deref())?;
-            return find_in_codex_packages(&codex_home);
+            return codex_home(std::env::var_os("CODEX_HOME").as_deref(), home.as_deref())
+                .and_then(|dir| find_in_codex_packages(&dir))
+                .or_else(|| {
+                    if !cfg!(target_os = "macos") {
+                        return None;
+                    }
+                    let mut applications = vec![PathBuf::from("/Applications")];
+                    applications.extend(home.as_deref().map(|h| h.join("Applications")));
+                    find_in_mac_codex_app(&applications)
+                });
         }
         if cfg!(windows) {
             let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)?;
@@ -353,6 +362,20 @@ pub fn find_in_codex_packages(codex_home: &Path) -> Option<Program> {
             .map(|n| bin.join(n))
             // Only the binary: these packages never hold an npm shim.
             .find(|exe| exe.extension().is_none_or(|e| e.eq_ignore_ascii_case("exe")) && is_runnable(exe))
+            .map(|exe| Program { exe, prefix_args: vec![] })
+    })
+}
+
+/// Codex as its macOS desktop app bundles it:
+/// `<applications>/ChatGPT.app/Contents/Resources/codex`, or in `Codex.app`
+/// from before that app was merged into ChatGPT's. OpenAI doesn't document
+/// the path; other tools look for the CLI there too.
+pub fn find_in_mac_codex_app(applications: &[PathBuf]) -> Option<Program> {
+    applications.iter().find_map(|dir| {
+        ["ChatGPT.app", "Codex.app"]
+            .iter()
+            .map(|app| dir.join(app).join("Contents").join("Resources").join("codex"))
+            .find(|exe| is_runnable(exe))
             .map(|exe| Program { exe, prefix_args: vec![] })
     })
 }
@@ -758,6 +781,21 @@ mod tests {
         touch_runnable(&t, "packages/standalone/releases/0.172.0/bin/codex.exe");
         fs::create_dir_all(t.0.join("packages/app-server-daemon/current/bin")).unwrap();
         assert!(find_in_codex_packages(&t.0).is_none());
+    }
+
+    #[test]
+    fn finds_codex_in_the_mac_desktop_app() {
+        let t = Tmp::new();
+        let apps = [t.0.join("Applications"), t.0.join("home").join("Applications")];
+        // A ChatGPT app without Codex in it.
+        fs::create_dir_all(apps[0].join("ChatGPT.app/Contents/Resources")).unwrap();
+        assert!(find_in_mac_codex_app(&apps).is_none());
+        let user = touch_runnable(&t, "home/Applications/Codex.app/Contents/Resources/codex");
+        assert_eq!(find_in_mac_codex_app(&apps), Some(Program { exe: user, prefix_args: vec![] }));
+        let old = touch_runnable(&t, "Applications/Codex.app/Contents/Resources/codex");
+        assert_eq!(find_in_mac_codex_app(&apps).unwrap().exe, old);
+        let merged = touch_runnable(&t, "Applications/ChatGPT.app/Contents/Resources/codex");
+        assert_eq!(find_in_mac_codex_app(&apps).unwrap().exe, merged);
     }
 
     #[test]
