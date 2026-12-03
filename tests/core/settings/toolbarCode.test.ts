@@ -3,6 +3,7 @@ import { createToolRegistry, type ToolDefinition } from '../../../src/core/regis
 import { defaultToolbar } from '../../../src/core/settings/settings.svelte'
 import { TOOL_PRESETS } from '../../../src/core/settings/toolPresets'
 import { MAX_CODE_LENGTH, MAX_JSON_BYTES, decodeToolbarCode, encodeToolbarCode } from '../../../src/core/settings/toolbarCode'
+import type { RGB } from '../../../src/core/session/model'
 import { eraserTool } from '../../../src/tools/eraser'
 import { lassoTool } from '../../../src/tools/lasso'
 import { markerTool } from '../../../src/tools/marker'
@@ -34,7 +35,8 @@ async function rawCode(text: string): Promise<string> {
   return 'jpdf1:' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
-const decode = (code: string) => decodeToolbarCode(code, registry())
+const decodeAll = (code: string) => decodeToolbarCode(code, registry())
+const decode = async (code: string) => (await decodeAll(code))?.toolbar ?? null
 const fromTools = async (toolbar: unknown[]) => decode(await rawCode(JSON.stringify({ toolbar })))
 const types = (t: { type: string }[] | null) => t?.map((i) => i.type)
 
@@ -125,5 +127,33 @@ describe('toolbar codes', () => {
     const tools = await fromTools([{ type: 'shape', settings: {} }])
     expect(tools![3].settings).toEqual(shapeTool.defaultSettings)
     expect(tools![3].settings).not.toBe(shapeTool.defaultSettings)
+  })
+})
+
+describe('colour palettes in toolbar codes', () => {
+  const toolbar = [{ type: 'pen', settings: {} }]
+  const colors = (r: number): RGB[] => Array.from({ length: 6 }, (_, i) => [r, i / 10, 0.333] as RGB)
+  const withPalettes = async (palettes: unknown) => decodeAll(await rawCode(JSON.stringify({ toolbar, palettes })))
+
+  it('roundtrips both palettes', async () => {
+    const palettes = { penPalette: colors(0.1), markerPalette: colors(0.9) }
+    const shared = await decodeAll(await encodeToolbarCode(toolbar, palettes))
+    expect(shared!.palettes).toEqual(palettes)
+  })
+
+  it('a code from before palettes has none', async () => {
+    const shared = await decodeAll(await rawCode(JSON.stringify({ toolbar })))
+    expect(types(shared!.toolbar)).toContain('pen')
+    expect(shared!.palettes).toEqual({})
+  })
+
+  it('ignores an invalid palette and keeps the tools and the other one', async () => {
+    const bad = [colors(0.1).slice(1), [...colors(0.1), [0, 0, 0]], colors(2), [...colors(0.1).slice(1), 'red'], 'red', null]
+    for (const penPalette of bad) {
+      const shared = await withPalettes({ penPalette, markerPalette: colors(0.9), theme: 'light' })
+      expect(types(shared!.toolbar)).toContain('pen')
+      expect(shared!.palettes).toEqual({ markerPalette: colors(0.9) })
+    }
+    for (const palettes of [null, 'red', 3, []]) expect((await withPalettes(palettes))!.palettes).toEqual({})
   })
 })

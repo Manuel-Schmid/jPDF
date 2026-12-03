@@ -4,30 +4,44 @@
   import { pathExists, readToolbarFile, writeToolbarFile } from '../core/ipc/api'
   import { writeClipboardText } from '../core/ipc/clipboard'
   import { toolRegistry, type ToolRegistry } from '../core/registry/tools'
-  import type { SettingsStore } from '../core/settings/settings.svelte'
-  import type { PresetTool } from '../core/settings/toolPresets'
+  import type { PaletteKey, SettingsStore } from '../core/settings/settings.svelte'
   import {
     decodeToolbarCode,
     encodeToolbarCode,
     TOOLBAR_FILE_EXTENSION,
     toolbarFilePaths,
+    type SharedToolbar,
   } from '../core/settings/toolbarCode'
   import { fileNameOf } from '../core/session/session.svelte'
   import { findTool } from '../toolbar/activeTool.svelte'
+  import { rgbToHex } from './color'
   import { toasts } from './toasts.svelte'
   import { onMount, tick } from 'svelte'
 
-  // Settings → Toolbar: share the toolbar as a code (#25). Copy puts it on
-  // the clipboard; a pasted code shows its tools first and replaces the
-  // toolbar only on request, with an undo, like a preset. The clipboard is
-  // never read by the app: the user pastes into the box. A toolbar file
-  // (#243) holds the same code: saving writes it, opening or dropping one
-  // puts its text into the box, and the rest is the pasted code's flow.
+  // Settings → Toolbar: share the toolbar and the colour palettes (#294) as
+  // a code (#25). Copy puts it on the clipboard; a pasted code shows what it
+  // holds first and replaces the user's toolbar and palettes only on request,
+  // with an undo, like a preset. The clipboard is never read by the app: the
+  // user pastes into the box. A toolbar file (#243) holds the same code:
+  // saving writes it, opening or dropping one puts its text into the box, and
+  // the rest is the pasted code's flow.
   let { store, registry = toolRegistry }: { store: SettingsStore; registry?: ToolRegistry } = $props()
 
+  const PALETTE_LABELS: { key: PaletteKey; label: string }[] = [
+    { key: 'penPalette', label: 'Pen colours' },
+    { key: 'markerPalette', label: 'Marker colours' },
+  ]
+
   let code = $state('')
-  /** The pasted code's tools; null while the box is empty or the text is not a code. */
-  let tools = $state<PresetTool[] | null>(null)
+  /** What the pasted code holds; null while the box is empty or the text is not a code. */
+  let shared = $state.raw<SharedToolbar | null>(null)
+  /** The code's palettes as the preview lists them (none in older codes). */
+  const palettes = $derived(
+    PALETTE_LABELS.flatMap(({ key, label }) => {
+      const colors = shared?.palettes[key]
+      return colors ? [{ label, colors: colors.map(rgbToHex) }] : []
+    }),
+  )
   let invalid = $state(false)
   /** Counts decodes, so only the latest text's result is shown (decoding is async). */
   let request = 0
@@ -35,6 +49,12 @@
   let actions: HTMLDivElement | undefined = $state()
   /** A toolbar file is being dragged over the window: the box shows where it goes. */
   let dropping = $state(false)
+
+  /** The code for the current toolbar and palettes: what Copy and Save share. */
+  function currentCode(): Promise<string> {
+    const { penPalette, markerPalette } = store.data.preferences
+    return encodeToolbarCode($state.snapshot(store.data.toolbar), $state.snapshot({ penPalette, markerPalette }))
+  }
 
   const FILE_FILTERS = [{ name: 'JuliePDF toolbar', extensions: [TOOLBAR_FILE_EXTENSION] }]
 
@@ -59,7 +79,7 @@
 
   async function copy() {
     try {
-      await writeClipboardText(await encodeToolbarCode($state.snapshot(store.data.toolbar)))
+      await writeClipboardText(await currentCode())
       toasts.show('Toolbar code copied')
     } catch (e) {
       console.error('Could not copy the toolbar code', e)
@@ -79,7 +99,7 @@
           return
         }
       }
-      await writeToolbarFile(path, await encodeToolbarCode($state.snapshot(store.data.toolbar)))
+      await writeToolbarFile(path, await currentCode())
       toasts.show(`Toolbar saved to ${fileNameOf(path)}`)
     } catch (e) {
       console.error('Could not save the toolbar file', e)
@@ -106,21 +126,21 @@
     if (code) return oninput()
     // Too big, not text, or empty: not a code, whatever was in the box.
     request++
-    tools = null
+    shared = null
     invalid = true
   }
 
   async function oninput() {
     const id = ++request
     if (!code.trim()) {
-      tools = null
+      shared = null
       invalid = false
       return
     }
     const decoded = await decodeToolbarCode(code, registry)
     if (id !== request) return
-    const appeared = tools === null && decoded !== null
-    tools = decoded
+    const appeared = shared === null && decoded !== null
+    shared = decoded
     invalid = decoded === null
     if (appeared) revealActions()
   }
@@ -136,23 +156,24 @@
   function clear() {
     request++
     code = ''
-    tools = null
+    shared = null
     invalid = false
   }
 
   function replace() {
-    if (!tools) return
-    const previous = store.applyPreset({ id: 'code', name: '', description: '', toolbar: tools })
+    if (!shared) return
+    const message = palettes.length ? 'Toolbar and colours replaced from code' : 'Toolbar replaced from code'
+    const previous = store.applyPreset({ id: 'code', name: '', description: '', toolbar: shared.toolbar }, shared.palettes)
     clear()
-    toasts.show('Toolbar replaced from code', 'info', { label: 'Undo', run: () => store.restoreToolbar(previous) })
+    toasts.show(message, 'info', { label: 'Undo', run: () => store.restoreToolbar(previous) })
   }
 </script>
 
 <div class="text intro">
   <span class="label">Share your toolbar</span>
   <span class="hint">
-    Copy your toolbar as a code or save it as a file to use it on another PC or send it to someone. Paste a code or
-    open a file below to see its tools before using them.
+    Copy your toolbar and colour palettes as a code or save them as a file to use them on another PC or send them to
+    someone. Paste a code or open a file below to see its tools and colours before using them.
   </span>
 </div>
 <div class="share">
@@ -174,9 +195,9 @@
     ></textarea>
     <button type="button" class="button" onclick={openFile}>Open file…</button>
   </div>
-  {#if tools}
+  {#if shared}
     <ul class="preview" role="list" aria-label="Toolbar in the code">
-      {#each tools as t, i (i)}
+      {#each shared.toolbar as t, i (i)}
         <!-- As the toolbar will show it: an AI tool stays hidden while AI is off (it's kept, and shows once AI is on). -->
         {@const def = findTool(registry, t.type, store.data.preferences)}
         {#if def}
@@ -184,8 +205,22 @@
         {/if}
       {/each}
     </ul>
+    {#if palettes.length}
+      <div class="palettes">
+        {#each palettes as p (p.label)}
+          <span class="hint">{p.label}</span>
+          <ul class="colors" role="list" aria-label="{p.label} in the code">
+            {#each p.colors as hex, i (i)}
+              <li aria-label={hex} title={hex} style:background={hex}></li>
+            {/each}
+          </ul>
+        {/each}
+      </div>
+    {/if}
     <div class="actions" bind:this={actions}>
-      <button type="button" class="button primary" onclick={replace}>Replace my toolbar</button>
+      <button type="button" class="button primary" onclick={replace}>
+        {palettes.length ? 'Replace my toolbar and colours' : 'Replace my toolbar'}
+      </button>
       <button type="button" class="button" onclick={clear}>Cancel</button>
     </div>
   {:else if invalid}
@@ -271,6 +306,26 @@
     width: 32px;
     height: 32px;
     color: var(--text);
+  }
+  .palettes {
+    display: grid;
+    grid-template-columns: auto auto;
+    align-items: center;
+    gap: 8px 12px;
+  }
+  .colors {
+    display: flex;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .colors li {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    /* Hairline ring keeps black visible in the dark theme and white in the light one. */
+    box-shadow: inset 0 0 0 1px var(--border);
   }
   .actions {
     display: flex;

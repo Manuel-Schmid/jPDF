@@ -8,7 +8,10 @@ import { readOpenTabs, type OpenTabs } from './openTabs'
 import { readRecentFiles, withRecentFile, withoutRecentFile, type RecentFile } from './recentFiles'
 
 /** The colour palettes in the preferences (Settings → Colours). */
-export type PaletteKey = 'penPalette' | 'markerPalette'
+export const PALETTE_KEYS = ['penPalette', 'markerPalette'] as const
+export type PaletteKey = (typeof PALETTE_KEYS)[number]
+/** Some or all of the palettes, as shared with a toolbar (toolbarCode.ts). */
+export type Palettes = Partial<Record<PaletteKey, RGB[]>>
 
 export interface ToolInstance {
   instanceId: string
@@ -116,10 +119,11 @@ export function defaultToolbar(): ToolInstance[] {
   return toolbarFromPreset(TOOL_PRESETS[0])
 }
 
-/** The toolbar and its active tool, as `applyPreset` returns them for an undo. */
+/** The toolbar, its active tool and any palettes replaced with it, as `applyPreset` returns them for an undo. */
 export interface ToolbarSnapshot {
   toolbar: ToolInstance[]
   activeInstanceId: string | null
+  palettes: Palettes
 }
 
 function defaultSettings(): Settings {
@@ -327,10 +331,15 @@ export class SettingsStore {
 
   /**
    * Replaces the whole toolbar with a preset; its Select tool becomes the
-   * active one. Returns the toolbar it replaced, for `restoreToolbar` (undo).
+   * active one. `palettes` (from a shared toolbar) replace the user's; those
+   * left out stay. Returns what it replaced, for `restoreToolbar` (undo).
    */
-  applyPreset(preset: ToolPreset): ToolbarSnapshot {
-    const previous = this.toolbarSnapshot()
+  applyPreset(preset: ToolPreset, palettes: Palettes = {}): ToolbarSnapshot {
+    const previous: ToolbarSnapshot = {
+      toolbar: clone($state.snapshot(this.data.toolbar)),
+      activeInstanceId: this.data.activeInstanceId,
+      palettes: this.setPalettes(palettes),
+    }
     const toolbar = toolbarFromPreset(preset)
     this.data.toolbar = toolbar
     this.data.activeInstanceId = (toolbar.find((i) => i.type === SELECT_TOOL) ?? toolbar[0])?.instanceId ?? null
@@ -338,15 +347,24 @@ export class SettingsStore {
     return previous
   }
 
-  /** Puts back a toolbar that `applyPreset` replaced. */
+  /** Puts back a toolbar (and palettes) that `applyPreset` replaced. */
   restoreToolbar(snapshot: ToolbarSnapshot): void {
     this.data.toolbar = clone(snapshot.toolbar)
     this.data.activeInstanceId = snapshot.activeInstanceId
+    this.setPalettes(snapshot.palettes)
     this.scheduleSave()
   }
 
-  private toolbarSnapshot(): ToolbarSnapshot {
-    return { toolbar: clone($state.snapshot(this.data.toolbar)), activeInstanceId: this.data.activeInstanceId }
+  /** Replaces the given palettes and returns their previous colours. */
+  private setPalettes(palettes: Palettes): Palettes {
+    const previous: Palettes = {}
+    for (const key of PALETTE_KEYS) {
+      const colors = palettes[key]
+      if (!colors) continue
+      previous[key] = clone($state.snapshot(this.data.preferences[key]))
+      this.setPreference(key, clone(colors))
+    }
+    return previous
   }
 
   /** Records a one-time hint flag (e.g. a tip was shown) and persists it. */
