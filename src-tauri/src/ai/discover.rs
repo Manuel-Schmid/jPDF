@@ -250,8 +250,9 @@ pub fn home_dir() -> Option<PathBuf> {
 
 /// [`find`] against the real environment, then (without a custom path) the
 /// copy inside the Claude desktop app ([`find_in_desktop_app`]) for Claude,
-/// or the Codex home's packages ([`find_in_codex_packages`]) and, on macOS,
-/// the desktop app's bundle ([`find_in_mac_codex_app`]) for Codex.
+/// or the Codex home's packages ([`find_in_codex_packages`]) and the desktop
+/// app itself ([`find_in_codex_store_app`], on macOS
+/// [`find_in_mac_codex_app`]) for Codex.
 pub fn find_default(kind: CliKind, custom: &str) -> Option<Program> {
     let path = std::env::var_os("PATH");
     let home = home_dir();
@@ -264,6 +265,10 @@ pub fn find_default(kind: CliKind, custom: &str) -> Option<Program> {
             return codex_home(std::env::var_os("CODEX_HOME").as_deref(), home.as_deref())
                 .and_then(|dir| find_in_codex_packages(&dir))
                 .or_else(|| {
+                    #[cfg(windows)]
+                    if let Some(p) = store_package_dir(CODEX_STORE_FAMILY).and_then(|dir| find_in_codex_store_app(&dir)) {
+                        return Some(p);
+                    }
                     if !cfg!(target_os = "macos") {
                         return None;
                     }
@@ -364,6 +369,68 @@ pub fn find_in_codex_packages(codex_home: &Path) -> Option<Program> {
             .find(|exe| exe.extension().is_none_or(|e| e.eq_ignore_ascii_case("exe")) && is_runnable(exe))
             .map(|exe| Program { exe, prefix_args: vec![] })
     })
+}
+
+/// The ChatGPT app's package in the Microsoft Store (it was the Codex app
+/// before the two merged, and kept the name).
+#[cfg(windows)]
+const CODEX_STORE_FAMILY: &str = "OpenAI.Codex_2p2nqsd0c76g0";
+
+/// The folder a Microsoft Store app is installed in, None when the user
+/// doesn't have it. Its name holds the version and `WindowsApps` can't be
+/// listed, so Windows is asked each time.
+#[cfg(windows)]
+fn store_package_dir(family: &str) -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows::Win32::Foundation::ERROR_SUCCESS;
+    use windows::Win32::Storage::Packaging::Appx::{GetPackagePathByFullName, GetPackagesByPackageFamily};
+    use windows::core::{HSTRING, PWSTR};
+
+    let family = HSTRING::from(family);
+    let (mut count, mut len) = (0u32, 0u32);
+    // The first call only asks for the sizes (and fails with "buffer too small").
+    // SAFETY: the sizes are valid for writes and no buffers are passed.
+    let _ = unsafe { GetPackagesByPackageFamily(&family, &mut count, None, &mut len, None) };
+    if count == 0 || len == 0 {
+        return None;
+    }
+    let mut names = vec![PWSTR::null(); count as usize];
+    let mut buffer = vec![0u16; len as usize];
+    // SAFETY: both buffers have the sizes passed along. The names point into
+    // `buffer`, which outlives their use below.
+    let got = unsafe {
+        GetPackagesByPackageFamily(
+            &family,
+            &mut count,
+            Some(names.as_mut_ptr()),
+            &mut len,
+            Some(PWSTR(buffer.as_mut_ptr())),
+        )
+    };
+    if got != ERROR_SUCCESS || count == 0 {
+        return None;
+    }
+    // One app has one package per user; should there be more, any will do.
+    let name = windows::core::PCWSTR(names[0].0);
+    let mut len = 0u32;
+    // SAFETY: as above, first for the size, then with a buffer of that size.
+    let _ = unsafe { GetPackagePathByFullName(name, &mut len, None) };
+    let mut path = vec![0u16; len as usize];
+    let got = unsafe { GetPackagePathByFullName(name, &mut len, Some(PWSTR(path.as_mut_ptr()))) };
+    if got != ERROR_SUCCESS {
+        return None;
+    }
+    let end = path.iter().position(|&c| c == 0).unwrap_or(path.len());
+    (end > 0).then(|| PathBuf::from(OsString::from_wide(&path[..end])))
+}
+
+/// Codex as the ChatGPT app from the Microsoft Store bundles it:
+/// `<package>/app/resources/codex.exe`. A fresh install has only this copy:
+/// nothing on PATH and no packages in the Codex home.
+#[cfg(any(windows, test))]
+fn find_in_codex_store_app(package: &Path) -> Option<Program> {
+    let exe = package.join("app").join("resources").join("codex.exe");
+    is_runnable(&exe).then(|| Program { exe, prefix_args: vec![] })
 }
 
 /// Codex as its macOS desktop app bundles it:
@@ -796,6 +863,22 @@ mod tests {
         assert_eq!(find_in_mac_codex_app(&apps).unwrap().exe, old);
         let merged = touch_runnable(&t, "Applications/ChatGPT.app/Contents/Resources/codex");
         assert_eq!(find_in_mac_codex_app(&apps).unwrap().exe, merged);
+    }
+
+    #[test]
+    fn finds_codex_in_the_windows_store_app() {
+        let t = Tmp::new();
+        // Only the desktop app itself (`Codex.exe`), without the CLI in it.
+        touch_runnable(&t, "app/Codex.exe");
+        assert!(find_in_codex_store_app(&t.0).is_none());
+        let exe = touch_runnable(&t, "app/resources/codex.exe");
+        assert_eq!(find_in_codex_store_app(&t.0), Some(Program { exe, prefix_args: vec![] }));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn no_store_package_means_no_folder() {
+        assert_eq!(store_package_dir("JuliePDF.NotInstalled_2p2nqsd0c76g0"), None);
     }
 
     #[test]
