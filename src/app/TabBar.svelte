@@ -1,12 +1,16 @@
 <script lang="ts">
+  import ChevronDown from '@lucide/svelte/icons/chevron-down'
   import Plus from '@lucide/svelte/icons/plus'
   import X from '@lucide/svelte/icons/x'
   import { revealFile } from '../core/ipc/api'
   import { isMac } from '../core/platform'
   import { commands } from '../core/registry/commands'
+  import { withShortcut } from '../core/registry/shortcuts'
   import ContextMenu, { type MenuItem } from '../ui/ContextMenu.svelte'
   import { toasts } from '../ui/toasts.svelte'
   import { printSession } from './printFlow'
+  import { recentMenu } from './recentMenu.svelte'
+  import RecentFilesMenu from './RecentFilesMenu.svelte'
   import { saveChanges, saveSessionAs } from './saveFlow'
   import { tabMenuItems } from './tabMenu'
   import { scrollToReveal, wheelToScroll } from './tabStrip'
@@ -37,6 +41,9 @@
       }),
     }
   }
+
+  /** The button the recent files menu opens from. */
+  let recentButton: HTMLButtonElement | undefined = $state()
 
   /** Scrolls the strip (without animation) so the active tab is fully visible. */
   function revealActive() {
@@ -126,7 +133,23 @@
   >
     <Plus size={16} />
   </button>
+  <button
+    type="button"
+    class="add recent"
+    aria-label="Recent files"
+    aria-haspopup="dialog"
+    aria-expanded={recentMenu.open}
+    title={withShortcut('Recent files', 'file.openRecent')}
+    bind:this={recentButton}
+    onclick={() => void commands.execute('file.openRecent')}
+  >
+    <ChevronDown size={14} />
+  </button>
 </div>
+
+{#if recentMenu.open && recentButton}
+  <RecentFilesMenu anchor={recentButton} onclose={() => (recentMenu.open = false)} />
+{/if}
 
 {#if menu}
   <ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />
@@ -222,5 +245,11 @@
     height: 28px;
     margin: 0 4px;
     color: var(--text);
+  }
+  /* Sits against the + button, as its second half. */
+  .add.recent {
+    width: 20px;
+    margin-left: -4px;
+    padding: 0;
   }
 </style>
