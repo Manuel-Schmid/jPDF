@@ -40,16 +40,22 @@ describe('checkRelease', () => {
     expect(await checkRelease()).toBeNull()
   })
 
-  it('maps the plugin update: version, trimmed notes (none when blank), download and install', async () => {
+  it('maps the plugin update: version, changes since the installed one, download and install', async () => {
     const download = vi.fn(async (on: (e: unknown) => void) => {
       on({ event: 'Started', data: { contentLength: 10 } })
       on({ event: 'Finished' })
     })
     const install = vi.fn(async () => {})
-    check.mockResolvedValue({ version: '1.0.4', body: '  Faster saving\n', download, install })
+    const history = [
+      { version: '1.0.4', changes: ['Faster saving'] },
+      { version: '1.0.3', changes: ['Tabs'] },
+      { version: '1.0.2', changes: ['Lasso'] },
+    ]
+    check.mockResolvedValue({ version: '1.0.4', currentVersion: '1.0.2', body: '• Faster saving\n', rawJson: { history }, download, install })
     const u = (await checkRelease())!
     expect(u.version).toBe('1.0.4')
-    expect(u.notes).toBe('Faster saving')
+    expect(u.currentVersion).toBe('1.0.2')
+    expect(u.changes).toEqual(history.slice(0, 2))
     const progress = vi.fn()
     await u.download(progress)
     expect(progress.mock.calls.map((c) => c[0])).toEqual([0, 1])
@@ -59,9 +65,6 @@ describe('checkRelease', () => {
     // macOS keeps running the old version after the install: restart into the new one.
     expect(invoke).toHaveBeenCalledWith('restart_app')
     expect(install.mock.invocationCallOrder[0]).toBeLessThan(invoke.mock.invocationCallOrder[0])
-
-    check.mockResolvedValue({ version: '1.0.5', body: '   ', download, install })
-    expect((await checkRelease())!.notes).toBeUndefined()
   })
 
   it('the Windows installer is told to start the new version (the plugin no longer does)', () => {
@@ -72,7 +75,7 @@ describe('checkRelease', () => {
     const install = vi.fn(async () => {
       throw new Error('disk full')
     })
-    check.mockResolvedValue({ version: '1.0.4', body: '', download: vi.fn(), install })
+    check.mockResolvedValue({ version: '1.0.4', currentVersion: '1.0.3', body: '', rawJson: {}, download: vi.fn(), install })
     await expect((await checkRelease())!.install()).rejects.toThrow('disk full')
     expect(invoke).not.toHaveBeenCalled()
   })

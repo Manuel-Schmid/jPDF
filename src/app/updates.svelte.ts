@@ -1,10 +1,17 @@
+import type { VersionChanges } from './releaseChanges'
 import type { ToastAction, ToastKind } from '../ui/toasts.svelte'
 
-/** A newer release than the running one. */
-export interface AvailableUpdate {
+/** What the update prompt shows. */
+export interface UpdateInfo {
   version: string
-  /** The release notes, if any. */
-  notes?: string
+  /** The running version. */
+  currentVersion: string
+  /** What's new since the running version, newest version first; empty when unknown. */
+  changes: VersionChanges[]
+}
+
+/** A newer release than the running one. */
+export interface AvailableUpdate extends UpdateInfo {
   /** Downloads the installer and checks its signature; `progress` gets 0..1, or null while the size is unknown. */
   download(progress: (fraction: number | null) => void): Promise<void>
   /** Installs the download and ends the app: Windows exits as the installer starts, macOS restarts into the new version. */
@@ -17,7 +24,7 @@ export interface UpdaterDeps {
   /** The newer release, or null when this is the latest version; rejects when it can't be checked (offline …). */
   check(): Promise<AvailableUpdate | null>
   /** Offers the update to the user. */
-  ask(version: string, notes: string | undefined): Promise<UpdateChoice>
+  ask(update: UpdateInfo): Promise<UpdateChoice>
   /** Shows the download progress (a fraction, or null when unknown); undefined hides it. */
   progress(fraction: number | null | undefined): void
   /**
@@ -86,7 +93,7 @@ export class Updater {
   private async offer(update: AvailableUpdate): Promise<void> {
     this.busy = true
     try {
-      if ((await this.deps.ask(update.version, update.notes)) !== 'update') return
+      if ((await this.deps.ask(update)) !== 'update') return
       try {
         this.deps.progress(null)
         await update.download((f) => this.deps.progress(f))

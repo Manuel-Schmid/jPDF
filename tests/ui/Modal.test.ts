@@ -60,7 +60,7 @@ describe('Modal stacking', () => {
     const onclose = vi.fn()
     render(UpdatePrompt)
     render(SettingsDialog, { props: { store, onclose, category: 'updates' } })
-    const choice = askToUpdate('9.9.9', 'Notes')
+    const choice = askToUpdate({ version: '9.9.9', currentVersion: '9.9.8', changes: [{ version: '9.9.9', changes: ['Notes'] }] })
     await vi.waitFor(() => expect(dialogs()).toEqual(['Settings', 'Update available']))
     const update = screen.getByRole('button', { name: 'Update now' })
     await fireEvent.pointerDown(update)

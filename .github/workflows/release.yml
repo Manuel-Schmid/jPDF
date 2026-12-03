@@ -164,6 +164,11 @@ jobs:
       RELEASE: repos/${{ github.repository }}/releases/${{ needs.prepare.outputs.release_id }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Full history and tags: latest.json also lists the changes of
+          # earlier versions.
+          fetch-depth: 0
+
       # The script only uses Node built-ins and gh: no npm ci needed here.
       - uses: actions/setup-node@v7
         with:

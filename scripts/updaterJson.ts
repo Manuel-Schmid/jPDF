@@ -7,14 +7,18 @@
  * update archive, each with its `.sig`) and uploads it. Same content as
  * tauri-action's own latest.json: the same platform keys, the asset API
  * URLs (a draft's download links don't work yet), and the signatures as
- * the `.sig` files hold them.
+ * the `.sig` files hold them. Added to that is `history`, the changes of
+ * each version, so the update prompt can list those of skipped versions too.
  *
- * Usage (needs `gh` signed in, as in the release workflow):
+ * Usage (needs `gh` signed in and the full git history with its tags, as in
+ * the release workflow):
  *   node scripts/updaterJson.ts <owner/repo> <release id> <version> <notes file>
  */
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
+import type { VersionChanges } from '../src/app/releaseChanges.ts'
+import { releaseHistory, subjectsOf, versionTags } from './releaseNotes.ts'
 
 /** A file on the release, as the GitHub API lists it. */
 export interface ReleaseAsset {
@@ -27,6 +31,7 @@ export interface ReleaseAsset {
 export interface UpdaterJson {
   version: string
   notes: string
+  history: VersionChanges[]
   pub_date: string
   platforms: Record<string, { signature: string; url: string }>
 }
@@ -63,6 +68,7 @@ export function updaterJson(
   pubDate: Date,
   assets: readonly ReleaseAsset[],
   signatures: Readonly<Record<string, string>>,
+  history: VersionChanges[],
 ): UpdaterJson {
   const platforms: UpdaterJson['platforms'] = {}
   for (const { suffix, keys } of PLATFORM_FILES) {
@@ -73,7 +79,7 @@ export function updaterJson(
     if (!signature) throw new Error(`${name}.sig is missing or empty`)
     for (const key of keys) platforms[key] = { signature, url: file.url }
   }
-  return { version, notes: notes.trim(), pub_date: pubDate.toISOString(), platforms }
+  return { version, notes: notes.trim(), history, pub_date: pubDate.toISOString(), platforms }
 }
 
 function gh(...args: string[]): string {
@@ -93,6 +99,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const signatures: Record<string, string> = {}
   for (const a of assets.filter((a) => a.name.endsWith('.sig')))
     signatures[a.name] = gh('api', '-H', 'Accept: application/octet-stream', `repos/${repo}/releases/assets/${a.id}`)
-  const json = updaterJson(version, readFileSync(notesFile, 'utf8'), new Date(), assets, signatures)
+  const history = releaseHistory(versionTags(`v${version}`), subjectsOf)
+  const json = updaterJson(version, readFileSync(notesFile, 'utf8'), new Date(), assets, signatures, history)
   process.stdout.write(JSON.stringify(json, null, 2) + '\n')
 }

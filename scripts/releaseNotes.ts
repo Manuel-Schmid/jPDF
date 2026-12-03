@@ -9,6 +9,7 @@
  */
 import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
+import type { VersionChanges } from '../src/app/releaseChanges.ts'
 
 /** Conventional-commit types that never matter to users. */
 const INTERNAL = new Set(['chore', 'docs', 'test', 'tests', 'ci', 'build', 'refactor', 'style'])
@@ -29,28 +30,59 @@ export function noteFor(subject: string): string | null {
   return text[0].toUpperCase() + text.slice(1)
 }
 
-/** One "• " line per user-facing subject, oldest first (git log lists newest first). */
-export function releaseNotes(subjects: string[]): string {
-  const lines = subjects
+/**
+ * The last version whose update prompt doesn't read the history in
+ * latest.json. Only newer copies do, so it needs no versions up to this one.
+ */
+export const HISTORY_SINCE = 'v1.4.10'
+
+/** The user-facing changes, oldest first (git log lists newest first). */
+function userChanges(subjects: string[]): string[] {
+  return subjects
     .map(noteFor)
     .filter((n): n is string => n !== null)
     .reverse()
-    .map((n) => `• ${n}`)
+}
+
+/** One "• " line per user-facing subject, oldest first. */
+export function releaseNotes(subjects: string[]): string {
+  const lines = userChanges(subjects).map((n) => `• ${n}`)
   return lines.length > 0 ? lines.join('\n') : NO_CHANGES
+}
+
+/**
+ * The changes of each version after `since`, for updates that skip versions.
+ * `tags` and the result are newest first; versions without a user-facing
+ * change are left out.
+ */
+export function releaseHistory(tags: string[], subjectsOf: (tag: string) => string[], since = HISTORY_SINCE): VersionChanges[] {
+  const end = tags.indexOf(since)
+  return (end < 0 ? tags : tags.slice(0, end))
+    .map((tag) => ({ version: tag.replace(/^v/, ''), changes: userChanges(subjectsOf(tag)) }))
+    .filter((v) => v.changes.length > 0)
 }
 
 function git(...args: string[]): string {
   return execFileSync('git', args, { encoding: 'utf8' }).trim()
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const tag = process.argv[2]
-  if (!tag) throw new Error('Usage: node scripts/releaseNotes.ts <tag>')
+/** The version tags up to `tag`, newest first. */
+export function versionTags(tag: string): string[] {
+  return git('tag', '--list', 'v*', '--merged', tag, '--sort=-v:refname').split('\n').filter(Boolean)
+}
+
+/** The commit subjects since the version before `tag`, newest first. */
+export function subjectsOf(tag: string): string[] {
   // The first release has no previous tag: take the whole history.
   let range = tag
   try {
     range = `${git('describe', '--tags', '--abbrev=0', `${tag}^`)}..${tag}`
   } catch {}
-  const subjects = git('log', '--format=%s', range).split('\n').filter(Boolean)
-  process.stdout.write(releaseNotes(subjects) + '\n')
+  return git('log', '--format=%s', range).split('\n').filter(Boolean)
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  const tag = process.argv[2]
+  if (!tag) throw new Error('Usage: node scripts/releaseNotes.ts <tag>')
+  process.stdout.write(releaseNotes(subjectsOf(tag)) + '\n')
 }
