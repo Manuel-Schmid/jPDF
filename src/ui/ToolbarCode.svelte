@@ -46,7 +46,6 @@
   /** Counts decodes, so only the latest text's result is shown (decoding is async). */
   let request = 0
   let textarea: HTMLTextAreaElement | undefined = $state()
-  let actions: HTMLDivElement | undefined = $state()
   /** A toolbar file is being dragged over the window: the box shows where it goes. */
   let dropping = $state(false)
 
@@ -142,15 +141,17 @@
     const appeared = shared === null && decoded !== null
     shared = decoded
     invalid = decoded === null
-    if (appeared) revealActions()
+    if (appeared) revealPreview()
   }
 
-  // A pasted code's preview and buttons can land below the dialog's fold:
-  // scroll just enough to show them, once, when the preview appears.
-  async function revealActions() {
+  // A pasted code's preview and buttons can land below the dialog's fold.
+  // They are the last thing in the settings tab: scroll it to its end, once,
+  // when the preview appears.
+  async function revealPreview() {
     await tick()
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
-    actions?.scrollIntoView?.({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' })
+    const panel = textarea?.closest('[role="tabpanel"]')
+    panel?.scrollTo?.({ top: panel.scrollHeight, behavior: reduce ? 'auto' : 'smooth' })
   }
 
   function clear() {
@@ -217,7 +218,7 @@
         {/each}
       </div>
     {/if}
-    <div class="actions" bind:this={actions}>
+    <div class="actions">
       <button type="button" class="button primary" onclick={replace}>
         {palettes.length ? 'Replace my toolbar and colours' : 'Replace my toolbar'}
       </button>
