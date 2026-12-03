@@ -6,6 +6,7 @@ const invoke = vi.fn()
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(...args) }))
 
 import { checkRelease, downloadProgress } from '../../../src/core/ipc/updater'
+import tauriConf from '../../../src-tauri/tauri.conf.json'
 
 beforeEach(() => {
   check.mockReset()
@@ -53,13 +54,18 @@ describe('checkRelease', () => {
     await u.download(progress)
     expect(progress.mock.calls.map((c) => c[0])).toEqual([0, 1])
     await u.install()
-    expect(install).toHaveBeenCalledOnce()
+    // Not restarted by the plugin, which would pass on the PDF this copy was opened with.
+    expect(install).toHaveBeenCalledExactlyOnceWith({ restartAfterInstall: false })
     // macOS keeps running the old version after the install: restart into the new one.
     expect(invoke).toHaveBeenCalledWith('restart_app')
     expect(install.mock.invocationCallOrder[0]).toBeLessThan(invoke.mock.invocationCallOrder[0])
 
     check.mockResolvedValue({ version: '1.0.5', body: '   ', download, install })
     expect((await checkRelease())!.notes).toBeUndefined()
+  })
+
+  it('the Windows installer is told to start the new version (the plugin no longer does)', () => {
+    expect(tauriConf.plugins.updater.windows).toEqual({ installMode: 'passive', installerArgs: ['/R'] })
   })
 
   it('does not restart when the install failed', async () => {

@@ -19,8 +19,12 @@ export async function checkRelease(): Promise<AvailableUpdate | null> {
     // Windows: the installer runs passively and the app exits as it starts,
     // so the restart is never reached. macOS: the new .app replaces the old
     // one while this version keeps running, so restart into it.
+    // The plugin's own restart would pass on the PDF this copy was opened with,
+    // and the installer drops the quotes around it, so a path with spaces
+    // arrives in pieces ("File not found"). The installer gets only its restart
+    // flag instead (tauri.conf.json, installerArgs); the saved tabs are reopened.
     install: async () => {
-      await update.install()
+      await update.install({ restartAfterInstall: false })
       await invoke('restart_app')
     },
   }

@@ -73,6 +73,16 @@ pub fn pdf_args<I: IntoIterator<Item = String>>(args: I) -> Vec<String> {
         .collect()
 }
 
+/// The PDFs the app was started with. An update from 1.4.9 or older restarts
+/// the app with the path it was once opened with, unquoted, so one with
+/// spaces arrives in pieces: relative paths that don't exist are skipped
+/// (Windows passes a full path for an opened file).
+pub fn startup_files<I: IntoIterator<Item = String>>(args: I) -> Vec<String> {
+    let mut files = pdf_args(args);
+    files.retain(|f| Path::new(f).is_absolute() || Path::new(f).exists());
+    files
+}
+
 /// The local `.pdf` files among `urls` (macOS hands opened files over as
 /// `file://` URLs, percent-encoded), as paths; other schemes and files are
 /// skipped.
@@ -379,6 +389,22 @@ mod tests {
         assert!(!path_exists_blocking(&p));
         std::fs::write(&p, b"x").unwrap();
         assert!(path_exists_blocking(&p));
+    }
+
+    /// What an update from 1.4.9 or older starts the app with when it was
+    /// opened with `T:\One Drive - Uni\a b.pdf`: the quotes are gone.
+    #[test]
+    fn startup_files_skips_the_pieces_of_a_split_path() {
+        let split = [r"T:\One", "Drive", "-", r"Uni\a", "b.pdf"].map(String::from);
+        assert!(startup_files(split).is_empty());
+    }
+
+    /// Full paths are kept even when missing: that is reported to the user.
+    #[test]
+    fn startup_files_keeps_full_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let gone = dir.path().join("gone file.pdf").to_string_lossy().into_owned();
+        assert_eq!(startup_files([gone.clone(), "x.txt".into()]), [gone]);
     }
 
     #[test]
