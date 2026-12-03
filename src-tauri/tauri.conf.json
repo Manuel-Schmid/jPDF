@@ -69,7 +69,8 @@
         "https://github.com/Manuel-Schmid/jPDF/releases/latest/download/latest.json"
       ],
       "windows": {
-        "installMode": "passive"
+        "installMode": "passive",
+        "installerArgs": ["/R"]
       }
     }
   }

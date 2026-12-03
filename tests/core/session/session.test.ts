@@ -30,6 +30,7 @@ function fakeDoc(sizes: { width: number; height: number }[], gate?: Promise<void
 const uniform = Array.from({ length: 4 }, () => ({ width: 600, height: 800 }))
 
 import { DocumentSession } from '../../../src/core/session/session.svelte'
+import { openPdf } from '../../../src/core/ipc/api'
 import { toasts } from '../../../src/ui/toasts.svelte'
 import { renderCache } from '../../../src/core/viewer/renderCache'
 import { FIT_MARGIN, PAGE_GAP, centredScroll, fitPageScale, pageLeft } from '../../../src/core/viewer/layout'
@@ -366,6 +367,18 @@ describe('DocumentSession.open annotations', () => {
       message: 'Annotations in this file could not be loaded',
       kind: 'warning',
     })
+    error.mockRestore()
+  })
+
+  it('a file that cannot be opened at all gives no warning about its annotations', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const show = vi.spyOn(toasts, 'show')
+    mocks.annotations = new Error('NotFound')
+    vi.mocked(openPdf).mockRejectedValueOnce(new Error('NotFound'))
+    await expect(DocumentSession.open('C:/docs/gone.pdf')).rejects.toThrow('NotFound')
+    await new Promise((r) => setTimeout(r, 0))
+    expect(show).not.toHaveBeenCalled()
+    show.mockRestore()
     error.mockRestore()
   })
 

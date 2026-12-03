@@ -6,7 +6,7 @@ mod menu;
 pub mod pdf;
 
 use commands::files::{
-    LaunchFiles, export_without_annotations, get_launch_files, merge_pdfs, open_pdf, path_exists, pdf_args, read_document, save_pdf,
+    LaunchFiles, export_without_annotations, get_launch_files, merge_pdfs, open_pdf, path_exists, pdf_args, read_document, save_pdf, startup_files,
 };
 use commands::links::{open_url, reveal_file};
 use commands::page_sources::{PageSourceStore, page_source_bytes, snapshot_page_source};
@@ -58,7 +58,7 @@ pub fn run() {
         // Empty until an AI run starts; nothing AI-related runs at startup.
         .manage(ai::CliRuns::default())
         .manage(PageSourceStore::default())
-        .manage(LaunchFiles::new(pdf_args(std::env::args().skip(1))))
+        .manage(LaunchFiles::new(startup_files(std::env::args().skip(1))))
         .invoke_handler(tauri::generate_handler![
             open_pdf,
             get_launch_files,
