@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createToolRegistry, type ToolDefinition } from '../../src/core/registry/tools'
+import type { RGB } from '../../src/core/session/model'
 import { SettingsStore } from '../../src/core/settings/settings.svelte'
 import { TOOL_PRESETS } from '../../src/core/settings/toolPresets'
 import { decodeToolbarCode, encodeToolbarCode } from '../../src/core/settings/toolbarCode'
@@ -91,8 +92,8 @@ describe('ToolbarCode', () => {
     const { store, reg } = setup()
     await fireEvent.click(screen.getByRole('button', { name: 'Copy toolbar code' }))
     await waitFor(() => expect(clipboard.writeClipboardText).toHaveBeenCalledOnce())
-    const tools = await decodeToolbarCode(clipboard.writeClipboardText.mock.calls[0][0], reg)
-    expect(types(tools!)).toEqual(types(store.data.toolbar))
+    const shared = await decodeToolbarCode(clipboard.writeClipboardText.mock.calls[0][0], reg)
+    expect(types(shared!.toolbar)).toEqual(types(store.data.toolbar))
     expect(toasts.items.at(-1)?.message).toBe('Toolbar code copied')
   })
 
@@ -184,6 +185,66 @@ describe('ToolbarCode', () => {
     expect(screen.queryByRole('list', { name: 'Toolbar in the code' })).toBeNull()
   })
 
+  describe('colour palettes', () => {
+    const palettes = {
+      penPalette: Array.from({ length: 6 }, () => [1, 0, 0] as RGB),
+      markerPalette: Array.from({ length: 6 }, () => [0, 1, 0] as RGB),
+    }
+    const palettesOf = (store: SettingsStore) => {
+      const { penPalette, markerPalette } = store.data.preferences
+      return JSON.parse(JSON.stringify({ penPalette, markerPalette }))
+    }
+
+    it('says that they are shared too', () => {
+      setup()
+      expect(screen.getByText(/colour palettes/)).toBeTruthy()
+    })
+
+    it('are in the copied code and the saved file', async () => {
+      const { store, reg } = setup()
+      store.setPaletteColor('penPalette', 2, [0.2, 0.4, 0.6])
+      store.setPaletteColor('markerPalette', 0, [0.6, 0.4, 0.2])
+      await fireEvent.click(screen.getByRole('button', { name: 'Copy toolbar code' }))
+      await waitFor(() => expect(clipboard.writeClipboardText).toHaveBeenCalledOnce())
+      h.saved = 'C:/mine.jpdftoolbar'
+      await fireEvent.click(screen.getByRole('button', { name: 'Save as file…' }))
+      await waitFor(() => expect(h.written).toHaveLength(1))
+      for (const code of [clipboard.writeClipboardText.mock.calls[0][0], h.written[0][1]]) {
+        expect((await decodeToolbarCode(code, reg))!.palettes).toEqual(palettesOf(store))
+      }
+    })
+
+    it('are previewed, and replaced and restored with the toolbar', async () => {
+      const { store } = setup()
+      const before = palettesOf(store)
+      await paste(await encodeToolbarCode(sketching.toolbar, palettes))
+      const pen = await screen.findByRole('list', { name: 'Pen colours in the code' })
+      expect(within(pen).getAllByRole('listitem').map((i) => i.getAttribute('aria-label'))).toEqual(Array(6).fill('#ff0000'))
+      expect(screen.getByRole('list', { name: 'Marker colours in the code' })).toBeTruthy()
+      expect(palettesOf(store)).toEqual(before)
+      await fireEvent.click(screen.getByRole('button', { name: 'Replace my toolbar and colours' }))
+      expect(palettesOf(store)).toEqual(palettes)
+      expect(screen.queryByRole('list', { name: 'Pen colours in the code' })).toBeNull()
+      const toast = toasts.items.at(-1)!
+      expect(toast.message).toBe('Toolbar and colours replaced from code')
+      toast.action!.run()
+      expect(palettesOf(store)).toEqual(before)
+    })
+
+    it('stay as they are with a code that has none, also on undo', async () => {
+      const { store } = setup()
+      store.setPaletteColor('penPalette', 2, [0.2, 0.4, 0.6])
+      const before = palettesOf(store)
+      await paste(await encodeToolbarCode(sketching.toolbar))
+      await fireEvent.click(await screen.findByRole('button', { name: 'Replace my toolbar' }))
+      expect(palettesOf(store)).toEqual(before)
+      store.setPaletteColor('penPalette', 2, [0, 0, 0])
+      const changed = palettesOf(store)
+      toasts.items.at(-1)!.action!.run()
+      expect(palettesOf(store)).toEqual(changed)
+    })
+  })
+
   describe('toolbar files', () => {
     it('saves the toolbar code to the picked file', async () => {
       const { store, reg } = setup()
@@ -192,7 +253,7 @@ describe('ToolbarCode', () => {
       await waitFor(() => expect(h.written).toHaveLength(1))
       const [path, code] = h.written[0]
       expect(path).toBe(h.saved)
-      expect(types((await decodeToolbarCode(code, reg))!)).toEqual(types(store.data.toolbar))
+      expect(types((await decodeToolbarCode(code, reg))!.toolbar)).toEqual(types(store.data.toolbar))
       expect(toasts.items.at(-1)?.message).toBe('Toolbar saved to mine.jpdftoolbar')
       const { save } = await import('@tauri-apps/plugin-dialog')
       expect(vi.mocked(save).mock.calls.at(-1)?.[0]).toMatchObject({

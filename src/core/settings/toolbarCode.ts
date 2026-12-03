@@ -1,6 +1,7 @@
 import type { ToolDefinition, ToolRegistry } from '../registry/tools'
 import { findTool } from '../../toolbar/activeTool.svelte'
-import { RETIRED_TOOLS, withEditingToolsFirst } from './settings.svelte'
+import { PREFERENCES } from './preferences'
+import { PALETTE_KEYS, RETIRED_TOOLS, withEditingToolsFirst, type Palettes } from './settings.svelte'
 import type { PresetTool } from './toolPresets'
 
 /**
@@ -8,7 +9,9 @@ import type { PresetTool } from './toolPresets'
  * a chat, an email or a note and back into Settings → Toolbar on another PC.
  *
  * A code is `jpdf1:` + base64url (no padding) of the deflate-raw compressed
- * JSON `{ toolbar: PresetTool[] }`, the preset shape without instance ids.
+ * JSON `{ toolbar: PresetTool[], palettes?: Palettes }`: the preset shape
+ * without instance ids, and the user's colour palettes (#294; older codes
+ * have none, and older versions ignore them).
  * The `1` is the format version: a later format gets a new prefix, and this
  * version rejects codes it cannot read instead of guessing.
  *
@@ -34,23 +37,31 @@ export const MAX_JSON_BYTES = 200_000
 /** More tools than any real toolbar holds. */
 const MAX_TOOLS = 64
 
-/** The code for a toolbar: every tool with its settings and lock, without instance ids. */
+/** What a code holds; `palettes` has only the valid ones in it. */
+export interface SharedToolbar {
+  toolbar: PresetTool[]
+  palettes: Palettes
+}
+
+/** The code for a toolbar (every tool with its settings and lock, without instance ids) and colour palettes. */
 export async function encodeToolbarCode(
   toolbar: readonly { type: string; settings: unknown; locked?: boolean }[],
+  palettes: Palettes = {},
 ): Promise<string> {
   const tools: PresetTool[] = toolbar.map((t) => (t.locked === undefined
     ? { type: t.type, settings: t.settings }
     : { type: t.type, settings: t.settings, locked: t.locked }))
-  const stream = through(new TextEncoder().encode(JSON.stringify({ toolbar: tools })), new CompressionStream('deflate-raw'))
+  const stream = through(new TextEncoder().encode(JSON.stringify({ toolbar: tools, palettes })), new CompressionStream('deflate-raw'))
   return PREFIX + toBase64Url(new Uint8Array(await new Response(stream).arrayBuffer()))
 }
 
 /**
- * The toolbar in a pasted code, cleaned up for this app version (see
- * `cleanToolbar`); null when the text is not a usable code. Spaces and line
- * breaks anywhere in it (mail clients wrap long lines) are ignored.
+ * The toolbar and palettes in a pasted code, cleaned up for this app version
+ * (see `cleanToolbar` and `cleanPalettes`); null when the text is not a
+ * usable code. Spaces and line breaks anywhere in it (mail clients wrap long
+ * lines) are ignored.
  */
-export async function decodeToolbarCode(code: string, registry: ToolRegistry): Promise<PresetTool[] | null> {
+export async function decodeToolbarCode(code: string, registry: ToolRegistry): Promise<SharedToolbar | null> {
   const text = code.replace(/\s+/g, '')
   if (!text.startsWith(PREFIX) || text.length > MAX_CODE_LENGTH) return null
   const bytes = fromBase64Url(text.slice(PREFIX.length))
@@ -58,7 +69,9 @@ export async function decodeToolbarCode(code: string, registry: ToolRegistry): P
   const json = await inflate(bytes)
   if (json === null) return null
   try {
-    return cleanToolbar(JSON.parse(json), registry)
+    const raw: unknown = JSON.parse(json)
+    const toolbar = cleanToolbar(raw, registry)
+    return toolbar && { toolbar, palettes: cleanPalettes(raw) }
   } catch {
     return null
   }
@@ -88,6 +101,17 @@ export function cleanToolbar(raw: unknown, registry: ToolRegistry): PresetTool[]
   if (known.length === 0) return null
   // The editing tools it adds have empty settings and an instance id: rebuilt here.
   return (withEditingToolsFirst(known) as PresetTool[]).map((t) => tool(findTool(registry, t.type)!, t.settings, t.locked))
+}
+
+/** The valid palettes in a decoded code (checked like stored ones); others are left out, so the user's stay. */
+function cleanPalettes(raw: unknown): Palettes {
+  const stored = (raw as { palettes?: Record<string, unknown> | null }).palettes
+  const out: Palettes = {}
+  for (const key of PALETTE_KEYS) {
+    const colors = stored?.[key]
+    if (PREFERENCES[key].accepts(colors)) out[key] = colors
+  }
+  return out
 }
 
 function tool(def: ToolDefinition, settings: unknown, locked: unknown): PresetTool {
