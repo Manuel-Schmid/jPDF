@@ -4,7 +4,8 @@ import { STARTUP_DELAY_MS, Updater, type AvailableUpdate, type UpdaterDeps } fro
 function release(version = '1.0.4'): AvailableUpdate & { download: ReturnType<typeof vi.fn>; install: ReturnType<typeof vi.fn> } {
   return {
     version,
-    notes: 'Faster saving',
+    currentVersion: '1.0.3',
+    changes: [{ version, changes: ['Faster saving'] }],
     download: vi.fn(async (progress: (f: number | null) => void) => {
       progress(0.5)
       progress(1)
@@ -108,7 +109,7 @@ describe('Updater: installing', () => {
       progress(0.5)
     })
     await updater.checkNow()
-    expect(deps.ask).toHaveBeenCalledWith('1.0.4', 'Faster saving')
+    expect(deps.ask).toHaveBeenCalledWith(expect.objectContaining({ version: '1.0.4', currentVersion: '1.0.3' }))
     expect(order).toEqual(['download', 'quit', 'install'])
     // The tabs are saved for the new version to reopen.
     expect(deps.quit).toHaveBeenCalledWith('1.0.4')

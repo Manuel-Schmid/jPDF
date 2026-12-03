@@ -174,7 +174,8 @@ The Mac app is ad-hoc signed (`signingIdentity: "-"` in
 notarized, hence the [first-launch steps](#first-launch-on-a-mac). The
 updater's own signature (below) covers both platforms. The release notes
 (`scripts/releaseNotes.ts`) list the user-facing commits on `main` since the
-previous tag and are shown in the update prompt. Preview them with
+previous tag and are shown in the update prompt, together with those of any
+versions the user skipped (`history` in `latest.json`). Preview them with
 `node scripts/releaseNotes.ts v1.2.3` once the tag exists locally.
 
 Updates are signed with a key pair: the public key is in `tauri.conf.json`

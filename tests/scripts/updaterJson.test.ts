@@ -14,13 +14,15 @@ const SIGS = {
   'JuliePDF_1.4.0_x64-setup.exe.sig': 'd2luZG93cw==\n',
   'JuliePDF_1.4.0_universal.app.tar.gz.sig': 'bWFj',
 }
+const HISTORY = [{ version: '1.4.0', changes: ['Pinch zoom'] }]
 const DATE = new Date('2026-11-30T15:06:29.404Z')
 
 describe('updaterJson', () => {
   it('writes the same latest.json as tauri-action: every platform key, signature and asset URL', () => {
-    const json = updaterJson('1.4.0', '• Pinch zoom\n', DATE, ASSETS, SIGS)
+    const json = updaterJson('1.4.0', '• Pinch zoom\n', DATE, ASSETS, SIGS, HISTORY)
     expect(json.version).toBe('1.4.0')
     expect(json.notes).toBe('• Pinch zoom')
+    expect(json.history).toEqual(HISTORY)
     expect(json.pub_date).toBe('2026-11-30T15:06:29.404Z')
     const win = { signature: 'd2luZG93cw==', url: `${API}/1` }
     const mac = { signature: 'bWFj', url: `${API}/4` }
@@ -38,12 +40,12 @@ describe('updaterJson', () => {
 
   it('refuses a release missing a platform, a signature, or with files of another version', () => {
     const without = (name: string) => ASSETS.filter((a) => a.name !== name)
-    expect(() => updaterJson('1.4.0', '', DATE, without('JuliePDF_1.4.0_x64-setup.exe'), SIGS)).toThrow(/x64-setup\.exe is missing/)
-    expect(() => updaterJson('1.4.0', '', DATE, without('JuliePDF_1.4.0_universal.app.tar.gz'), SIGS)).toThrow(/universal\.app\.tar\.gz is missing/)
-    expect(() => updaterJson('1.4.0', '', DATE, ASSETS, { ...SIGS, 'JuliePDF_1.4.0_universal.app.tar.gz.sig': ' \n' })).toThrow(/\.sig is missing or empty/)
+    expect(() => updaterJson('1.4.0', '', DATE, without('JuliePDF_1.4.0_x64-setup.exe'), SIGS, HISTORY)).toThrow(/x64-setup\.exe is missing/)
+    expect(() => updaterJson('1.4.0', '', DATE, without('JuliePDF_1.4.0_universal.app.tar.gz'), SIGS, HISTORY)).toThrow(/universal\.app\.tar\.gz is missing/)
+    expect(() => updaterJson('1.4.0', '', DATE, ASSETS, { ...SIGS, 'JuliePDF_1.4.0_universal.app.tar.gz.sig': ' \n' }, HISTORY)).toThrow(/\.sig is missing or empty/)
     const { ['JuliePDF_1.4.0_x64-setup.exe.sig']: _gone, ...macOnly } = SIGS
-    expect(() => updaterJson('1.4.0', '', DATE, ASSETS, macOnly)).toThrow(/x64-setup\.exe\.sig/)
+    expect(() => updaterJson('1.4.0', '', DATE, ASSETS, macOnly, HISTORY)).toThrow(/x64-setup\.exe\.sig/)
     // Files left over from another version don't count.
-    expect(() => updaterJson('1.4.1', '', DATE, ASSETS, SIGS)).toThrow(/JuliePDF_1\.4\.1_x64-setup\.exe is missing/)
+    expect(() => updaterJson('1.4.1', '', DATE, ASSETS, SIGS, HISTORY)).toThrow(/JuliePDF_1\.4\.1_x64-setup\.exe is missing/)
   })
 })
