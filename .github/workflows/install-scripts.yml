@@ -1,0 +1,35 @@
+# Runs the README's one-line install scripts for real, on clean machines: they
+# install the latest published release, so this needs no build.
+name: Install scripts
+
+on:
+  pull_request:
+    paths: ['scripts/install.*', '.github/workflows/install-scripts.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Windows PowerShell 5.1, which every Windows has, run as in the README.
+      - shell: powershell
+        run: |
+          Get-Content -Raw scripts/install.ps1 | Invoke-Expression
+          if (-not (Test-Path "$env:LOCALAPPDATA\JuliePDF\juliepdf.exe")) { throw 'JuliePDF is not installed' }
+
+  macos:
+    name: macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          sh < scripts/install.sh
+          # Not quarantined, and it really starts.
+          if xattr -r /Applications/JuliePDF.app | grep quarantine; then exit 1; fi
+          sleep 5
+          pgrep -x juliepdf

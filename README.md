@@ -12,6 +12,29 @@ up in every other PDF viewer too.
 
 ### Install
 
+The quickest way is one command. It installs the latest version, without the
+security warning you get when you download JuliePDF in a browser.
+
+**Windows:** open **PowerShell** from the Start menu, paste this and press
+Enter:
+
+```powershell
+irm https://raw.githubusercontent.com/Manuel-Schmid/jPDF/main/scripts/install.ps1 | iex
+```
+
+If **Smart App Control** is on in Windows 11, it may still block the app, because
+it isn't code-signed.
+
+**Mac:** open **Terminal**, paste this and press Enter:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Manuel-Schmid/jPDF/main/scripts/install.sh | sh
+```
+
+Or download it yourself, as described below.
+
+#### On Windows
+
 1. Go to the [latest release](https://github.com/Manuel-Schmid/jPDF/releases/latest).
 2. Download `JuliePDF_<version>_x64-setup.exe`.
 3. Run it. No admin rights are needed; it installs for your user only.
@@ -43,8 +66,8 @@ the Mac's Safari engine.
 #### First launch on a Mac
 
 The Mac app isn't notarized by Apple (that needs a paid developer account),
-so macOS blocks it the first time. Allow it once; after that it opens
-normally, and updates install without this step.
+so macOS blocks it the first time if you downloaded it in a browser. Allow it
+once; after that it opens normally, and updates install without this step.
 
 - If macOS says it **can't verify** JuliePDF, or that **Apple cannot check it
   for malicious software**: click **Done** (or **Cancel**), open **System
