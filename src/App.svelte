@@ -32,6 +32,7 @@
   import { createThemeSync } from './theme/theme'
   import SettingsDialog, { type SettingsCategory, type UpdateControls } from './ui/SettingsDialog.svelte'
   import { registerAppCommands } from './app/appCommands'
+  import { registerRecentFilesCommand } from './app/recentMenu.svelte'
   import UpdatePrompt, { askToUpdate, showUpdateProgress } from './app/UpdatePrompt.svelte'
   import { Updater } from './app/updates.svelte'
   import { checkRelease } from './core/ipc/updater'
@@ -551,6 +552,7 @@
       hasTab: () => tabs.active !== null,
       toggleThumbnails,
     })
+    const disposeRecentFiles = registerRecentFilesCommand()
     const disposeView = registerViewCommands(() => tabs.active)
     const disposeAnnotationView = registerAnnotationViewCommands(() => tabs.active !== null)
     const stopFind = find.start()
@@ -595,6 +597,7 @@
       disposeFind()
       stopFind()
       themeSync.dispose()
+      disposeRecentFiles()
       disposeAppCommands()
       disposeOpening()
       stopRecovery()

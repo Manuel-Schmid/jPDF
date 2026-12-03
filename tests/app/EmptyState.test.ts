@@ -49,6 +49,13 @@ describe('EmptyState recent files', () => {
     expect(onOpenRecent).toHaveBeenCalledWith('C:\\Uni\\Lectures\\week1.pdf')
   })
 
+  it('lists only the 10 latest (more are remembered for the tab bar menu)', () => {
+    const many = Array.from({ length: 15 }, (_, i) => ({ path: `C:\\${i}.pdf`, openedAt: 1 }))
+    const { getByTitle, queryByTitle } = render(EmptyState, { props: { onOpen: vi.fn(), recent: many, onOpenRecent: vi.fn() } })
+    expect(getByTitle('C:\\9.pdf')).toBeTruthy()
+    expect(queryByTitle('C:\\10.pdf')).toBeNull()
+  })
+
   it('shows no list when it is empty', () => {
     const { queryByRole } = render(EmptyState, { props: { onOpen: vi.fn(), recent: [], onOpenRecent: vi.fn() } })
     expect(queryByRole('heading', { name: 'Recent files' })).toBeNull()

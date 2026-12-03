@@ -109,6 +109,7 @@ with the arrow keys (1 pt; 10 pt with `Shift`).
 |---|---|
 | `F1` | All shortcuts, which you can change (Settings → Shortcuts) |
 | `Ctrl+O` / `Ctrl+W` / `Ctrl+Tab` | Open / close / switch tab |
+| `Ctrl+Shift+O` | Recent files |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save into the PDF / Save as |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
 | `Ctrl+F` | Find |

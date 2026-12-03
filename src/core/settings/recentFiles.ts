@@ -1,12 +1,18 @@
-/** A recently opened file, saved under `recent` in settings.json (paths only: the start page stays instant). */
+/** A recently opened file, saved under `recent` in settings.json (paths only: listing them stays instant). */
 export interface RecentFile {
   path: string
   /** When it was last opened (ms since the epoch). */
   openedAt: number
 }
 
-/** How many files the start page lists; older ones drop out. */
-export const MAX_RECENT_FILES = 10
+/**
+ * How many files are remembered; older ones drop out. More than the start page
+ * lists, so the tab bar's menu still has some to offer with many tabs open.
+ */
+export const MAX_RECENT_FILES = 20
+
+/** How many files the start page lists. */
+export const START_PAGE_RECENT_FILES = 10
 
 const sameFile = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
@@ -38,6 +44,11 @@ export function withRecentFile(list: RecentFile[], path: string, openedAt: numbe
 /** The list without `path`. */
 export function withoutRecentFile(list: RecentFile[], path: string): RecentFile[] {
   return list.filter((f) => !sameFile(f.path, path))
+}
+
+/** The files that are not among `openPaths`. */
+export function notOpen(list: RecentFile[], openPaths: readonly string[]): RecentFile[] {
+  return list.filter((f) => !openPaths.some((p) => sameFile(p, f.path)))
 }
 
 /** The folder part of a path (shown dimmed next to the file name); empty for a bare name. */

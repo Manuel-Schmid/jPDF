@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  MAX_RECENT_FILES, folderOf, openedLabel, readRecentFiles, withRecentFile, withoutRecentFile, type RecentFile,
+  MAX_RECENT_FILES, folderOf, notOpen, openedLabel, readRecentFiles, withRecentFile, withoutRecentFile, type RecentFile,
 } from '../../../src/core/settings/recentFiles'
 
 const f = (path: string, openedAt = 1): RecentFile => ({ path, openedAt })
@@ -31,6 +31,11 @@ describe('recentFiles', () => {
 
   it('withoutRecentFile drops the file case-insensitively', () => {
     expect(withoutRecentFile([f('C:\\a.pdf'), f('C:\\b.pdf')], 'c:\\A.pdf')).toEqual([f('C:\\b.pdf')])
+  })
+
+  it('notOpen leaves out open files, case-insensitively', () => {
+    const list = [f('C:\\a.pdf'), f('C:\\b.pdf')]
+    expect(notOpen(list, ['c:\\A.PDF', 'C:\\other.pdf'])).toEqual([f('C:\\b.pdf')])
   })
 
   it('folderOf gives the folder of Windows and forward-slash paths', () => {

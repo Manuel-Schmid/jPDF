@@ -269,8 +269,8 @@
             <span class="label">Recent files</span>
             <span class="hint">
               {store.data.recent.length === 0
-                ? 'The start page lists no files.'
-                : `${store.data.recent.length} ${store.data.recent.length === 1 ? 'file' : 'files'} on the start page.`}
+                ? 'The list is empty.'
+                : `${store.data.recent.length} ${store.data.recent.length === 1 ? 'file' : 'files'} in the list.`}
             </span>
           </div>
           <button

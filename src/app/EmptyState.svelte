@@ -1,11 +1,8 @@
 <script lang="ts">
-  import FileText from '@lucide/svelte/icons/file-text'
-  import X from '@lucide/svelte/icons/x'
-  import { fileNameOf } from '../core/session/session.svelte'
   import { shortcutHint } from '../core/registry/shortcuts'
-  import { folderOf, openedLabel, type RecentFile } from '../core/settings/recentFiles'
-  import ContextMenu, { type MenuItem } from '../ui/ContextMenu.svelte'
+  import { START_PAGE_RECENT_FILES, type RecentFile } from '../core/settings/recentFiles'
   import Logo from './Logo.svelte'
+  import RecentFileList from './RecentFileList.svelte'
 
   let {
     onOpen,
@@ -16,7 +13,7 @@
   }: {
     onOpen: () => void
     onMerge?: () => void
-    /** Recently opened files, most recent first; listed below the buttons. */
+    /** Recently opened files, most recent first; the latest are listed below the buttons. */
     recent?: RecentFile[]
     onOpenRecent?: (path: string) => void
     onRemoveRecent?: (path: string) => void
@@ -24,19 +21,6 @@
 
   /** The keys of Open (⌘O on macOS), as the user set them. */
   const openKeys = $derived(shortcutHint('file.open'))
-
-  /** Read once: the labels only need to be right when the start page is shown. */
-  const now = Date.now()
-
-  /** The right-click menu of a recent file. */
-  let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null)
-
-  function onContextMenu(e: MouseEvent, path: string) {
-    e.preventDefault()
-    if (!onRemoveRecent) return
-    const remove = onRemoveRecent
-    menu = { x: e.clientX, y: e.clientY, items: [{ label: 'Remove from list', icon: X, run: () => remove(path) }] }
-  }
 </script>
 
 <div class="empty">
@@ -49,41 +33,10 @@
   {#if recent.length > 0 && onOpenRecent}
     <section class="recent" aria-labelledby="recent-heading">
       <h2 id="recent-heading">Recent files</h2>
-      <ul>
-        {#each recent as f (f.path)}
-          <li class="row">
-            <button
-              type="button"
-              class="file"
-              title={f.path}
-              onclick={() => onOpenRecent(f.path)}
-              oncontextmenu={(e) => onContextMenu(e, f.path)}
-            >
-              <FileText size={16} />
-              <span class="name">{fileNameOf(f.path)}</span>
-              <span class="folder">{folderOf(f.path)}</span>
-              <span class="date">{openedLabel(f.openedAt, now)}</span>
-            </button>
-            {#if onRemoveRecent}
-              <button
-                type="button"
-                class="remove"
-                aria-label={`Remove ${fileNameOf(f.path)} from list`}
-                title="Remove from list"
-                onclick={() => onRemoveRecent(f.path)}
-              >
-                <X size={14} />
-              </button>
-            {/if}
-          </li>
-        {/each}
-      </ul>
+      <RecentFileList files={recent.slice(0, START_PAGE_RECENT_FILES)} onopen={onOpenRecent} onremove={onRemoveRecent} />
     </section>
   {/if}
 </div>
-{#if menu}
-  <ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />
-{/if}
 
 <style>
   .empty {
@@ -139,81 +92,5 @@
     font-size: 12px;
     font-weight: 600;
     color: var(--text-muted);
-  }
-  ul {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-  .row {
-    position: relative;
-    display: flex;
-  }
-  .file {
-    flex: 1;
-    min-width: 0;
-    display: grid;
-    grid-template-columns: auto auto 1fr auto;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 36px 6px 10px;
-    background: transparent;
-    border: 0;
-    border-radius: var(--radius-sm);
-    color: var(--text);
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-    transition: background var(--transition);
-  }
-  .file:hover,
-  .file:focus-visible {
-    background: var(--surface-hover);
-  }
-  .name {
-    color: var(--text-strong);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 240px;
-  }
-  .folder {
-    min-width: 0;
-    color: var(--text-muted);
-    font-size: 12px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .date {
-    color: var(--text-muted);
-    font-size: 12px;
-    white-space: nowrap;
-  }
-  .remove {
-    position: absolute;
-    right: 6px;
-    top: 50%;
-    transform: translateY(-50%);
-    display: grid;
-    place-items: center;
-    width: 24px;
-    height: 24px;
-    padding: 0;
-    background: transparent;
-    border: 0;
-    border-radius: var(--radius-sm);
-    color: var(--text-muted);
-    cursor: pointer;
-    opacity: 0;
-    transition: opacity var(--transition), background var(--transition);
-  }
-  .row:hover .remove,
-  .remove:focus-visible {
-    opacity: 1;
-  }
-  .remove:hover {
-    background: var(--surface-hover);
-    color: var(--text-strong);
   }
 </style>
