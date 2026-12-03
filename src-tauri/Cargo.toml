@@ -43,8 +43,9 @@ flate2 = "1.1.11"
 # Same versions as Tauri's own WebView2 bindings (see Cargo.lock), used to enable touchpad pinch.
 webview2-com = "0.39"
 # Also used to restore the window's placement (tao already enables those features)
-# and to open web links (Win32_UI_Shell: ShellExecuteW).
-windows = { version = "0.62", features = ["Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_UI_Shell"] }
+# to open web links (Win32_UI_Shell: ShellExecuteW) and to find the Codex CLI in
+# the ChatGPT app (Win32_Storage_Packaging_Appx).
+windows = { version = "0.62", features = ["Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_UI_Shell", "Win32_Storage_Packaging_Appx"] }
 
 # Unix-only crates (macOS).
 [target.'cfg(unix)'.dependencies]
