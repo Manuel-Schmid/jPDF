@@ -265,7 +265,7 @@ export function listenForTextSelection(
     startedInText = layer !== null
     // Starts loading the page's glyph positions (see selectedTextRects), so
     // they are there by the time the selection is committed.
-    layer?.[1].prepareTextEdges?.()
+    void layer?.[1].prepareTextEdges?.()
   }
   /**
    * Bubble phase, so a press the viewer took (Space or middle-button pan
