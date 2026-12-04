@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { isDark, rgbToHex } from '../../ui/color'
+  import { iconColor, isDark, rgbToHex } from '../../ui/color'
   import { layoutDigits } from '../shared/iconDigits'
   import { iconOpacity } from '../shared/iconStyle'
   import type { TextSettings } from './settings'
@@ -22,12 +22,12 @@
     [BOX.x + BOX.width, BOX.y + BOX.height],
   ]
 
-  const hex = $derived(rgbToHex(settings.textColor))
   const bg = $derived(settings.background)
-  // Very dark colours vanish on the dark toolbar strip: add a light halo,
-  // unless the number sits on a light, mostly opaque background anyway.
-  const onLight = $derived(!!bg && !isDark(bg.color) && bg.opacity >= 0.5)
-  const dark = $derived(isDark(settings.textColor) && !onLight)
+  // On a mostly opaque background that suits the text (light, or dark under
+  // light text) the number keeps its exact colour: the shade adjusted to the
+  // toolbar strip would be harder to read there.
+  const exact = $derived(!!bg && bg.opacity >= 0.5 && (!isDark(bg.color) || !isDark(settings.textColor)))
+  const color = $derived(exact ? rgbToHex(settings.textColor) : iconColor(settings.textColor))
   const label = $derived(String(Math.round(settings.fontSize)))
   // Two digits fit at full height; a wider run shrinks to stay inside the box.
   const run = $derived(
@@ -56,7 +56,7 @@
   {#each corners as [cx, cy]}
     <rect class="handle" x={cx - HANDLE / 2} y={cy - HANDLE / 2} width={HANDLE} height={HANDLE} rx="0.6" />
   {/each}
-  <g class="size" class:dark stroke={hex} stroke-width={run.strokeWidth} data-label={label}>
+  <g class="size" stroke={color} stroke-width={run.strokeWidth} data-label={label}>
     {#each run.digits as digit}
       <path d={digit.d} transform={digit.transform} />
     {/each}
@@ -76,8 +76,5 @@
     fill: var(--bg-deep);
     stroke: var(--text-strong);
     stroke-width: 1.1;
-  }
-  .dark {
-    filter: drop-shadow(0 0 1px var(--icon-halo)) drop-shadow(0 0 1px var(--icon-halo));
   }
 </style>

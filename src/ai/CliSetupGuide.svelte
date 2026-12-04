@@ -207,12 +207,10 @@
     padding: 0;
     border: 0;
     background: none;
-    color: var(--accent);
+    color: var(--accent-text);
+    text-decoration: underline;
     font: inherit;
     cursor: pointer;
-  }
-  .link:hover {
-    text-decoration: underline;
   }
   .buttons {
     display: flex;

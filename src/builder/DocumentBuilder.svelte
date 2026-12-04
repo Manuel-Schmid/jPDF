@@ -250,6 +250,7 @@
       max={MAX_SIZE}
       step="8"
       value={size}
+      style:--pct="{((size - MIN_SIZE) / (MAX_SIZE - MIN_SIZE)) * 100}%"
       aria-label="Thumbnail size"
       oninput={(e) => (size = Number(e.currentTarget.value))}
       onchange={(e) => commitSize(Number(e.currentTarget.value))}
@@ -356,8 +357,26 @@
   .spacer {
     flex: 1;
   }
+  /* Drawn like ui/Slider: with accent-color the browser gives a bright accent a dark track. */
   .size {
+    appearance: none;
     width: 140px;
-    accent-color: var(--accent);
+    height: 16px;
+    margin: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+  .size::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 2px;
+    background: linear-gradient(to right, var(--accent) var(--pct), var(--border) var(--pct));
+  }
+  .size::-webkit-slider-thumb {
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    margin-top: -5px;
+    border-radius: 50%;
+    background: var(--text-strong);
   }
 </style>

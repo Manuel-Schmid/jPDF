@@ -154,7 +154,7 @@
     padding: 0;
     border: 0;
     background: none;
-    color: var(--accent);
+    color: var(--accent-text);
     font: inherit;
     text-decoration: underline;
     cursor: pointer;
@@ -212,12 +212,12 @@
     cursor: default;
   }
   .buttons .primary {
-    color: var(--bg-deep);
+    color: var(--on-accent);
     background: var(--accent);
     border-color: var(--accent);
   }
   button:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--focus-ring);
     outline-offset: 1px;
   }
 </style>

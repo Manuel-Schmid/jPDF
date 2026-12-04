@@ -595,7 +595,7 @@
     grid-row: 1 / span 2;
     display: grid;
     place-items: center;
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .name {
     color: var(--text-strong);

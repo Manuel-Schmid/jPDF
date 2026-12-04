@@ -239,7 +239,7 @@
     background: var(--surface-hover);
   }
   button:focus-visible {
-    outline: 1px solid var(--accent);
+    outline: 1px solid var(--focus-ring);
   }
   button.danger:hover {
     color: var(--danger);

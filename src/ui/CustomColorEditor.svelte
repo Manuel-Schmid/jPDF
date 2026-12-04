@@ -165,7 +165,7 @@
     box-shadow: inset 0 0 0 1px var(--surface-hover);
   }
   .well:focus-within {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--focus-ring);
     outline-offset: 1px;
   }
   .well input {

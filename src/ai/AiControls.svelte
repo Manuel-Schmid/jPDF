@@ -132,7 +132,7 @@
   .stopped {
     min-width: 0;
     max-width: 320px;
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .message {
     overflow: hidden;

@@ -74,7 +74,7 @@
     border-color: var(--accent);
   }
   .odd {
-    color: var(--accent);
+    color: var(--accent-text);
     font-size: var(--font-size-dialog-hint);
   }
   /* As Settings → AI's buttons. */

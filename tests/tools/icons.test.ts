@@ -9,7 +9,7 @@ import TextIcon from '../../src/tools/text/Icon.svelte'
 import type { TextSettings } from '../../src/tools/text/settings'
 import { layoutDigits } from '../../src/tools/shared/iconDigits'
 import { iconOpacity, iconStrokeWidth } from '../../src/tools/shared/iconStyle'
-import { isDark, prefersDarkInk } from '../../src/ui/color'
+import { iconColor, iconFill, isDark, liftForToolbar, prefersDarkInk, sinkForToolbar } from '../../src/ui/color'
 
 const red = { color: [1, 0, 0] as [number, number, number], width: 2, opacity: 1 }
 const blueFill = { color: [0, 0, 1] as [number, number, number], opacity: 0.5 }
@@ -32,6 +32,33 @@ describe('icon style helpers', () => {
     expect(isDark([0, 0, 0])).toBe(true)
     expect(isDark([0.1, 0.1, 0.1])).toBe(true)
     expect(isDark([1, 0.922, 0.231])).toBe(false)
+  })
+
+  it('lightens only colours that are hard to see on the dark toolbar', () => {
+    const [r, g, b] = liftForToolbar([0, 0, 0])
+    expect(r).toBeCloseTo(0.47, 1)
+    expect([g, b]).toEqual([r, r])
+    const blue = liftForToolbar([0, 0, 1])
+    expect(blue[2]).toBe(1)
+    expect(blue[0]).toBeGreaterThan(0.2)
+    expect(blue[0]).toBeLessThan(0.6)
+    expect(liftForToolbar([0.98, 0.196, 0.216])).toEqual([0.98, 0.196, 0.216])
+  })
+
+  it('darkens only lines that are too bright for the light toolbar', () => {
+    const [r, g, b] = sinkForToolbar([1, 1, 1])
+    expect(r).toBeLessThan(0.8)
+    expect([g, b]).toEqual([r, r])
+    expect(sinkForToolbar([0.98, 0.196, 0.216])).toEqual([0.98, 0.196, 0.216])
+    expect(iconColor([1, 1, 1])).toContain('var(--icon-sink)')
+    expect(iconFill([1, 1, 1])).toBe('#ffffff')
+  })
+
+  it('leaves the choice between exact and lighter colour to the theme', () => {
+    expect(iconColor([1, 0, 0])).toBe('#ff0000')
+    expect(iconColor([0, 0, 1])).toMatch(
+      /^rgb\(calc\(0 \+ \d+ \* var\(--icon-lift\)\), calc\(0 \+ \d+ \* var\(--icon-lift\)\), calc\(255 \+ 0 \* var\(--icon-lift\)\)\)$/,
+    )
   })
 
   it('picks the ink that contrasts better with a blended colour', () => {
@@ -59,7 +86,7 @@ describe('shape icon', () => {
     expect(g.getAttribute('stroke')).toBe('#ff0000')
     expect(Number(g.getAttribute('stroke-width'))).toBeCloseTo(3.1)
     expect(g.getAttribute('stroke-opacity')).toBe('0.5')
-    expect(g.getAttribute('fill')).toBe('#0000ff')
+    expect(g.getAttribute('fill')).toBe(iconColor([0, 0, 1]))
     expect(g.getAttribute('fill-opacity')).toBe('0.5')
   })
 
@@ -76,9 +103,9 @@ describe('shape icon', () => {
     expect(g.hasAttribute('stroke-dasharray')).toBe(false)
   })
 
-  it('adds a halo to dark colours', () => {
-    expect(shape({ shape: 'rect', border: { ...red, color: [0, 0, 0] }, fill: null }).g.classList).toContain('dark')
-    expect(shape({ shape: 'rect', border: red, fill: null }).g.classList).not.toContain('dark')
+  it('shows dark colours in a lighter shade', () => {
+    const { g } = shape({ shape: 'rect', border: { ...red, color: [0, 0, 0] }, fill: null })
+    expect(g.getAttribute('stroke')).toBe(iconColor([0, 0, 0]))
   })
 })
 
@@ -103,11 +130,22 @@ describe('marker icon', () => {
     expect(ink(0.4)).toBe(false)
   })
 
+  it('text mode: in the light theme the "T" is light only on a dark band', () => {
+    const ink = (color: [number, number, number], opacity: number) => {
+      const { container } = render(MarkerIcon, { props: { settings: { ...base, mode: 'text', color, opacity }, size: 20 } })
+      return container.querySelector('.glyph')!.classList.contains('ink-light')
+    }
+    expect(ink(base.color, 1)).toBe(false)
+    expect(ink(base.color, 0.4)).toBe(false)
+    expect(ink([0, 0, 1], 1)).toBe(true)
+    expect(ink([0, 0, 1], 0.4)).toBe(false)
+  })
+
   it('freehand mode: the marker pen', () => {
     const { container } = render(MarkerIcon, { props: { settings: { ...base, mode: 'freehand' }, size: 20 } })
     expect(container.querySelector('svg')!.dataset.mode).toBe('freehand')
     expect(container.querySelector('.band')).toBeNull()
-    expect(container.querySelector('g')!.getAttribute('stroke')).toBe('#ffeb3b')
+    expect(container.querySelector('g')!.getAttribute('stroke')).toBe(iconColor(base.color))
   })
 })
 
@@ -171,11 +209,11 @@ describe('text icon', () => {
     expect(box.getAttribute('fill-opacity')).toBe('0.5')
   })
 
-  it('dark text gets a halo unless it sits on a light, mostly opaque background', () => {
-    const halo = (background: TextSettings['background']) =>
-      icon({ textColor: [0, 0, 0], background }).querySelector('.size')!.classList.contains('dark')
-    expect(halo(null)).toBe(true)
-    expect(halo({ color: [1, 1, 0], opacity: 0.2 })).toBe(true)
-    expect(halo({ color: [1, 1, 0], opacity: 0.5 })).toBe(false)
+  it('dark text gets a lighter shade unless it sits on a light, mostly opaque background', () => {
+    const stroke = (background: TextSettings['background']) =>
+      icon({ textColor: [0, 0, 0], background }).querySelector('.size')!.getAttribute('stroke')
+    expect(stroke(null)).toBe(iconColor([0, 0, 0]))
+    expect(stroke({ color: [1, 1, 0], opacity: 0.2 })).toBe(iconColor([0, 0, 0]))
+    expect(stroke({ color: [1, 1, 0], opacity: 0.5 })).toBe('#000000')
   })
 })

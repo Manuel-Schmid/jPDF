@@ -166,7 +166,7 @@
     background: var(--accent-soft);
   }
   .tile:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--focus-ring);
     outline-offset: -2px;
   }
   .box {
@@ -210,7 +210,7 @@
     border-radius: 4px;
     background: var(--accent);
     fill: none;
-    stroke: var(--bg-deep);
+    stroke: var(--on-accent);
     stroke-width: 3;
     stroke-linecap: round;
     stroke-linejoin: round;

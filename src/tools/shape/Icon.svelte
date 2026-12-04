@@ -1,6 +1,5 @@
 <script lang="ts">
-  import type { RGB } from '../../core/session/model'
-  import { isDark, rgbToHex } from '../../ui/color'
+  import { iconColor, iconFill } from '../../ui/color'
   import { iconOpacity, iconStrokeWidth } from '../shared/iconStyle'
   import { isLineShape, lineBorder, type ShapeSettings } from './settings'
 
@@ -20,18 +19,14 @@
   const stroke = $derived(
     border
       ? {
-          color: rgbToHex(border.color),
+          color: iconColor(border.color),
           width: iconStrokeWidth(border.width),
           opacity: iconOpacity(border.opacity, 0.3),
         }
       : null,
   )
   // Box shapes only; `fill="none"` for lines and shapes without fill.
-  const paint = $derived(fill ? { color: rgbToHex(fill.color), opacity: iconOpacity(fill.opacity, 0.15) } : null)
-
-  // Very dark colours vanish on the dark toolbar strip: add a light halo.
-  const shown: RGB = $derived(border?.color ?? fill?.color ?? [0, 0, 0])
-  const dark = $derived(isDark(shown))
+  const paint = $derived(fill ? { color: iconFill(fill.color), opacity: iconOpacity(fill.opacity, 0.15) } : null)
 </script>
 
 <svg
@@ -44,7 +39,6 @@
   data-shape={settings.shape}
 >
   <g
-    class:dark
     fill={paint?.color ?? 'none'}
     fill-opacity={paint?.opacity}
     stroke={stroke?.color ?? 'currentColor'}
@@ -72,8 +66,5 @@
 <style>
   svg {
     display: block;
-  }
-  .dark {
-    filter: drop-shadow(0 0 1px var(--icon-halo)) drop-shadow(0 0 1px var(--icon-halo));
   }
 </style>

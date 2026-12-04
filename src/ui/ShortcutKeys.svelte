@@ -241,10 +241,8 @@
     padding: 0;
     border: 0;
     background: none;
-    color: var(--accent);
-    font-size: var(--font-size-dialog-hint);
-  }
-  .text:hover {
+    color: var(--accent-text);
     text-decoration: underline;
+    font-size: var(--font-size-dialog-hint);
   }
 </style>
