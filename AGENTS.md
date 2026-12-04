@@ -23,6 +23,8 @@ say so (and suggest a lighter alternative) before implementing it.
   cannot load another checkout's modules).
 - Run the app: `npm.cmd run tauri dev` (PowerShell may block `npm.ps1`;
   `npm.cmd` works without changing the execution policy).
+  It runs next to the installed app, with its own settings and recovery files
+  (`src-tauri/src/dev.rs`) and a red DEV badge on the Windows taskbar icon.
 - TS tests: `npx vitest run` · Types: `npm run check`
 - Rust tests: `cargo test` in `src-tauri/` · Lint: `cargo clippy --all-targets -- -D warnings`
 - CI runs all four (`.github/workflows/ci.yml`; the Rust ones only on PRs that

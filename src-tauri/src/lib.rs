@@ -1,5 +1,7 @@
 pub mod ai;
 pub mod commands;
+#[cfg(dev)]
+mod dev;
 pub mod error;
 #[cfg(target_os = "macos")]
 mod menu;
@@ -31,8 +33,15 @@ pub fn run() {
     // flow and which leaves ⌘W to the app (see menu.rs).
     #[cfg(target_os = "macos")]
     let builder = builder.menu(menu::build).on_menu_event(menu::on_event);
+    #[cfg(all(dev, windows))]
+    let builder = builder.on_page_load(dev::badge_taskbar_icon);
+    let context = tauri::generate_context!();
+    #[cfg(dev)]
+    let context = dev::own_identity(context);
     builder
         .setup(|app| {
+            #[cfg(dev)]
+            dev::copy_installed_settings(app.handle());
             #[cfg(windows)]
             if let Some(window) = app.get_webview_window("main") {
                 enable_touchpad_pinch(&window);
@@ -89,7 +98,7 @@ pub fn run() {
             ai::ai_cli_cancel,
             ai::ai_cli_models
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(|app, event| {
             // macOS hands PDFs opened from Finder (double-click, Open With)
