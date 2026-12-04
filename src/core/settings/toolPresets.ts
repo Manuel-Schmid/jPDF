@@ -22,8 +22,8 @@ export interface ToolPreset {
 
 const BLACK: RGB = [0, 0, 0]
 const WHITE: RGB = [1, 1, 1]
-const RED: RGB = [0.898, 0.224, 0.208] // #E53935, the pen's red
-const BLUE: RGB = [0.118, 0.533, 0.898] // #1E88E5, the pen's blue
+const RED: RGB = [0.98, 0.196, 0.216] // #FA3237, the pen's red
+const BLUE: RGB = [0, 0, 1] // #0000FF, the pen's blue
 
 // Highlighter colours: bright, so the text stays readable under them.
 const HL_YELLOW: RGB = [1, 0.922, 0.231] // #FFEB3B

@@ -56,7 +56,7 @@ describe('TOOL_PRESETS', () => {
 
   it('Taking lecture notes has the requested tools in order', () => {
     const tb = preset('lecture-notes').toolbar
-    const BLUE = [0.118, 0.533, 0.898]
+    const BLUE = [0, 0, 1]
     expect(tb.map((t) => t.type)).toEqual([
       'select', 'lasso', 'eraser', 'text', 'text', 'pen', 'pen', 'marker', 'marker', 'marker', 'marker', 'marker', 'shape', 'shape',
     ])
@@ -64,14 +64,14 @@ describe('TOOL_PRESETS', () => {
     expect(tb[3].settings).toMatchObject({ textColor: BLUE, fontSize: 10, background: null })
     expect(tb[4].settings).toMatchObject({ textColor: [0, 0, 0], fontSize: 10, background: { color: [1, 1, 1], opacity: 1 } })
     expect(tb[5].settings).toMatchObject({ color: [0, 0, 0] })
-    expect(tb[6].settings).toMatchObject({ color: [0.898, 0.224, 0.208] })
+    expect(tb[6].settings).toMatchObject({ color: [0.98, 0.196, 0.216] })
     // Text-select highlighters: cyan, blue, green, pink, yellow.
     expect(tb.slice(7, 12).map((t) => (t.settings as { mode: string }).mode)).toEqual(Array(5).fill('text'))
     expect(tb.slice(7, 12).map((t) => (t.settings as { color: number[] }).color)).toEqual([
       [0.094, 1, 1], [0.251, 0.769, 1], [0.463, 1, 0.012], [1, 0.251, 0.506], [1, 0.922, 0.231],
     ])
     // A red outlined rectangle and an opaque white one without border (white-out).
-    expect(tb[12].settings).toEqual({ shape: 'rect', border: { color: [0.898, 0.224, 0.208], width: 2, opacity: 1 }, fill: null })
+    expect(tb[12].settings).toEqual({ shape: 'rect', border: { color: [0.98, 0.196, 0.216], width: 2, opacity: 1 }, fill: null })
     expect(tb[13].settings).toEqual({ shape: 'rect', border: null, fill: { color: [1, 1, 1], opacity: 1 } })
   })
 })

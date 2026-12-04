@@ -11,6 +11,7 @@ import PenControls from '../../src/tools/pen/PenControls.svelte'
 import StyleControls from '../../src/tools/shape/StyleControls.svelte'
 import TextControls from '../../src/tools/text/TextControls.svelte'
 import TextLineControls from '../../src/tools/textline/TextLineControls.svelte'
+import { rgbToHex } from '../../src/ui/color'
 import ColorPicker from '../../src/ui/ColorPicker.svelte'
 import SettingsDialog from '../../src/ui/SettingsDialog.svelte'
 import { toasts } from '../../src/ui/toasts.svelte'
@@ -26,6 +27,7 @@ describe('palette preferences', () => {
   it('default to the built-in pen and marker colours', () => {
     const p = readPreferences(undefined)
     expect(p.penPalette).toEqual(PEN_PRESETS)
+    expect(PEN_PRESETS.map(rgbToHex)).toEqual(['#000000', '#fa3237', '#0000ff', '#06b95f', '#fff21c', '#ffffff'])
     expect(p.markerPalette).toEqual(MARKER_PRESETS)
     expect(PEN_PRESETS).toHaveLength(PALETTE_SIZE)
     expect(MARKER_PRESETS).toHaveLength(PALETTE_SIZE)
@@ -83,7 +85,7 @@ describe('Settings → Colours', () => {
     await fireEvent.click(swatch)
     expect(swatch.getAttribute('aria-pressed')).toBe('true')
     const hex = screen.getByLabelText('Hex code') as HTMLInputElement
-    expect(hex.value).toBe('#e53935')
+    expect(hex.value).toBe('#fa3237')
     expect(screen.getByLabelText('Colour 2')).toHaveProperty('type', 'color')
     await fireEvent.input(hex, { target: { value: '#00ff00' } })
     expect(s.data.preferences.penPalette[1]).toEqual([0, 1, 0])

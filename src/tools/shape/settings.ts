@@ -33,7 +33,7 @@ export const isLineShape = (s: ShapeSettings['shape']): s is LineShape =>
 export const lineBorder = (s: ShapeSettings): ShapeBorder => s.border ?? s.lastBorder ?? DEFAULT_BORDER
 
 /** Border picked when switching the border on (and the tool's default). */
-export const DEFAULT_BORDER: ShapeBorder = { color: [0.898, 0.224, 0.208], width: 2, opacity: 1 }
+export const DEFAULT_BORDER: ShapeBorder = { color: [0.98, 0.196, 0.216], width: 2, opacity: 1 }
 
 /** Fill picked when switching the fill on: the marker's yellow, translucent. */
 export const DEFAULT_FILL: ShapeFill = { color: [1, 0.922, 0.231], opacity: 0.4 }
