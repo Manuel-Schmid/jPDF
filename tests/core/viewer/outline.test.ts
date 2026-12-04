@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { PageEntry } from '../../../src/core/session/pages'
 import type { PdfDoc } from '../../../src/core/viewer/pdfEngine'
-import { chapterAt, chapterSpots, chaptersFrom, locateChapter, unfoldedRows, type Chapter } from '../../../src/core/viewer/outline'
+import { chapterAt, chapterSpots, chaptersFrom, locateChapter, tidySlides, unfoldedRows, type Chapter } from '../../../src/core/viewer/outline'
 
 const src = (source: number, rotate = 0): PageEntry => ({ kind: 'source', source, rotate })
 const dest = (page: number, y?: number) => (y === undefined ? [page, { name: 'Fit' }] : [page, { name: 'XYZ' }, 0, y, 0])
@@ -39,6 +39,46 @@ describe('chaptersFrom', () => {
     expect(chapters.map((c) => c.title)).toEqual(['One', 'Two lines', 'Untitled'])
     expect(chapters[0].items[0].target).toEqual({ kind: 'dest', dest: dest(0, 40) })
     expect(chapters[2].target).toEqual({ kind: 'url', url: 'https://example.com/' })
+  })
+})
+
+describe('tidySlides', () => {
+  const tidy = (titles: string[]) => tidySlides(chaptersFrom(titles.map((title, i) => ({ title, dest: dest(i), items: [] }))))
+  const shape = (list: Chapter[]): unknown[] => list.map((c) => (c.items.length ? [c.title, shape(c.items)] : c.title))
+
+  it('groups slides in a row on one topic and drops the slide numbers', () => {
+    const out = tidy([
+      'Slide 1: Agenda',
+      'Slide 2: SRP',
+      'Slide 3: SRP',
+      'Slide 4: SRP: Example',
+      'Slide 5: SRP: Example',
+      'Slide 6: SRP: Exercise',
+      'Slide 7',
+      'Slide 8: Recap: what now?',
+      'Slide 9: OCP: Good',
+      'Slide 10: OCP: Bad',
+    ])
+    expect(shape(out)).toEqual(['Agenda', ['SRP', ['Example', 'Exercise']], 'Slide 7', 'Recap: what now?', ['OCP', ['Good', 'Bad']]])
+    expect(out[1].target).toEqual({ kind: 'dest', dest: dest(1) })
+    expect(out[1].items[1].target).toEqual({ kind: 'dest', dest: dest(5) })
+    const ids = unfoldedRows(out, { has: () => true }).map((r) => r.chapter.id)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it('lists a title numbered over several slides once', () => {
+    const out = tidy(['Slide 1: Tests (1)', 'Slide 2: Tests (2)', 'Slide 3: GoF: Proxy (1)', 'Slide 4: GoF: Proxy (2)', 'Slide 5: GoF: Facade (1)', 'Slide 6: Update (2026)'])
+    expect(shape(out)).toEqual(['Tests', ['GoF', ['Proxy', 'Facade']], 'Update (2026)'])
+  })
+
+  it('knows the slide lists of a German PowerPoint', () => {
+    expect(shape(tidy(['Folie 1: Titel', 'Folie 2: Ende']))).toEqual(['Titel', 'Ende'])
+  })
+
+  it('leaves other outlines as they are', () => {
+    const titles = ['Chapter 1: Start', 'Chapter 2: Start', 'Slide 3: Start']
+    expect(shape(tidy(titles))).toEqual(titles)
+    expect(tidySlides(chapters)).toBe(chapters)
   })
 })
 

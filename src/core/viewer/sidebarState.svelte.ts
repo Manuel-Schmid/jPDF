@@ -1,6 +1,6 @@
 import { SvelteSet } from 'svelte/reactivity'
 import type { DocumentSession } from '../session/session.svelte'
-import { type Chapter, chaptersFrom } from './outline'
+import { type Chapter, chaptersFrom, tidySlides } from './outline'
 import type { PdfDoc } from './pdfEngine'
 
 /** What the sidebar shows of one document, kept while it is closed or another document is in front. */
@@ -24,7 +24,7 @@ export class SidebarState {
     this.readFrom = doc
     let chapters: Chapter[] = []
     try {
-      chapters = chaptersFrom((await doc.getOutline()) ?? [])
+      chapters = tidySlides(chaptersFrom((await doc.getOutline()) ?? []))
     } catch (e) {
       if (!doc.destroyed) console.error('Failed to read the outline', e)
     }

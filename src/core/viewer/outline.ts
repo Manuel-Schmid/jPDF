@@ -33,6 +33,39 @@ export function chaptersFrom(items: readonly OutlineItem[], parent = ''): Chapte
   })
 }
 
+/** An entry PowerPoint (English, German, French, Italian or Spanish) writes per slide: "Slide 6: Title", or "Slide 6". */
+const SLIDE = /^(?:Slide|Folie|Diapositive|Diapositiva) \d+(?:: (.+))?$/
+
+/**
+ * Makes a table of contents of the flat list PowerPoint exports, one entry
+ * per slide: slides in a row on one topic (their title up to a colon) become
+ * a chapter, with the differing rest of their titles below it. Any other
+ * outline is returned as it is.
+ */
+export function tidySlides(chapters: Chapter[]): Chapter[] {
+  if (!chapters.every((c) => c.items.length === 0 && SLIDE.test(c.title))) return chapters
+  const runs: { topic: string; slides: Chapter[] }[] = []
+  for (const slide of chapters) {
+    // "Proxy (1)", "Proxy (2)": one title over several slides (but not a year).
+    const title = (SLIDE.exec(slide.title)?.[1] ?? slide.title).replace(/ \(\d{1,2}\)$/, '')
+    const topic = title.split(/:(?= )/)[0]
+    if (runs.at(-1)?.topic !== topic) runs.push({ topic, slides: [] })
+    runs[runs.length - 1].slides.push({ ...slide, title })
+  }
+  return runs.map(({ topic, slides }) => {
+    const first = slides[0]
+    // Slides that are all titled alike are no group: "Recap: what now?" stays whole.
+    if (slides.every((s) => s.title === first.title)) return first
+    const items: Chapter[] = []
+    for (const slide of slides) {
+      const title = slide.title.slice(topic.length + 1).trim() || topic
+      // The chapter itself stands for its opening slides; repeated titles are listed once.
+      if (title !== (items.at(-1)?.title ?? topic)) items.push({ ...slide, id: `${first.id}.${slide.id}`, title })
+    }
+    return { ...first, title: topic, items }
+  })
+}
+
 export interface ChapterRow {
   chapter: Chapter
   depth: number
