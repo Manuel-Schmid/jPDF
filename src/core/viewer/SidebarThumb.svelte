@@ -7,6 +7,7 @@
   import { blankViewport, entryDoc, entryPage, sourceViewport } from './pageSource'
   import { SIDEBAR_TILE, thumbnailSize } from './thumbnailList'
   import { drawThumbnail, requestThumbnail, thumbnailPx } from './thumbnails'
+  import { whenIdle } from './whenIdle'
 
   let {
     session,
@@ -53,16 +54,6 @@
   const size = $derived(thumbnailSize(pageSize.width, pageSize.height, box))
   /** Scale of the annotation overlay: drawn for the settled size, stretched like the bitmap meanwhile. */
   const k = $derived(thumbnailSize(pageSize.width, pageSize.height, renderBox).w / pageSize.width)
-
-  /** Waits for the browser to be idle: the viewer's own pages render first. */
-  function whenIdle(fn: () => void): () => void {
-    if (typeof requestIdleCallback === 'function') {
-      const id = requestIdleCallback(fn, { timeout: 1000 })
-      return () => cancelIdleCallback(id)
-    }
-    const id = setTimeout(fn, 50)
-    return () => clearTimeout(id)
-  }
 
   $effect(() => {
     const shows = entry

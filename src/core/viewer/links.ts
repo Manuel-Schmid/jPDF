@@ -21,11 +21,20 @@ export interface PageLink {
 const NAMED = new Set(['NextPage', 'PrevPage', 'FirstPage', 'LastPage'])
 
 /**
- * The links among pdf.js annotation data (getAnnotations). pdf.js sets `url`
+ * The target of a pdf.js link annotation or outline item. pdf.js sets `url`
  * only for a valid absolute URL with a safe scheme (http, https, mailto …;
- * never javascript:), so `unsafeUrl` is ignored. Links without a usable
- * target (e.g. JavaScript actions, launch actions) are skipped.
+ * never javascript:), so `unsafeUrl` is ignored. Null without a usable
+ * target (e.g. JavaScript actions, launch actions).
  */
+export function linkTarget(a: Record<string, unknown>): LinkTarget | null {
+  if (typeof a.url === 'string' && a.url !== '') return { kind: 'url', url: a.url }
+  if (typeof a.dest === 'string' || Array.isArray(a.dest)) return { kind: 'dest', dest: a.dest }
+  if (typeof a.action === 'string' && NAMED.has(a.action))
+    return { kind: 'named', action: a.action as 'NextPage' | 'PrevPage' | 'FirstPage' | 'LastPage' }
+  return null
+}
+
+/** The links among pdf.js annotation data (getAnnotations); those without a usable target are skipped. */
 export function linksFromAnnotations(annotations: readonly Record<string, unknown>[]): PageLink[] {
   const out: PageLink[] = []
   for (const a of annotations) {
@@ -33,11 +42,7 @@ export function linksFromAnnotations(annotations: readonly Record<string, unknow
     const [x1, y1, x2, y2] = a.rect as number[]
     const rect: Rect = [Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2)]
     if (!(rect[2] > rect[0] && rect[3] > rect[1])) continue
-    let target: LinkTarget | null = null
-    if (typeof a.url === 'string' && a.url !== '') target = { kind: 'url', url: a.url }
-    else if (typeof a.dest === 'string' || Array.isArray(a.dest)) target = { kind: 'dest', dest: a.dest }
-    else if (typeof a.action === 'string' && NAMED.has(a.action))
-      target = { kind: 'named', action: a.action as 'NextPage' | 'PrevPage' | 'FirstPage' | 'LastPage' }
+    const target = linkTarget(a)
     if (target) out.push({ rect, target })
   }
   return out

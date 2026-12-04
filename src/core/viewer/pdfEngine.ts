@@ -10,6 +10,7 @@ import {
 // The legacy worker, like the legacy build vite.config.ts aliases
 // 'pdfjs-dist' to: the modern one needs Safari 26.2 (see `pdfjsAlias`).
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
+import type { OutlineItem } from './outline'
 
 GlobalWorkerOptions.workerSrc = workerUrl
 
@@ -61,6 +62,8 @@ export interface PdfDoc {
   getDestination(id: string): Promise<unknown[] | null>
   /** 0-based index of the page a destination's page reference points to. */
   getPageIndex(ref: { num: number; gen: number }): Promise<number>
+  /** The outline (table of contents) as pdf.js gives it; null if there is none. */
+  getOutline(): Promise<OutlineItem[] | null>
   destroy(): Promise<void>
 }
 
@@ -92,6 +95,10 @@ class PdfJsDoc implements PdfDoc {
 
   getPageIndex(ref: { num: number; gen: number }): Promise<number> {
     return this.proxy.getPageIndex(ref)
+  }
+
+  getOutline(): Promise<OutlineItem[] | null> {
+    return this.proxy.getOutline()
   }
 
   destroy(): Promise<void> {
