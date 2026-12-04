@@ -191,7 +191,7 @@
     background: var(--surface-hover);
   }
   .tile:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--focus-ring);
     outline-offset: -2px;
   }
   .page {
@@ -237,7 +237,7 @@
     font-variant-numeric: tabular-nums;
   }
   .tile.current .label {
-    color: var(--accent);
+    color: var(--accent-text);
     font-weight: 600;
   }
 </style>

@@ -1,6 +1,5 @@
 <script lang="ts">
-  import type { RGB } from '../../core/session/model'
-  import { isDark, prefersDarkInk, rgbToHex } from '../../ui/color'
+  import { iconColor, iconFill, liftForToolbar, prefersDarkInk, TOOLBAR_STRIP, TOOLBAR_STRIP_LIGHT } from '../../ui/color'
   import { iconOpacity } from '../shared/iconStyle'
   import type { MarkerSettings } from './settings'
 
@@ -10,14 +9,13 @@
    */
   let { settings, size }: { settings: MarkerSettings; size: number } = $props()
 
-  const hex = $derived(rgbToHex(settings.color))
-  // Very dark colours vanish on the dark toolbar strip: add a light halo.
-  const dark = $derived(isDark(settings.color))
-
+  const color = $derived(iconColor(settings.color))
   const bandOpacity = $derived(iconOpacity(settings.opacity, 0.35))
-  /** The toolbar strip (--bg-deep) the band is blended over. */
-  const STRIP: RGB = [0.035, 0.043, 0.063]
-  const darkInk = $derived(prefersDarkInk(settings.color, bandOpacity, STRIP))
+  // The "T" is in the toolbar's text colour (light in the dark theme, dark in
+  // the light one) unless the opposite ink reads better on the band, which each
+  // theme blends over its own strip. CSS applies the one for the current theme.
+  const darkInk = $derived(prefersDarkInk(liftForToolbar(settings.color), bandOpacity, TOOLBAR_STRIP))
+  const lightInk = $derived(!prefersDarkInk(settings.color, bandOpacity, TOOLBAR_STRIP_LIGHT))
 </script>
 
 <svg
@@ -34,21 +32,20 @@
   {#if settings.mode === 'text'}
     <rect
       class="band"
-      class:dark
       x="3"
       y="3"
       width="18"
       height="18"
       rx="2.5"
       stroke="none"
-      fill={hex}
+      fill={iconFill(settings.color)}
       fill-opacity={bandOpacity}
     />
     <!-- A highlighted "T", in whichever ink reads better on the band. -->
-    <path class="glyph" class:ink-dark={darkInk} d="M12 7.5v9M8 9V7.5h8V9M10 16.5h4" stroke="currentColor" />
+    <path class="glyph" class:ink-dark={darkInk} class:ink-light={lightInk} d="M12 7.5v9M8 9V7.5h8V9M10 16.5h4" stroke="currentColor" />
   {:else}
     <!-- Lucide's highlighter. -->
-    <g class:dark stroke={hex}>
+    <g stroke={color}>
       <path d="m9 11-6 6v3h9l3-3" />
       <path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4" />
     </g>
@@ -62,10 +59,8 @@
   .glyph {
     color: var(--text-strong);
   }
-  .glyph.ink-dark {
+  :global(:root:not([data-theme='light'])) .glyph.ink-dark,
+  :global(:root[data-theme='light']) .glyph.ink-light {
     color: var(--bg-deep);
-  }
-  .dark {
-    filter: drop-shadow(0 0 1px var(--icon-halo)) drop-shadow(0 0 1px var(--icon-halo));
   }
 </style>

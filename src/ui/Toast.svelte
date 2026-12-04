@@ -64,7 +64,7 @@
   .icon {
     display: grid;
     flex: none;
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .error .icon {
     color: var(--danger);
@@ -80,7 +80,7 @@
   }
   .action {
     padding: 4px 8px;
-    color: var(--accent);
+    color: var(--accent-text);
     font-weight: 600;
   }
   .action:hover {

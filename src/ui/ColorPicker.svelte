@@ -120,8 +120,8 @@
     border-radius: 50%;
     background: var(--swatch);
     cursor: pointer;
-    /* Hairline ring keeps dark colours visible on the dark surface. */
-    box-shadow: inset 0 0 0 1px var(--surface-hover);
+    /* Hairline ring keeps colours close to the surface visible (dark ones in the dark theme, white in the light one). */
+    box-shadow: inset 0 0 0 1px var(--swatch-ring);
     transition: transform var(--transition), box-shadow var(--transition);
   }
   .swatch:hover {
@@ -165,7 +165,7 @@
     cursor: pointer;
   }
   .dropper:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--focus-ring);
     outline-offset: 1px;
   }
   .dropper:hover {
@@ -173,6 +173,6 @@
   }
   .dropper[aria-pressed='true'] {
     background: var(--accent-soft);
-    color: var(--accent);
+    color: var(--accent-text);
   }
 </style>

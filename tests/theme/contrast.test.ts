@@ -45,6 +45,16 @@ describe.each(Object.entries(themes))('%s palette (tokens.css)', (_, p) => {
     },
   )
 
+  it('hovering stands out from the background', () => {
+    for (const bg of ['--bg-deep', '--bg', '--surface']) {
+      expect(contrast(p['--surface-hover'], p[bg])).toBeGreaterThanOrEqual(1.07)
+    }
+  })
+
+  it('text on accent buttons is readable', () => {
+    expect(contrast(p['--on-accent'], p['--accent'])).toBeGreaterThanOrEqual(4.5)
+  })
+
   it('muted text stays quieter than normal text', () => {
     expect(contrast(p['--text-muted'], p['--surface'])).toBeLessThan(
       contrast(p['--text'], p['--surface']),
