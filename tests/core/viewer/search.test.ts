@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildPageText,
   findAll,
+  hitParts,
   hitQuads,
   itemQuad,
   normalizeQuery,
@@ -87,6 +88,15 @@ describe('hit geometry', () => {
     expect(quads).toHaveLength(2)
     expect(quads[0][0]).toBe(24) // "bar" starts at character 4 of item 0
     expect(quads[1][2]).toBe(18) // "baz" ends after character 3 of item 1
+  })
+
+  it('names the characters of each item a hit spans', () => {
+    const t = buildPageText(content([item('foo bar', 0, 0, true), item('baz qux', 0, -20)]))
+    const at = findAll(t.text, 'bar baz')[0]
+    expect(hitParts(t, at, at + 'bar baz'.length)).toEqual([
+      { item: 0, from: 4, to: 7 },
+      { item: 1, from: 0, to: 3 },
+    ])
   })
 
   it('maps quads to the viewport and bounds them', () => {

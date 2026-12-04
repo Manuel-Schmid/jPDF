@@ -15,8 +15,10 @@ export interface TextLayerPage {
    * starts loading the page's glyphs.
    */
   textEdges?(node: Text, start: number, end: number): [Point, Point] | null
-  /** Starts loading what textEdges needs (once), e.g. when a selection starts. */
-  prepareTextEdges?(): void
+  /** Starts loading what textEdges needs (once), e.g. when a selection starts; settles when done. */
+  prepareTextEdges?(): Promise<void>
+  /** The text node showing text item `item` of the page (counted as in glyphs.ts' textItems). */
+  textNode?(item: number): Text | null
   /**
    * The text of the page's text boxes (FreeText), stacked above the page's
    * own text layer (see FreeTextLayer): a drag that starts there stays in
@@ -26,10 +28,18 @@ export interface TextLayerPage {
 }
 
 const layers = new Map<Element, TextLayerPage>()
+const listeners = new Set<() => void>()
+
+/** Calls `fn` whenever a text layer was mounted or re-rendered; returns the function that stops it. */
+export function onTextLayer(fn: () => void): () => void {
+  listeners.add(fn)
+  return () => listeners.delete(fn)
+}
 
 /** Registers a mounted text layer element; returns the unregister function. */
 export function registerTextLayer(el: Element, info: TextLayerPage): () => void {
   layers.set(el, info)
+  for (const fn of listeners) fn()
   return () => {
     if (layers.get(el) === info) layers.delete(el)
   }

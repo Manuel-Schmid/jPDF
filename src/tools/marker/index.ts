@@ -56,8 +56,8 @@ export function createMarkerHandler(ctx: ToolContext, settings: () => MarkerSett
 
   return {
     textSelection() {
-      const s = settings()
-      return s.mode === 'text' ? { color: s.color } : null
+      // Not drawn: the highlights are previewed instead (see textMode.ts).
+      return settings().mode === 'text' ? { color: null } : null
     },
     /**
      * Only with SmartMark (read reactively by the overlay): without it the

@@ -3,6 +3,7 @@ import type { TextLineAnnotation } from '../../core/session/model'
 import { newId } from '../../core/session/model'
 import type { ToolContext, ToolDefinition, ToolHandler } from '../../core/registry/tools'
 import { settings as appSettings } from '../../core/settings/settings.svelte'
+import { previewId } from '../../core/viewer/annotationView.svelte'
 import { toasts } from '../../ui/toasts.svelte'
 import { listenForTextSelection, markupFromSelection, textMarkupCommand, type Ranges } from '../shared/textMarkup'
 import { listenForUnmark } from '../shared/unmark'
@@ -47,7 +48,7 @@ export function createTextLineHandler(kind: Kind, ctx: ToolContext, settings: ()
       ctx.execute(textMarkupCommand(ctx.session.store, lines))
       return true
     },
-    (sel) => ctx.pagePreviews?.set(sel ? build(sel, (page) => `preview-${page}`) : []),
+    (sel) => ctx.pagePreviews?.set(sel ? build(sel, previewId) : []),
   )
   // Right-button drag: unmark this kind of line from the dragged-over text.
   const stopUnmark = listenForUnmark(ctx, () => kind)

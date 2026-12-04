@@ -4,6 +4,11 @@ import { keybindings as defaultKeybindings, type KeybindingRegistry } from '../r
 import { bindShortcut } from '../registry/shortcuts'
 import { toasts } from '../../ui/toasts.svelte'
 
+const PREVIEW = 'preview-'
+
+/** Id of text markup on `page` while it is dragged out (not an annotation of the file yet). */
+export const previewId = (page: number): string => `${PREVIEW}${page}`
+
 /**
  * How annotations are shown, for every page of every tab: all hidden (to see
  * the clean page), or highlights covering their text until clicked (memory
@@ -33,9 +38,9 @@ export class AnnotationView {
     this.coverAll()
   }
 
-  /** Whether highlight `id` is drawn covering its text now. */
+  /** Whether highlight `id` is drawn covering its text now (never while it is dragged out). */
   covers(id: string): boolean {
-    return this.memory && !this.revealed.has(id)
+    return this.memory && !this.revealed.has(id) && !id.startsWith(PREVIEW)
   }
 
   reveal(id: string): void {

@@ -78,28 +78,32 @@
       // Each span shows the text item of the same position (items with a string).
       const items = textItems(textContentSource)
       const spans = new Map<Element, number>(task.textDivs.map((div, k) => [div, k]))
-      // The real glyph positions, loaded on first use (a text selection), not
+      const divs = task.textDivs
+      // The real glyph positions, loaded on first use (a text selection, search hits), not
       // with every layer: it is another pass over the page's content (once per page).
       let boxes: CharBoxes | null = null
-      let loading = false
+      let loading: Promise<void> | null = null
       const prepareTextEdges = () => {
-        if (loading) return
-        loading = true
-        pageCharBoxes(page, items)
+        loading ??= pageCharBoxes(page, items)
           .then((b) => {
             if (!cancelled) boxes = b
           })
           .catch((e: unknown) => {
             if (!cancelled && !pdf.destroyed) console.error(`Failed to place the glyphs of page ${pageNumber}`, e)
           })
+        return loading
       }
       unregister = registerTextLayer(host, {
         page: index,
         toPdf: (x, y) => clientToPdf(x, y, host.getBoundingClientRect(), viewport),
         toClient: (x, y) => pdfToClient(x, y, host.getBoundingClientRect(), viewport),
         prepareTextEdges,
+        textNode(item) {
+          const n = divs[item]?.firstChild
+          return n instanceof Text ? n : null
+        },
         textEdges(node, start, end) {
-          prepareTextEdges()
+          void prepareTextEdges()
           const k = node.parentElement ? spans.get(node.parentElement) : undefined
           if (!boxes || k === undefined) return null
           return rangeEdges(items[k].str, boxes[k], start, end)
