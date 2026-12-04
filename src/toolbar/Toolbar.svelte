@@ -430,7 +430,7 @@
   }
   .add:hover {
     background: var(--surface-hover);
-    color: var(--accent);
+    color: var(--accent-text);
   }
   /* Horizontal strip (top/bottom edge): the same parts, laid out in a row. */
   .toolbar.horizontal {
@@ -470,6 +470,6 @@
     color: var(--text-strong);
   }
   .lock.locked {
-    color: var(--accent);
+    color: var(--accent-text);
   }
 </style>

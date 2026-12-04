@@ -327,7 +327,7 @@
   }
   button.pressed {
     background: var(--accent-soft);
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .divider {
     width: 1px;

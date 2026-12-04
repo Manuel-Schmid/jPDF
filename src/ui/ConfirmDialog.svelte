@@ -70,11 +70,11 @@
     border-color: var(--text-muted);
   }
   button:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--focus-ring);
     outline-offset: 1px;
   }
   .primary {
-    color: var(--bg-deep);
+    color: var(--on-accent);
     background: var(--accent);
     border-color: var(--accent);
   }

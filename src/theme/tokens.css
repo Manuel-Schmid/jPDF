@@ -24,12 +24,22 @@
   --scrollbar-thumb: #5f6786;
   --accent: #ffc107;
   --accent-soft: rgba(255, 193, 7, 0.15);
+  /* Small text and icons that mark something with the accent (a link, a pressed button). */
+  --accent-text: var(--accent);
+  /* Outline of the control focused with the keyboard. */
+  --focus-ring: var(--accent);
+  /* Ring around a colour swatch. */
+  --swatch-ring: #1f2233;
   /* Text and icons on an --accent background. */
   --on-accent: #090b10;
   --danger: #ff5370;
   --success: #c3e88d;
-  /* Light outline that keeps a dark colour swatch in a tool icon visible. */
-  --icon-halo: rgba(255, 255, 255, 0.85);
+  /*
+   * Which colours tool icons adjust to stay visible on the toolbar (iconColor
+   * in ui/color.ts): 1 shows dark ones lighter (lift) or bright ones darker (sink).
+   */
+  --icon-lift: 1;
+  --icon-sink: 0;
 
   /* PDF pages are paper, not UI chrome: they stay white in every theme. */
   --page-bg: #ffffff;
@@ -83,29 +93,31 @@
 
 /*
  * Light: only colours change. The viewer background is a soft grey so the
- * white pages still stand out; the amber accent is darkened to stay readable
- * as text and icon colour on light surfaces.
+ * white pages still stand out; the accent is the deep amber of the app icon.
  */
 :root[data-theme='light'] {
   color-scheme: light;
   --bg: #e6e8ee;
   --bg-deep: #f6f7f9;
   --surface: #ffffff;
-  --surface-hover: #e3e6ed;
+  --surface-hover: #d8dce6;
   --border: #d3d7e0;
   --separator: #b5bbc8;
   --text: #474e60;
   --text-strong: #12141c;
-  --text-muted: #61687d;
+  --text-muted: #575e73;
   --text-disabled: #8c93a6;
   --scrollbar-thumb: #7d849e;
-  --accent: #9a5b00;
-  --accent-soft: rgba(154, 91, 0, 0.13);
-  --on-accent: #ffffff;
+  --accent: #ffa000;
+  --accent-soft: rgba(255, 160, 0, 0.2);
+  /* Amber is too bright for small text on light surfaces, and a darker one turns brown. */
+  --accent-text: var(--text-strong);
+  --focus-ring: var(--text);
+  --swatch-ring: rgba(18, 20, 28, 0.35);
   --danger: #c62844;
   --success: #3f7d1c;
-  /* Dark outline: here the light swatches (a yellow marker) need it. */
-  --icon-halo: rgba(0, 0, 0, 0.45);
+  --icon-lift: 0;
+  --icon-sink: 1;
 
   --page-shadow: 0 1px 3px rgba(20, 24, 40, 0.16), 0 6px 18px rgba(20, 24, 40, 0.1);
   --shadow-soft: 0 8px 28px rgba(20, 24, 40, 0.18);

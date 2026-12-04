@@ -483,7 +483,7 @@
     padding: 1px 6px;
     border-radius: 999px;
     background: var(--accent-soft);
-    color: var(--accent);
+    color: var(--accent-text);
     font-size: var(--font-size-dialog-hint);
     font-weight: 600;
   }
@@ -495,7 +495,7 @@
     color: var(--danger);
   }
   .status-line.warning {
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .custom-path {
     margin: 0 0 14px;
