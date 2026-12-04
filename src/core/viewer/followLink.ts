@@ -1,7 +1,8 @@
 import { confirm, message } from '@tauri-apps/plugin-dialog'
 import { openUrl } from '../ipc/api'
 import type { PageEntry } from '../session/pages'
-import type { PageLink } from './links'
+import type { PDFPageProxy } from 'pdfjs-dist'
+import type { PageLink, ResolvedDest } from './links'
 import { resolveDestination } from './links'
 import { sourceViewport } from './pageSource'
 import type { PdfDoc } from './pdfEngine'
@@ -35,6 +36,14 @@ export function shownPageOf(pages: readonly PageEntry[], source: number): number
   return pages.findIndex((e) => e.kind === 'source' && e.source === source)
 }
 
+/** How far (px at `scale`) `dest` is below the top edge of its page as `entry` shows it (rotation included). */
+export function destinationOffset(page: PDFPageProxy, entry: PageEntry, dest: ResolvedDest, scale: number): number {
+  const vp = sourceViewport(page, entry, scale)
+  const [x0, , , y1] = vp.viewBox
+  const [, y] = vp.convertToViewportPoint(dest.left ?? x0, dest.top ?? y1)
+  return Math.min(Math.max(0, y), vp.height)
+}
+
 /**
  * Follows `link`, clicked on shown page `from` (0-based): a web link opens
  * in the browser once confirmed (a stray click must not launch it); a
@@ -44,7 +53,7 @@ export function shownPageOf(pages: readonly PageEntry[], source: number): number
  */
 export async function followLink(
   session: LinkSession,
-  link: PageLink,
+  link: Pick<PageLink, 'target'>,
   from: number,
   effects: LinkEffects = defaultLinkEffects,
 ): Promise<void> {
@@ -77,9 +86,5 @@ export async function followLink(
   const entry = session.pages[i]
   if (!entry || entry.kind !== 'source') return
   if (dest.left === null && dest.top === null) return session.goToPage(i + 1)
-  // The point on screen, below the page's top edge (rotation included).
-  const vp = sourceViewport(await doc.getPage(entry.source + 1), entry, session.scale)
-  const [x0, , , y1] = vp.viewBox
-  const [, y] = vp.convertToViewportPoint(dest.left ?? x0, dest.top ?? y1)
-  session.goToPage(i + 1, Math.min(Math.max(0, y), vp.height))
+  session.goToPage(i + 1, destinationOffset(await doc.getPage(entry.source + 1), entry, dest, session.scale))
 }

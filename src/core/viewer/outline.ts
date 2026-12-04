@@ -1,0 +1,116 @@
+import type { PDFPageProxy } from 'pdfjs-dist'
+import type { PageEntry } from '../session/pages'
+import { destinationOffset } from './followLink'
+import { linkTarget, type LinkTarget, resolveDestination, type ResolvedDest } from './links'
+import type { PdfDoc } from './pdfEngine'
+
+/** An entry of the PDF's outline (its table of contents). */
+export interface Chapter {
+  /** Its position in the outline ("0.2.1"): the same after the file is read again. */
+  id: string
+  title: string
+  /** Where it goes; null for a mere heading. */
+  target: LinkTarget | null
+  items: Chapter[]
+}
+
+/** What is read of a pdf.js outline item (getOutline). */
+export interface OutlineItem {
+  title: string
+  items: OutlineItem[]
+  [key: string]: unknown
+}
+
+export function chaptersFrom(items: readonly OutlineItem[], parent = ''): Chapter[] {
+  return items.map((item, i) => {
+    const id = `${parent}${i}`
+    return {
+      id,
+      title: item.title.replace(/\s+/g, ' ').trim() || 'Untitled',
+      target: linkTarget(item),
+      items: chaptersFrom(item.items, `${id}.`),
+    }
+  })
+}
+
+export interface ChapterRow {
+  chapter: Chapter
+  depth: number
+}
+
+/** The chapters to list, in order: those below a chapter only while it is unfolded. */
+export function unfoldedRows(chapters: readonly Chapter[], unfolded: { has(id: string): boolean }): ChapterRow[] {
+  const rows: ChapterRow[] = []
+  const add = (list: readonly Chapter[], depth: number) => {
+    for (const chapter of list) {
+      rows.push({ chapter, depth })
+      if (chapter.items.length > 0 && unfolded.has(chapter.id)) add(chapter.items, depth + 1)
+    }
+  }
+  add(chapters, 0)
+  return rows
+}
+
+/** Where a chapter starts in the file; `page` maps its point to the screen (null without a point: the page's top). */
+export interface ChapterPlace {
+  dest: ResolvedDest
+  page: PDFPageProxy | null
+}
+
+/** Resolves where a chapter starts; null when it is nowhere in this document. */
+export async function locateChapter(doc: PdfDoc, chapter: Chapter): Promise<ChapterPlace | null> {
+  if (chapter.target?.kind !== 'dest') return null
+  try {
+    const dest = await resolveDestination(doc, chapter.target.dest)
+    if (!dest) return null
+    return { dest, page: dest.left === null && dest.top === null ? null : await doc.getPage(dest.page + 1) }
+  } catch {
+    // Broken outlines are common (e.g. chapters of removed pages): just never marked as current.
+    return null
+  }
+}
+
+/** Where a chapter starts among the shown pages: `y` points below the top of 0-based page `page`. */
+export interface ChapterSpot {
+  chapter: Chapter
+  page: number
+  y: number
+}
+
+/** The spots of the located chapters in reading order; chapters of deleted pages have none. */
+export function chapterSpots(
+  chapters: readonly Chapter[],
+  places: ReadonlyMap<Chapter, ChapterPlace | null>,
+  pages: readonly PageEntry[],
+): ChapterSpot[] {
+  // First copies only, as links go there too (shownPageOf).
+  const shown = new Map<number, number>()
+  pages.forEach((e, i) => {
+    if (e.kind === 'source' && !shown.has(e.source)) shown.set(e.source, i)
+  })
+  const spots: ChapterSpot[] = []
+  for (const chapter of chapters) {
+    const place = places.get(chapter)
+    const page = place && shown.get(place.dest.page)
+    if (!place || page === undefined || page === null) continue
+    spots.push({ chapter, page, y: place.page ? destinationOffset(place.page, pages[page], place.dest, 1) : 0 })
+  }
+  // Stable: of chapters starting at the same point, the later (deeper) one stays last.
+  return spots.sort((a, b) => a.page - b.page || a.y - b.y)
+}
+
+/**
+ * The chapter being read at `line` (px from the top of the document, pages
+ * at `tops`): the last one starting at or above it. Runs on every scroll,
+ * hence the binary search.
+ */
+export function chapterAt(spots: readonly ChapterSpot[], tops: readonly number[], scale: number, line: number): Chapter | undefined {
+  let lo = 0
+  let hi = spots.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (tops[spots[mid].page] + spots[mid].y * scale <= line) lo = mid + 1
+    else hi = mid
+  }
+  return spots[lo - 1]?.chapter
+}
