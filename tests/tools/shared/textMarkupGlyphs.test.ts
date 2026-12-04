@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { markupFromSelection } from '../../../src/tools/shared/textMarkup'
 import type { TextLayerPage } from '../../../src/core/viewer/textLayers'

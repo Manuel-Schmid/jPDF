@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Point } from '../../../src/core/session/model'
 import { registerTextLayer } from '../../../src/core/viewer/textLayers'

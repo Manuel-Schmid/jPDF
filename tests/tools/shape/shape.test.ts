@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createShapeHandler, dragRect, shapeTool } from '../../../src/tools/shape'
 import { DEFAULT_BORDER, DEFAULT_FILL, withBorder, withFill, type ShapeSettings } from '../../../src/tools/shape/settings'
