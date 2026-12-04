@@ -14,6 +14,7 @@ export function createPenHandler(ctx: ToolContext, settings: () => PenSettings):
   return createStrokeCapture({
     ctx,
     pressure: () => settings().width,
+    smooth: true,
     // Shift, or holding the pen still, makes a straight line (without pressure).
     straight: straightLine,
     holdToStraighten: () => settings().holdStraight !== false,
