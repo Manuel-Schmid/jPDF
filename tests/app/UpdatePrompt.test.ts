@@ -6,8 +6,11 @@ import UpdatePrompt, { askToUpdate, showUpdateProgress } from '../../src/app/Upd
 import type { VersionChanges } from '../../src/app/releaseChanges'
 
 const update = (version: string, changes: VersionChanges[] = []) => ({ version, currentVersion: '1.0.3', changes })
-/** The listed changes as text, each with its version tag, if any. */
-const rows = () => screen.getAllByRole('listitem').map((li) => li.textContent?.replace(/\s+/g, ' ').trim())
+/** What's new, top to bottom: version headings (as "# 1.0.4") and changes. */
+const rows = () =>
+  [...screen.getByRole('region', { name: "What's new" }).querySelectorAll('h3, li')].map(
+    (el) => (el.tagName === 'H3' ? '# ' : '') + el.textContent?.trim(),
+  )
 
 afterEach(() => showUpdateProgress(undefined))
 
@@ -27,7 +30,7 @@ describe('UpdatePrompt', () => {
     }
   })
 
-  it('tags each change with its version when versions were skipped', async () => {
+  it('names each version once, above its changes, when versions were skipped', async () => {
     render(UpdatePrompt)
     void askToUpdate(
       update('1.0.5', [
@@ -36,14 +39,26 @@ describe('UpdatePrompt', () => {
       ]),
     )
     await tick()
-    expect(rows()).toEqual(['1.0.5 Tabs', '1.0.5 Print', '1.0.4 Faster saving'])
+    expect(rows()).toEqual(['# 1.0.5', 'Tabs', 'Print', '# 1.0.4', 'Faster saving'])
   })
 
-  it('tags the changes when they all come from a skipped version', async () => {
+  it('names the version when all changes come from a skipped one', async () => {
     render(UpdatePrompt)
     void askToUpdate(update('1.0.5', [{ version: '1.0.4', changes: ['Faster saving'] }]))
     await tick()
-    expect(rows()).toEqual(['1.0.4 Faster saving'])
+    expect(rows()).toEqual(['# 1.0.4', 'Faster saving'])
+  })
+
+  it('leaves out versions without changes for users', async () => {
+    render(UpdatePrompt)
+    void askToUpdate(
+      update('1.0.5', [
+        { version: '1.0.5', changes: [] },
+        { version: '1.0.4', changes: ['Faster saving'] },
+      ]),
+    )
+    await tick()
+    expect(rows()).toEqual(['# 1.0.4', 'Faster saving'])
   })
 
   it('starts on Update now, with the list of changes reachable by Tab to scroll it', async () => {
