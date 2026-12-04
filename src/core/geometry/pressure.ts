@@ -385,7 +385,7 @@ export function simplifyWithWidths(points: Point[], widths: number[], tolerance:
   return out
 }
 
-/** Indices `dedupe` keeps: points closer than `minDist` to the previously kept one are dropped; first and last always kept. */
+/** Indices of the points kept when those closer than `minDist` to the previously kept one are dropped; first and last always kept. */
 export function dedupeIndices(points: Point[], minDist: number): number[] {
   if (points.length < 2) return points.map((_, i) => i)
   const out = [0]

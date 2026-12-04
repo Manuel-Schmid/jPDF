@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dedupe, simplify, smoothPath } from '../../../src/core/geometry/stroke'
+import { simplify, smoothPath } from '../../../src/core/geometry/stroke'
 import type { Point } from '../../../src/core/session/model'
 
 const id = (p: Point): Point => p
@@ -26,14 +26,5 @@ describe('simplify', () => {
   it('keeps corner', () => {
     const corner: Point[] = [[0, 0], [10, 0], [10, 10]]
     expect(simplify(corner, 0.1)).toEqual(corner)
-  })
-})
-
-describe('dedupe', () => {
-  it('drops points closer than minDist', () => {
-    expect(dedupe([[0, 0], [0.1, 0], [1, 0], [1.2, 0], [2, 0]], 0.5)).toEqual([[0, 0], [1, 0], [2, 0]])
-  })
-  it('keeps the final point even when close to the previous', () => {
-    expect(dedupe([[0, 0], [1, 0], [1.1, 0]], 0.5)).toEqual([[0, 0], [1, 0], [1.1, 0]])
   })
 })

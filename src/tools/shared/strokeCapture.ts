@@ -1,7 +1,8 @@
 import type { Command } from '../../core/session/history.svelte'
 import type { InkAnnotation, Point } from '../../core/session/model'
 import { addAnnotations, compositeCommand } from '../../core/session/commands'
-import { dedupe, simplify } from '../../core/geometry/stroke'
+import { simplify } from '../../core/geometry/stroke'
+import { createStrokeSmoother, type SmoothedStroke, type StrokeSmoother } from '../../core/geometry/smoothing'
 import { clipPolyline, type Box } from '../../core/geometry/clip'
 import {
   dedupeIndices,
@@ -48,6 +49,8 @@ export interface StrokeCaptureOptions {
    * strokes never carry pressure.
    */
   pressure?: () => number
+  /** Smooth out pixel steps and hand jitter, in the preview and the saved stroke (pen tool). */
+  smooth?: boolean
   /**
    * When set, holding Shift at any point during the drag replaces the stroke
    * (committed and previewed) with `straight(start, current)`.
@@ -71,6 +74,7 @@ export function createStrokeCapture({
   holdToStraighten,
   commit,
   pressure: setWidth,
+  smooth = false,
 }: StrokeCaptureOptions): ToolHandler {
   let points: Point[] | null = null
   /** Pressure per point while a pen stroke is recorded with pressure; null otherwise. */
@@ -81,14 +85,29 @@ export function createStrokeCapture({
   let anchor: Point = [0, 0]
   let holdTimer: ReturnType<typeof setTimeout> | null = null
 
-  function current(): Point[] {
-    const pts = points!
-    return shifted && straight ? straight(pts[0], pts[pts.length - 1]) : pts.slice()
+  /** Screen px per PDF unit when the stroke began. */
+  let startScale = 1
+  /** One smoother per recorded stroke (the home page's and those on other pages). */
+  const smoothers = new Map<Point[], StrokeSmoother>()
+
+  function smoothed(raw: Point[]): SmoothedStroke {
+    let s = smoothers.get(raw)
+    if (!s) smoothers.set(raw, (s = createStrokeSmoother(raw, startScale)))
+    return s.read()
   }
 
-  /** Pressure of the stroke as `current()` shapes it (none for a straightened one). */
-  function currentPressure(): number[] | null {
-    return pressures && !(shifted && straight) ? pressures.slice() : null
+  /** A recorded stroke as the live preview shows it: smoothed if asked for, not simplified. */
+  function live(raw: Point[], pressure: number[] | null): Finished {
+    if (!smooth) return { pts: raw.slice(), pressure: pressure && pressure.slice() }
+    const s = smoothed(raw)
+    return { pts: s.points, pressure: pressure && s.indices.map((i) => pressure[i]) }
+  }
+
+  /** The stroke on its own page for the preview (a straightened one has no pressure). */
+  function current(): Finished {
+    const pts = points!
+    if (shifted && straight) return { pts: straight(pts[0], pts[pts.length - 1]), pressure: null }
+    return live(pts, pressures)
   }
 
   /** Follows the stroke onto neighbouring pages (only where the viewer reports page frames). */
@@ -97,13 +116,13 @@ export function createStrokeCapture({
   let awayShown = false
 
   /** The ink of the parts on other pages, one annotation per page (none once straightened). */
-  function awayInk(finish?: (raw: Point[], p: number[] | null) => Finished): InkAnnotation[] {
+  function awayInk(finish: (raw: Point[], p: number[] | null) => Finished): InkAnnotation[] {
     if (!handoff || (shifted && straight)) return []
     const out: InkAnnotation[] = []
     for (const [pg, w] of handoff.away) {
-      const done = w.strokes.map((s, i) => (finish ? finish(s, w.pressure?.[i] ?? null) : null))
-      const strokes = done.map((d, i) => (d ? d.pts : w.strokes[i]))
-      const pressure = w.pressure && done.map((d, i) => (d ? d.pressure! : w.pressure![i]))
+      const done = w.strokes.map((s, i) => finish(s, w.pressure?.[i] ?? null))
+      const strokes = done.map((d) => d.pts)
+      const pressure = w.pressure && done.map((d) => d.pressure!)
       const a = { ...build(strokes[0], pg, pressure?.[0] ?? null), strokes }
       if (a.pressure && pressure) a.pressure = pressure
       out.push(a)
@@ -113,10 +132,11 @@ export function createStrokeCapture({
 
   const preview = createPreviewFrame(ctx, () => {
     if (!points) return null
-    const away = awayInk()
+    const away = awayInk(live)
     if (away.length > 0 || awayShown) ctx.pagePreviews?.set(away)
     awayShown = away.length > 0
-    return build(current(), page, currentPressure())
+    const { pts, pressure } = current()
+    return build(pts, page, pressure)
   })
 
   function stopHold() {
@@ -153,6 +173,7 @@ export function createStrokeCapture({
     pressures = null
     shifted = false
     handoff = null
+    smoothers.clear()
     preview.clear()
     if (awayShown) ctx.pagePreviews?.set([])
     awayShown = false
@@ -167,28 +188,28 @@ export function createStrokeCapture({
   ]
 
   /**
-   * Dedupe and simplification of one recorded stroke (`scale` converts PDF
-   * units to screen px). With pressure, over position and width, keeping the
-   * pressure of each kept point.
+   * Dedupe, smoothing (if asked for) and simplification of one recorded stroke
+   * (`scale` converts PDF units to screen px). With pressure, over position and
+   * width, keeping the pressure of each kept point.
    */
   function finish(raw: Point[], pressure: number[] | null, scale: number): Finished {
-    if (!pressure || !setWidth)
-      return { pts: simplify(dedupe(raw, 0.5 / scale), 0.35 / scale), pressure: null }
-    const smooth = smoothPressure(pressure)
-    const kept = dedupeIndices(raw, 0.5 / scale)
+    const { points: pts, indices } = smooth ? smoothed(raw) : deduped(raw, 0.5 / scale)
+    if (!pressure || !setWidth) return { pts: simplify(pts, 0.35 / scale), pressure: null }
+    const even = smoothPressure(pressure)
     const width = setWidth()
     const simple = simplifyWithWidths(
-      kept.map((i) => raw[i]),
-      kept.map((i) => pressureWidth(width, smooth[i])),
+      pts,
+      indices.map((i) => pressureWidth(width, even[i])),
       0.35 / scale,
     )
-    return { pts: simple.map((k) => raw[kept[k]]), pressure: simple.map((k) => smooth[kept[k]]) }
+    return { pts: simple.map((k) => pts[k]), pressure: simple.map((k) => even[indices[k]]) }
   }
 
   return {
     onPointerDown(e: PagePointerEvent) {
       reset()
       page = e.page
+      startScale = e.vp.scale
       points = [e.pdf]
       pressures = setWidth && e.native.pointerType === 'pen' ? [e.native.pressure] : null
       shifted = !!straight && !!e.native.shiftKey
@@ -238,7 +259,7 @@ export function createStrokeCapture({
       let pts: Point[]
       let pressure: number[] | null = null
       if (shifted && straight) {
-        pts = current()
+        pts = current().pts
       } else {
         ;({ pts, pressure } = finish(raw, pressures, scale))
       }
@@ -286,6 +307,12 @@ export function clipToPage(a: InkAnnotation, box: Box): InkAnnotation | null {
   const out: InkAnnotation = { ...a, strokes }
   if (a.pressure) out.pressure = pressure
   return out
+}
+
+/** The recorded points without those closer than `minDist` to the one before. */
+function deduped(raw: Point[], minDist: number): SmoothedStroke {
+  const indices = dedupeIndices(raw, minDist)
+  return { points: indices.map((i) => raw[i]), indices }
 }
 
 function dist(a: Point, b: Point): number {

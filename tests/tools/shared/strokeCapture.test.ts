@@ -184,6 +184,66 @@ describe('hold to straighten', () => {
   })
 })
 
+describe('smoothing', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  /** A slow, nearly flat line as the pointer reports it: 1 px steps. */
+  const steps = Array.from({ length: 61 }, (_, i): Point => [i, Math.round(i / 6)])
+  const offLine = (pts: Point[]) => Math.max(...pts.slice(1, -1).map(([x, y]) => Math.abs(y - x / 6)), 0)
+
+  it('a pen stroke is saved without its pixel steps, and the preview already shows it so', () => {
+    const { handler, committed, lastPreview } = setup({ holdStraight: false })
+    handler.onPointerDown!(ev(steps[0]))
+    for (const p of steps.slice(1)) handler.onPointerMove!(ev(p))
+    vi.advanceTimersByTime(20)
+    const preview = lastPreview()!
+    handler.onPointerUp!(ev(steps.at(-1)!))
+    const [saved] = committed()[0].strokes
+    // Simplified, but every saved point is one the preview showed.
+    expect(preview).toEqual(expect.arrayContaining(saved))
+    expect(offLine(steps)).toBeGreaterThan(0.45)
+    expect(offLine(saved)).toBeLessThan(0.35)
+  })
+
+  it('a pressure stroke is smoothed too and keeps one pressure per point', () => {
+    const { handler, committed, previews } = setup({ holdStraight: false })
+    const pen = { pointerType: 'pen', pressure: 0.5 }
+    handler.onPointerDown!(ev(steps[0], 1, pen))
+    for (const p of steps.slice(1)) handler.onPointerMove!(ev(p, 1, pen))
+    vi.advanceTimersByTime(20)
+    const preview = previews.at(-1) as InkAnnotation
+    expect(preview.pressure![0]).toHaveLength(preview.strokes[0].length)
+    handler.onPointerUp!(ev(steps.at(-1)!, 1, { ...pen, pressure: 0 }))
+    const [a] = committed()
+    expect(a.pressure![0]).toHaveLength(a.strokes[0].length)
+    expect(offLine(a.strokes[0])).toBeLessThan(0.35)
+  })
+
+  it('the freehand marker is not smoothed', () => {
+    const executed: Command[] = []
+    const ctx = {
+      execute: (c: Command) => executed.push(c),
+      preview: { set: () => {} },
+      session: { store: new AnnotationStore() },
+    } as unknown as ToolContext
+    const handler = createFreehandHandler(ctx, () => ({
+      mode: 'freehand', color: [1, 1, 0], opacity: 1, width: 12, holdStraight: false,
+    }))
+    handler.onPointerDown!(ev(steps[0]))
+    for (const p of steps.slice(1)) handler.onPointerMove!(ev(p))
+    handler.onPointerUp!(ev(steps.at(-1)!))
+    const added: Annotation[] = []
+    executed[0].do({ add: (a: Annotation) => added.push(a), all: () => [] } as never)
+    const [saved] = (added[0] as InkAnnotation).strokes
+    expect(steps).toEqual(expect.arrayContaining(saved))
+  })
+})
+
 describe('clipping at the page edge', () => {
   /** A pointer event on a 100 × 200 pt page (viewBox in PDF user space). */
   const onPage = (pdf: Point, native: Partial<PointerEvent> = {}): PagePointerEvent => ({

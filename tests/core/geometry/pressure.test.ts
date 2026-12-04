@@ -3,7 +3,6 @@ import {
   dedupeIndices, inkOutlines, maxInkWidth, outlinePath, pressureWidth, simplifyWithWidths, smoothPressure, strokeOutline,
   strokeWidths, type OutlineOp,
 } from '../../../src/core/geometry/pressure'
-import { dedupe } from '../../../src/core/geometry/stroke'
 import type { InkAnnotation, Point } from '../../../src/core/session/model'
 
 const id = (p: Point): Point => p
@@ -239,8 +238,8 @@ describe('simplifyWithWidths / dedupeIndices', () => {
   it('keeps a linear width ramp simplified', () => {
     expect(simplifyWithWidths([[0, 0], [5, 0], [10, 0]], [1, 2, 3], 0.1)).toEqual([0, 2])
   })
-  it('keeps the same points as dedupe', () => {
-    const pts: Point[] = [[0, 0], [0.1, 0], [1, 0], [1.2, 0], [2, 0], [2.1, 0]]
-    expect(dedupeIndices(pts, 0.5).map((i) => pts[i])).toEqual(dedupe(pts, 0.5))
+  it('drops points closer than the minimum distance but keeps the last one', () => {
+    expect(dedupeIndices([[0, 0], [0.1, 0], [1, 0], [1.2, 0], [2, 0]], 0.5)).toEqual([0, 2, 4])
+    expect(dedupeIndices([[0, 0], [1, 0], [1.1, 0]], 0.5)).toEqual([0, 1, 2])
   })
 })
