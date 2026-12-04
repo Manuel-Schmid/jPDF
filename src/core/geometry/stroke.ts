@@ -55,17 +55,3 @@ export function simplify(points: Point[], tolerance: number): Point[] {
   }
   return points.filter((_, i) => keep[i])
 }
-
-/** Drops points closer than `minDist` to the previously kept one; always keeps the first and last point. */
-export function dedupe(points: Point[], minDist: number): Point[] {
-  if (points.length < 2) return points.slice()
-  const out: Point[] = [points[0]]
-  for (let i = 1; i < points.length - 1; i++) {
-    const last = out[out.length - 1]
-    if (Math.hypot(points[i][0] - last[0], points[i][1] - last[1]) >= minDist) out.push(points[i])
-  }
-  const end = points[points.length - 1]
-  const last = out[out.length - 1]
-  if (end[0] !== last[0] || end[1] !== last[1] || out.length === 1) out.push(end)
-  return out
-}
