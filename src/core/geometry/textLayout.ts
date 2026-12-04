@@ -1,4 +1,5 @@
 import type { Point, Rect, TextAlign } from '../session/model'
+import { SYMBOL_WIDTHS } from './symbolWidths'
 
 /**
  * Inner padding of a text box and line height factor (pt). The padding keeps
@@ -81,12 +82,28 @@ for (const [c, w, bold] of SPECIALS) {
   WIDTHS.set(c.codePointAt(0)!, w)
   BOLD_WIDTHS.set(c.codePointAt(0)!, bold)
 }
-/** Width of characters WinAnsi cannot encode: they are saved as '?' (556; 611 in bold). */
+/** Width of characters no font here has: they are saved as '?' (556; 611 in bold). */
 const UNKNOWN_WIDTH = 556, BOLD_UNKNOWN_WIDTH = 611
+
+let symbolWidths: { regular: Map<number, number>; bold: Map<number, number> } | undefined
+
+/** Widths of the characters drawn with the symbol font; unpacked when a text first has one. */
+function symbols() {
+  if (symbolWidths) return symbolWidths
+  const unpack = (column: 1 | 2) => {
+    const widths = new Map<number, number>()
+    for (const run of SYMBOL_WIDTHS) run[column].split(' ').forEach((w, i) => widths.set(run[0] + i, Number(w)))
+    return widths
+  }
+  return (symbolWidths = { regular: unpack(1), bold: unpack(2) })
+}
 
 function measure(s: string, size: number, widths: Map<number, number>, unknown: number): number {
   let units = 0
-  for (const ch of s) units += widths.get(ch.codePointAt(0)!) ?? unknown
+  for (const ch of s) {
+    const c = ch.codePointAt(0)!
+    units += widths.get(c) ?? symbols()[widths === BOLD_WIDTHS ? 'bold' : 'regular'].get(c) ?? unknown
+  }
   return (units * size) / 1000
 }
 

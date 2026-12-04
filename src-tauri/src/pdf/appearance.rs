@@ -1,6 +1,7 @@
 use super::dto::{Background, Fill, ShapeKind, Stroke, TextAlign};
 use super::fmt::fmt_num;
-use super::winansi::{Face, encode_winansi, helvetica_width};
+use super::symbols::{self, Glyphs};
+use super::winansi::{Face, encode_char, encode_winansi, text_width};
 
 /// An appearance stream description, built independent of lopdf.
 ///
@@ -26,6 +27,9 @@ pub struct Appearance {
     /// The Helvetica face the content draws text with (its font resource
     /// is `Face::resource`); None: no text.
     pub font: Option<Face>,
+    /// Glyphs the content draws with the symbol font (`symbols::RESOURCE`, in
+    /// the weight of `font`), which the writer embeds; empty: not used.
+    pub symbols: Glyphs,
     pub matrix: Option<[f64; 6]>,
     /// Extra named graphics states (shapes: separate fill and stroke opacity).
     pub gstates: Vec<NamedGState>,
@@ -181,6 +185,7 @@ pub fn ink_appearance(strokes: &[Vec<[f64; 2]>], color: [f64; 3], width: f64, op
         opacity,
         multiply,
         font: None,
+        symbols: Glyphs::new(),
         matrix: None,
         gstates: Vec::new(),
         group: Some(c.into_bytes()),
@@ -579,6 +584,7 @@ pub fn highlight_appearance(quads: &[[f64; 8]], color: [f64; 3], opacity: f64, m
         opacity,
         multiply,
         font: None,
+        symbols: Glyphs::new(),
         matrix: None,
         gstates: Vec::new(),
         group: Some(c.into_bytes()),
@@ -669,6 +675,7 @@ pub fn text_line_appearance(quads: &[[f64; 8]], kind: TextLine, color: [f64; 3])
         opacity: 1.0,
         multiply: false,
         font: None,
+        symbols: Glyphs::new(),
         matrix: None,
         gstates: Vec::new(),
         group: None,
@@ -682,6 +689,74 @@ pub fn text_line_appearance(quads: &[[f64; 8]], kind: TextLine, color: [f64; 3])
 const TEXT_PADDING: f64 = 1.5;
 const LINE_HEIGHT: f64 = 1.2;
 const ASCENT: f64 = 0.8;
+
+/// Slant of the symbol font in italic text (Helvetica-Oblique's 12 degrees).
+const SLANT: f64 = 0.2126;
+
+/// Writes lines of text in `face`, switching to the symbol font for the
+/// characters WinAnsi lacks.
+struct TextWriter {
+    content: Vec<u8>,
+    face: Face,
+    size: f64,
+    /// The symbol font is the current font.
+    in_symbols: bool,
+    symbols: Glyphs,
+}
+
+impl TextWriter {
+    fn op(&mut self, op: String) {
+        self.content.extend_from_slice(op.as_bytes());
+    }
+
+    fn set_font(&mut self, symbols: bool) {
+        if self.in_symbols != symbols {
+            let name = if symbols { symbols::RESOURCE } else { self.face.resource() };
+            self.op(format!("/{name} {} Tf\n", fmt_num(self.size)));
+            self.in_symbols = symbols;
+        }
+    }
+
+    /// Draws `line`, which starts at `origin` (where `Td` has just moved).
+    fn line(&mut self, line: &str, [x, y]: [f64; 2]) {
+        let bold = self.face.is_bold();
+        let symbol = |c: char| if encode_char(c).is_some() { None } else { symbols::glyph(c, bold) };
+        // The symbol font has no italic: its runs are slanted by the text
+        // matrix, so every run of such a line is placed on its own.
+        let place = self.face.is_italic() && line.chars().any(|c| symbol(c).is_some());
+        let mut rest = line;
+        while let Some(first) = rest.chars().next() {
+            let is_symbol = symbol(first).is_some();
+            let end = rest.find(|c| symbol(c).is_some() != is_symbol).unwrap_or(rest.len());
+            let (run, after) = rest.split_at(end);
+            if place {
+                let run_x = x + text_width(&line[..line.len() - rest.len()], self.size, bold);
+                let slant = if is_symbol { SLANT } else { 0.0 };
+                self.op(format!("1 0 {} 1 {} {} Tm\n", fmt_num(slant), fmt_num(run_x), fmt_num(y)));
+            }
+            self.set_font(is_symbol);
+            if is_symbol {
+                self.content.push(b'<');
+                for c in run.chars() {
+                    if let Some(g) = symbol(c) {
+                        self.symbols.insert(g.id, c);
+                        self.op(format!("{:04X}", g.id));
+                    }
+                }
+                self.content.extend_from_slice(b"> Tj\n");
+            } else {
+                self.content.push(b'(');
+                self.content.extend(literal(run));
+                self.content.extend_from_slice(b") Tj\n");
+            }
+            rest = after;
+        }
+        if place {
+            // Back to the line's start, from which the next `Td` moves.
+            self.op(format!("1 0 0 1 {} {} Tm\n", fmt_num(x), fmt_num(y)));
+        }
+    }
+}
 
 /// PDF literal string body: WinAnsi bytes with `(`, `)` and `\` escaped.
 fn literal(s: &str) -> Vec<u8> {
@@ -747,6 +822,7 @@ Q
         opacity: 1.0,
         multiply: false,
         font: None,
+        symbols: Glyphs::new(),
         matrix,
         gstates: Vec::new(),
         group: None,
@@ -766,7 +842,8 @@ Q
 /// text is laid out in the screen-aligned frame (width and height swapped for
 /// 90/270), anchored at the rect's lower-left corner, and `matrix` rotates that
 /// frame exactly onto `rect` so the text reads upright on screen, as the overlay
-/// shows it. Unmappable characters are written as `?`.
+/// shows it. Characters WinAnsi lacks are drawn with the symbol font, or written
+/// as `?` if that lacks them too.
 #[allow(clippy::too_many_arguments)]
 pub fn freetext_appearance(
     rect: [f64; 4],
@@ -802,35 +879,34 @@ pub fn freetext_appearance(
     // Where each line starts, from the inner left edge.
     let offset = |line: &str| match align {
         TextAlign::Left => 0.0,
-        TextAlign::Center => (inner - helvetica_width(line, font_size, face.is_bold())) / 2.0,
-        TextAlign::Right => inner - helvetica_width(line, font_size, face.is_bold()),
+        TextAlign::Center => (inner - text_width(line, font_size, face.is_bold())) / 2.0,
+        TextAlign::Right => inner - text_width(line, font_size, face.is_bold()),
     };
     c.extend_from_slice(format!("BT\n/{} {} Tf\n{} rg\n", face.resource(), fmt_num(font_size), rgb(text_color)).as_bytes());
+    let mut text = TextWriter { content: c, face, size: font_size, in_symbols: false, symbols: Glyphs::new() };
     // `Td` moves relative to the previous line's start, so left-aligned text
     // keeps its plain `0 -lead Td` steps.
     let mut prev: Option<f64> = None;
-    for line in lines {
+    for (i, line) in lines.iter().enumerate() {
         let x = offset(line);
-        let step = match prev {
-            None => format!("{} {} Td\n", fmt_num(x1 + TEXT_PADDING + x), fmt_num(baseline)),
+        let start = [x1 + TEXT_PADDING + x, baseline - i as f64 * font_size * LINE_HEIGHT];
+        text.op(match prev {
+            None => format!("{} {} Td\n", fmt_num(start[0]), fmt_num(start[1])),
             Some(p) => format!("{} {} Td\n", fmt_num(x - p), fmt_num(-font_size * LINE_HEIGHT)),
-        };
-        c.extend_from_slice(step.as_bytes());
+        });
         prev = Some(x);
-        if !line.is_empty() {
-            c.push(b'(');
-            c.extend(literal(line));
-            c.extend_from_slice(b") Tj\n");
-        }
+        text.line(line, start);
     }
-    c.extend_from_slice(b"ET\n");
+    text.content.extend_from_slice(b"ET\n");
+
 
     Appearance {
         bbox,
-        content: c,
+        content: text.content,
         opacity: background.map_or(1.0, |b| b.opacity),
         multiply: false,
         font: Some(face),
+        symbols: text.symbols,
         matrix,
         gstates: Vec::new(),
         group: None,
@@ -888,6 +964,7 @@ pub fn shape_appearance(shape: ShapeKind, rect: [f64; 4], border: Option<&Stroke
         opacity: 1.0,
         multiply: false,
         font: None,
+        symbols: Glyphs::new(),
         matrix: None,
         gstates,
         group: None,
@@ -964,6 +1041,7 @@ Q
         opacity: border.opacity,
         multiply: false,
         font: None,
+        symbols: Glyphs::new(),
         matrix: None,
         gstates: Vec::new(),
         group: None,

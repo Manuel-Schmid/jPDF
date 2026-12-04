@@ -848,6 +848,57 @@ fn freetext_alignment_roundtrips_as_q() {
     }
 }
 
+#[test]
+fn freetext_symbols_are_embedded_and_searchable() {
+    let orig = fixtures::simple_pdf(1);
+    let a = freetext("s", 0, "x ≤ ∫α\n😀 plain", None);
+    let (out, refs) = write(&orig, std::slice::from_ref(&a), &[]);
+    assert_eq!(read_annotations(&out).unwrap(), vec![with_ref(a, &refs["s"])]);
+
+    let doc = Document::load_mem(&out).unwrap();
+    let stream = ap_stream(&doc, annot_dict(&doc, &refs["s"]));
+    let hex = |s: &str| -> String {
+        s.chars().map(|c| format!("{:04X}", juliepdf_lib::pdf::symbols::glyph(c, false).unwrap().id)).collect()
+    };
+    let content = String::from_utf8(stream.decompressed_content().unwrap()).unwrap();
+    let expected = format!(
+        "(x ) Tj\n/JpSym 14 Tf\n<{}> Tj\n/Helv 14 Tf\n( ) Tj\n/JpSym 14 Tf\n<{}> Tj\n0 -16.8 Td\n/Helv 14 Tf\n(? plain) Tj\n",
+        hex("≤"),
+        hex("∫α")
+    );
+    assert!(content.contains(&expected), "{content}");
+
+    let res = stream.dict.get(b"Resources").unwrap().as_dict().unwrap();
+    let fonts = res.get(b"Font").unwrap().as_dict().unwrap();
+    let font = doc.get_dictionary(fonts.get(b"JpSym").unwrap().as_reference().unwrap()).unwrap();
+    let unicode = doc.get_object(font.get(b"ToUnicode").unwrap().as_reference().unwrap()).unwrap();
+    let unicode = String::from_utf8(unicode.as_stream().unwrap().get_plain_content().unwrap()).unwrap();
+    assert!(unicode.contains("3 beginbfchar"), "{unicode}");
+    assert!(unicode.contains(&format!("<{}> <222B>", hex("∫"))), "{unicode}");
+    assert!(out.len() - orig.len() < 8000, "only the used glyphs are embedded: {}", out.len() - orig.len());
+}
+
+#[test]
+fn freetext_symbols_are_slanted_in_italic_text() {
+    let orig = fixtures::simple_pdf(1);
+    let mut a = freetext("s", 0, "a∫b\nc", None);
+    if let AnnotationDto::Freetext { italic, .. } = &mut a {
+        *italic = true;
+    }
+    let (out, refs) = write(&orig, std::slice::from_ref(&a), &[]);
+    let doc = Document::load_mem(&out).unwrap();
+    let content = ap_stream(&doc, annot_dict(&doc, &refs["s"])).decompressed_content().unwrap();
+    let content = String::from_utf8(content).unwrap();
+    // The slanted run, upright again for what follows, and the next line
+    // moves from the line's start.
+    let steps: Vec<&str> = content.lines().filter(|l| l.ends_with("Tm") || l.ends_with("Td")).collect();
+    assert_eq!(steps.len(), 6, "{content}");
+    assert!(steps[2].starts_with("1 0 0.213 1 "), "{content}");
+    assert!(steps[3].starts_with("1 0 0 1 "), "{content}");
+    assert_eq!(steps[4].trim_end_matches(" Tm"), format!("1 0 0 1 {}", steps[0].trim_end_matches(" Td")));
+    assert_eq!(steps[5], "0 -16.8 Td");
+}
+
 fn styled(id: &str, bold: bool, italic: bool) -> AnnotationDto {
     let mut a = freetext(id, 0, "styled", None);
     if let AnnotationDto::Freetext { bold: b, italic: i, .. } = &mut a {

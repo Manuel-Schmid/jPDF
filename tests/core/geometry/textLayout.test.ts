@@ -1,3 +1,4 @@
+import { SYMBOL_WIDTHS } from '../../../src/core/geometry/symbolWidths'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
@@ -104,6 +105,31 @@ describe('rotated pages', () => {
     expect(shiftScreenOrigin([100, 500], 1.5, 7.5, 90)).toEqual([92.5, 498.5])
     expect(shiftScreenOrigin([100, 500], 1.5, 7.5, 180)).toEqual([101.5, 492.5])
     expect(shiftScreenOrigin([100, 500], 1.5, 7.5, 270)).toEqual([107.5, 501.5])
+  })
+})
+
+describe('symbols', () => {
+  it('have the symbol font’s widths, by weight', () => {
+    const run = SYMBOL_WIDTHS.find(([first, widths]) => 0x222b >= first && 0x222b < first + widths.split(' ').length)!
+    const width = (column: 1 | 2) => Number(run[column].split(' ')[0x222b - run[0]])
+    expect(measureHelvetica('a∫', 1000)).toBeCloseTo(556 + width(1))
+    expect(measureHelveticaBold('a∫', 1000)).toBeCloseTo(556 + width(2))
+  })
+
+  it('wrap by those widths', () => {
+    const width = measureHelvetica('∫∫∫', 10)
+    expect(wrapText('∫∫∫ ∫', 10, width, measureHelvetica)).toEqual(['∫∫∫', '∫'])
+    expect(wrapText('∫∫∫∫', 10, width, measureHelvetica)).toEqual(['∫∫∫', '∫'])
+  })
+
+  it('are exactly the characters the screen font is used for', () => {
+    const css = readFileSync('src/theme/symbols.css', 'utf8')
+    const hex = (c: number) => c.toString(16).toUpperCase()
+    const range = SYMBOL_WIDTHS.map(([first, widths]) => {
+      const last = first + widths.split(' ').length - 1
+      return `U+${hex(first)}${last > first ? `-${hex(last)}` : ''}`
+    }).join(',')
+    expect([...css.matchAll(/unicode-range: (.*);/g)].map((m) => m[1])).toEqual([range, range])
   })
 })
 

@@ -21,6 +21,7 @@ use super::import::{Importer, importer_for};
 use super::explanations::{self, PIECE_KEY};
 use super::fmt::fmt_num;
 use super::image::{decode_base64, decode_png};
+use super::symbols::{self, Glyphs};
 use super::winansi::Face;
 use super::{annotation_nm, format_source_ref, load_document, nm_owners, parse_source_ref};
 use crate::error::AppError;
@@ -1292,17 +1293,18 @@ fn add_appearance(doc: &mut Document, ap: &Appearance, image: Option<ObjectId>) 
         resources.set("XObject", dictionary! { "Im0" => im });
     }
     if let Some(face) = ap.font {
-        resources.set(
-            "Font",
-            dictionary! {
-                face.resource() => dictionary! {
-                    "Type" => "Font",
-                    "Subtype" => "Type1",
-                    "BaseFont" => face.base_font(),
-                    "Encoding" => "WinAnsiEncoding",
-                },
+        let mut fonts = dictionary! {
+            face.resource() => dictionary! {
+                "Type" => "Font",
+                "Subtype" => "Type1",
+                "BaseFont" => face.base_font(),
+                "Encoding" => "WinAnsiEncoding",
             },
-        );
+        };
+        if !ap.symbols.is_empty() {
+            fonts.set(symbols::RESOURCE, add_symbol_font(doc, &ap.symbols, face.is_bold())?);
+        }
+        resources.set("Font", fonts);
     }
     let matrix = ap.matrix.unwrap_or([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
     let dict = dictionary! {
@@ -1314,6 +1316,80 @@ fn add_appearance(doc: &mut Document, ap: &Appearance, image: Option<ObjectId>) 
         "Resources" => resources,
     };
     Ok(doc.add_object(compressed_stream(dict, &ap.content)?))
+}
+
+/// Embeds the symbol font with only `glyphs`. Strings drawn with it hold glyph
+/// ids; `/ToUnicode` maps them back to characters, for search and copy.
+fn add_symbol_font(doc: &mut Document, glyphs: &Glyphs, bold: bool) -> Result<ObjectId, AppError> {
+    let file = symbols::subset(glyphs.keys().copied(), bold);
+    let length = file.len() as i64;
+    let file = doc.add_object(compressed_stream(dictionary! { "Length1" => length }, &file)?);
+    // Subsets are told apart by a tag of six letters: here from the glyphs.
+    let mut hash = glyphs.keys().fold(0xcbf2_9ce4_u32, |h, &g| (h ^ u32::from(g)).wrapping_mul(0x0100_0193));
+    let mut name = String::new();
+    for _ in 0..6 {
+        name.push(char::from(b'A' + (hash % 26) as u8));
+        hash /= 26;
+    }
+    name.push_str(if bold { "+DejaVuSans-Bold" } else { "+DejaVuSans" });
+    let name = Object::Name(name.into_bytes());
+    let descriptor = doc.add_object(dictionary! {
+        "Type" => "FontDescriptor",
+        "FontName" => name.clone(),
+        "Flags" => 4,
+        "FontBBox" => nums(&symbols::bounds(bold)),
+        "ItalicAngle" => 0,
+        "Ascent" => 928,
+        "Descent" => -236,
+        "CapHeight" => 729,
+        "StemV" => if bold { 160 } else { 80 },
+        "FontFile2" => file,
+    });
+    let mut widths: Vec<Object> = Vec::new();
+    for &id in glyphs.keys() {
+        widths.push(i64::from(id).into());
+        widths.push(nums(&[f64::from(symbols::glyph_width(id, bold))]));
+    }
+    let font = doc.add_object(dictionary! {
+        "Type" => "Font",
+        "Subtype" => "CIDFontType2",
+        "BaseFont" => name.clone(),
+        "CIDSystemInfo" => dictionary! {
+            "Registry" => Object::string_literal("Adobe"),
+            "Ordering" => Object::string_literal("Identity"),
+            "Supplement" => 0,
+        },
+        "FontDescriptor" => descriptor,
+        "W" => widths,
+        "CIDToGIDMap" => "Identity",
+    });
+    let unicode = doc.add_object(compressed_stream(Dictionary::new(), to_unicode(glyphs).as_bytes())?);
+    Ok(doc.add_object(dictionary! {
+        "Type" => "Font",
+        "Subtype" => "Type0",
+        "BaseFont" => name,
+        "Encoding" => "Identity-H",
+        "DescendantFonts" => vec![Object::Reference(font)],
+        "ToUnicode" => unicode,
+    }))
+}
+
+/// The `/ToUnicode` CMap of `glyphs` (all characters are below U+10000).
+fn to_unicode(glyphs: &Glyphs) -> String {
+    let mut s = String::from(
+        "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n\
+         /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n\
+         /CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n\
+         1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n",
+    );
+    let entries: Vec<String> =
+        glyphs.iter().map(|(id, c)| format!("<{id:04X}> <{:04X}>\n", u32::from(*c))).collect();
+    // A block holds at most 100 entries.
+    for block in entries.chunks(100) {
+        s.push_str(&format!("{} beginbfchar\n{}endbfchar\n", block.len(), block.concat()));
+    }
+    s.push_str("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
+    s
 }
 
 /// A Flate-compressed stream (uncompressed if that is not smaller). Uses the

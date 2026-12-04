@@ -13,8 +13,13 @@ export function cssColor(c: RGB): string {
   return `rgb(${c.map((v) => Math.round(v * 255)).join(',')})`
 }
 
-/** Font stack for boxes on screen: Arial has Helvetica's metrics (the saved font), Arial Bold Helvetica-Bold's. */
-export const FREETEXT_FONT = 'Arial, Helvetica, sans-serif'
+/**
+ * Font stack for boxes on screen: Arial has Helvetica's metrics (the saved
+ * font), Arial Bold Helvetica-Bold's. The symbol font comes first, because
+ * Arial has Greek and Cyrillic letters of its own; its `unicode-range`
+ * (`src/theme/symbols.css`) leaves all other characters to Arial.
+ */
+export const FREETEXT_FONT = "'JuliePDF Symbols', Arial, Helvetica, sans-serif"
 /** CSS `font-weight` / `font-style` of a box, as the saved face draws it. */
 export const fontWeight = (a: { bold?: boolean }) => (a.bold ? 'bold' : 'normal')
 export const fontStyle = (a: { italic?: boolean }) => (a.italic ? 'italic' : 'normal')

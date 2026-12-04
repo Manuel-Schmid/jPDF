@@ -10,6 +10,7 @@ pub mod image;
 mod import;
 pub mod merge;
 pub mod reader;
+pub mod symbols;
 pub mod winansi;
 pub mod writer;
 
