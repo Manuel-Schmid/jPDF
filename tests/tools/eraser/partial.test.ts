@@ -66,14 +66,14 @@ describe('partial eraser', () => {
     expect(t.previews()).toEqual([])
     expect(t.executed).toHaveLength(1)
     t.executed[0].do(t.s as never)
-    const after = t.store()[0] as InkAnnotation
-    expect(after.id).toBe('a')
-    expect(after.strokes).toHaveLength(2)
+    const [left, right] = t.store() as InkAnnotation[]
+    expect(left.id).toBe('a')
     // Cut 6 pt (eraser) + 0.5 pt (half the width) either side of x=50.
-    expect(after.strokes[0].at(-1)![0]).toBeCloseTo(43.5)
-    expect(after.strokes[1][0][0]).toBeCloseTo(56.5)
-    expect(after.modifiedAt).not.toBe('old')
+    expect(left.strokes[0].at(-1)![0]).toBeCloseTo(43.5)
+    expect(right.strokes[0][0][0]).toBeCloseTo(56.5)
+    expect(left.modifiedAt).not.toBe('old')
     t.executed[0].undo(t.s as never)
+    expect(t.store()).toEqual([a])
     expect(t.store()[0]).toBe(a)
   })
 
@@ -108,8 +108,9 @@ describe('partial eraser', () => {
     t.handler.onPointerDown!(t.ev(50, 0))
     t.handler.onPointerUp!(t.ev(50, 0))
     t.executed[0].do(t.s as never)
-    const after = t.store()[0] as InkAnnotation
-    expect(after.pressure!.map((p) => p.length)).toEqual(after.strokes.map((s) => s.length))
+    const parts = t.store() as InkAnnotation[]
+    expect(parts).toHaveLength(2)
+    for (const a of parts) expect(a.pressure!.map((p) => p.length)).toEqual(a.strokes.map((s) => s.length))
   })
 
   it('in whole-stroke mode erases the annotation whole', () => {
@@ -125,6 +126,52 @@ describe('partial eraser', () => {
     t.handler.onPointerDown!(t.ev(50, 50))
     t.handler.onPointerUp!(t.ev(50, 50))
     expect(t.executed).toEqual([])
+  })
+})
+
+describe('partial eraser: parts of a cut drawing', () => {
+  /** Erases at each of `at` in one drag-free press per point, then applies it; the page's annotations after. */
+  const erase = (annos: Annotation[], ...at: Point[]) => {
+    const t = setup(annos)
+    for (const [x, y] of at) {
+      t.handler.onPointerDown!(t.ev(x, y))
+      t.handler.onPointerUp!(t.ev(x, y))
+      t.executed.at(-1)!.do(t.s as never)
+    }
+    return { ...t, page: t.store() as InkAnnotation[] }
+  }
+
+  it('become elements of their own, right above the original, saved as new ones', () => {
+    const t = erase([ink('a', [row(10)], { sourceRef: '5 0' }), ink('top', [row(90)])], [50, 10])
+    expect(t.page.map((a) => a.strokes.length)).toEqual([1, 1, 1])
+    expect([t.page[0].id, t.page[2].id]).toEqual(['a', 'top'])
+    expect(t.page[1].id).not.toBe('a')
+    expect(t.page.map((a) => a.sourceRef)).toEqual(['5 0', null, null])
+    // Undo and redo are one step and bring back the same elements.
+    t.executed[0].undo(t.s as never)
+    expect(t.store().map((a) => a.id)).toEqual(['a', 'top'])
+    t.executed[0].do(t.s as never)
+    expect(t.store().map((a) => a.id)).toEqual(t.page.map((a) => a.id))
+  })
+
+  it('stay one element while they touch (a loop cut open), so overlaps are not darkened', () => {
+    const loop: Point[] = [[0, 0], [100, 0], [100, 100], [0, 100], [0, 0]]
+    const t = erase([ink('a', [loop])], [50, 100])
+    expect(t.page).toHaveLength(1)
+    expect(t.page[0].strokes).toHaveLength(2)
+  })
+
+  it('leave the other strokes of the drawing together, also when one is only trimmed', () => {
+    const word = ink('a', [row(10), row(50), row(90)])
+    expect(erase([word], [0, 10]).page).toHaveLength(1)
+    const t = erase([word], [50, 10])
+    expect(t.page.map((a) => a.strokes.length)).toEqual([2, 1, 1])
+  })
+
+  it('separates marker strokes that were one mark only because they touched', () => {
+    const corner = ink('a', [row(0), [[100, 0], [100, 100]]], { role: 'marker' })
+    const t = erase([corner], [100, 0])
+    expect(t.page.map((a) => a.strokes.length)).toEqual([1, 1])
   })
 })
 

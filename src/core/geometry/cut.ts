@@ -1,4 +1,5 @@
 import type { InkAnnotation, Point } from '../session/model'
+import { strokesWithin } from './merge'
 import { maxInkWidth } from './pressure'
 
 /** A piece of a cut stroke: its points and, when the stroke had them, its pressures. */
@@ -127,9 +128,11 @@ function inkBox(a: InkAnnotation): [number, number, number, number, number] {
  * of its strokes: the cut reaches half the stroke width further, so the
  * round caps of the pieces end at the eraser's edge. Undefined when the
  * eraser misses every stroke; an annotation with no strokes when nothing is
- * left. Pressure arrays stay parallel to the strokes.
+ * left. Pressure arrays stay parallel to the strokes. `origins` (for
+ * separateParts) collects the stroke each piece was cut from, over any
+ * number of cuts.
  */
-export function cutInk(a: InkAnnotation, c: Point, r: number, minLength = 0): InkAnnotation | undefined {
+export function cutInk(a: InkAnnotation, c: Point, r: number, minLength = 0, origins?: Map<Point[], Point[]>): InkAnnotation | undefined {
   const [x1, y1, x2, y2, halfWidth] = inkBox(a)
   const reach = r + halfWidth
   // Most annotations on the page are nowhere near the eraser: reject them without allocating.
@@ -148,10 +151,43 @@ export function cutInk(a: InkAnnotation, c: Point, r: number, minLength = 0): In
     changed = true
     for (const piece of pieces) {
       strokes.push(piece.points)
+      origins?.set(piece.points, origins.get(s) ?? s)
       // A stroke whose pressures did not match keeps not matching (drawn at the set width).
       if (a.pressure) pressure.push(piece.pressure ?? [])
     }
   })
   if (!changed) return undefined
   return a.pressure ? { ...a, strokes, pressure } : { ...a, strokes }
+}
+
+/**
+ * The parts a cut annotation (see cutInk) falls into, each with its strokes
+ * (and pressures) in order: pieces of one stroke that no longer touch are
+ * parts of their own. Strokes that were not split stay together (a word
+ * written in another app), except a marker's: those are one annotation only
+ * because they touched. The first part is what the annotation keeps.
+ */
+export function separateParts(a: InkAnnotation, origins: ReadonlyMap<Point[], Point[]>): Pick<InkAnnotation, 'strokes' | 'pressure'>[] {
+  const origin = (s: Point[]) => origins.get(s) ?? s
+  const pieces = new Map<Point[], number>()
+  for (const s of a.strokes) pieces.set(origin(s), (pieces.get(origin(s)) ?? 0) + 1)
+  const whole = (s: Point[]) => a.role !== 'marker' && pieces.get(origin(s)) === 1
+  const width = maxInkWidth(a)
+
+  /** Stroke indices of each part; a stroke joins, and so connects, every part it touches. */
+  let parts: number[][] = []
+  const kept = a.strokes.flatMap((s, i) => (whole(s) ? [i] : []))
+  if (kept.length > 0) parts.push(kept)
+  a.strokes.forEach((s, i) => {
+    if (whole(s)) return
+    const touches = (part: number[]) => part.some((j) => strokesWithin(s, a.strokes[j], width))
+    const joined = parts.filter(touches)
+    const part = [...joined.flat(), i]
+    parts = joined.length > 0 ? parts.flatMap((p) => (p === joined[0] ? [part] : joined.includes(p) ? [] : [p])) : [...parts, part]
+  })
+  return parts.map((part) => {
+    const order = part.sort((x, y) => x - y)
+    const strokes = order.map((i) => a.strokes[i])
+    return a.pressure ? { strokes, pressure: order.map((i) => a.pressure![i]) } : { strokes }
+  })
 }

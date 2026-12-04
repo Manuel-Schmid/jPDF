@@ -1,8 +1,8 @@
 import { hitAnnotations } from '../../core/geometry/hit'
-import { cutInk } from '../../core/geometry/cut'
+import { cutInk, separateParts } from '../../core/geometry/cut'
 import type { Annotation, InkAnnotation, Point } from '../../core/session/model'
-import { isEditable } from '../../core/session/model'
-import { compositeCommand, deleteAnnotations, updateAnnotations } from '../../core/session/commands'
+import { isEditable, newId } from '../../core/session/model'
+import { addAnnotationsAbove, compositeCommand, deleteAnnotations, updateAnnotations } from '../../core/session/commands'
 import type { Command } from '../../core/session/history.svelte'
 import type { PagePointerEvent, ToolContext, ToolDefinition, ToolHandler } from '../../core/registry/tools'
 import type { ToolInstance } from '../../core/settings/settings.svelte'
@@ -69,6 +69,8 @@ export function createEraserHandler(ctx: ToolContext, scope: EraserScope = 'all'
    * no strokes left), by id. Copies: the store is changed only on up.
    */
   let cut: Map<string, InkAnnotation> | null = null
+  /** The stroke each cut piece comes from (see cutInk). */
+  let origins = new Map<Point[], Point[]>()
   let prev: Point | null = null
   /** The drag's eraser radius in screen pixels. */
   let radiusPx = ERASER_RADIUS_PX
@@ -78,6 +80,7 @@ export function createEraserHandler(ctx: ToolContext, scope: EraserScope = 'all'
   function reset() {
     erased = null
     cut = null
+    origins = new Map()
     prev = null
     dirty = false
     ctx.hidden.set([])
@@ -94,7 +97,7 @@ export function createEraserHandler(ctx: ToolContext, scope: EraserScope = 'all'
         const now = cut.get(a.id) ?? a
         if (now.strokes.length === 0) continue
         // Specks are dropped with the cut; a large eraser drops no longer ones, which would be outside its circle.
-        const next = cutInk(now, p, radius, Math.min(radiusPx, ERASER_RADIUS_PX) / e.vp.scale)
+        const next = cutInk(now, p, radius, Math.min(radiusPx, ERASER_RADIUS_PX) / e.vp.scale, origins)
         if (next) {
           cut.set(a.id, next)
           dirty = true
@@ -128,19 +131,27 @@ export function createEraserHandler(ctx: ToolContext, scope: EraserScope = 'all'
     if (cut) ctx.pagePreviews?.set([...cut.values()].filter((a) => a.strokes.length > 0))
   }
 
-  /** The drag's one undo step: erased annotations deleted, cut ones replaced by what is left of them. */
+  /** The drag's one undo step: erased annotations deleted, cut ones replaced by what is left of them, parts that came apart as annotations of their own. */
   function command(): Command | null {
     const gone = [...erased!.values()]
     const changes: { before: Annotation; after: Annotation }[] = []
+    const added: Command[] = []
     const modifiedAt = new Date().toISOString()
     for (const after of cut?.values() ?? []) {
       const before = ctx.session.store.byPage(after.page).find((a) => a.id === after.id)
       if (!before) continue
-      if (after.strokes.length === 0) gone.push(before)
-      else changes.push({ before, after: { ...after, modifiedAt } })
+      if (after.strokes.length === 0) {
+        gone.push(before)
+        continue
+      }
+      const [first, ...rest] = separateParts(after, origins)
+      changes.push({ before, after: { ...after, ...first, modifiedAt } })
+      if (rest.length > 0) {
+        added.push(addAnnotationsAbove(after.id, rest.map((part) => ({ ...after, ...part, id: newId(), sourceRef: null, modifiedAt }))))
+      }
     }
     if (changes.length === 0) return gone.length > 0 ? deleteAnnotations(gone) : null
-    const parts = [updateAnnotations('Erase', changes)]
+    const parts = [updateAnnotations('Erase', changes), ...added]
     if (gone.length > 0) parts.unshift(deleteAnnotations(gone))
     return compositeCommand('Erase', parts)
   }

@@ -10,6 +10,15 @@ export function addAnnotations(list: Annotation[]): Command {
   }
 }
 
+/** Adds `list` to the page of the annotation with `id`, stacked right above it. */
+export function addAnnotationsAbove(id: string, list: Annotation[]): Command {
+  return {
+    label: 'Add annotation',
+    do: (s) => list.forEach((a, i) => s.add(a, s.byPage(a.page).findIndex((x) => x.id === id) + 1 + i)),
+    undo: (s) => [...list].reverse().forEach((a) => s.remove(a.id)),
+  }
+}
+
 export function updateAnnotation(before: Annotation, after: Annotation): Command {
   return {
     label: 'Edit annotation',
