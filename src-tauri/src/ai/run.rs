@@ -1118,8 +1118,11 @@ mod tests {
             |_| {},
         );
         assert_eq!(ai_err(r), "Claude Code stopped responding.");
-        let grandchild = wait_for_pid(&pidfile);
-        assert!(!process_exists(grandchild), "PowerShell {grandchild} survived the timeout");
+        // A PowerShell that survived would still write its PID; one killed
+        // before it started never does, which also passes.
+        if let Some(grandchild) = pid_if_written(&pidfile, Duration::from_secs(10)) {
+            assert!(!process_exists(grandchild), "PowerShell {grandchild} survived the timeout");
+        }
     }
 
     #[test]
