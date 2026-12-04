@@ -187,7 +187,11 @@
 <style>
   .page {
     position: absolute;
-    overflow: hidden;
+    /*
+     * Not `hidden`: the browser could still scroll the page's content to show the
+     * caret of a text box reaching past the page, moving the document at every key.
+     */
+    overflow: clip;
     background: var(--page-bg);
     box-shadow: var(--page-shadow);
     contain: strict;
