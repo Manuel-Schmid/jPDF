@@ -11,9 +11,9 @@ export interface PenSettings {
 /** Built-in colours of the pen palette (preferences.ts); the tool options show the user's, from Settings → Colours. */
 export const PEN_PRESETS: RGB[] = [
   [0, 0, 0], // #000000
-  [0.898, 0.224, 0.208], // #E53935
-  [0.118, 0.533, 0.898], // #1E88E5
-  [0.263, 0.627, 0.278], // #43A047
-  [1, 0.757, 0.027], // #FFC107
+  [0.98, 0.196, 0.216], // #FA3237
+  [0, 0, 1], // #0000FF
+  [0.024, 0.725, 0.373], // #06B95F
+  [1, 0.949, 0.11], // #FFF21C
   [1, 1, 1], // #FFFFFF
 ]

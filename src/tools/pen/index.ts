@@ -46,7 +46,7 @@ export const penTool: ToolDefinition<PenSettings> = {
   description: 'Draw freehand',
   shortcut: 'P',
   Icon,
-  defaultSettings: { color: [0.898, 0.224, 0.208], width: 1.5, opacity: 1, holdStraight: true },
+  defaultSettings: { color: [0.98, 0.196, 0.216], width: 1.5, opacity: 1, holdStraight: true },
   Options,
   // A stylus gets a small dot in the ink colour; the big crosshair hides the tip.
   cursor: (s, input) => (input === 'pen' ? penDotCursor(s.color, s.width) : 'crosshair'),

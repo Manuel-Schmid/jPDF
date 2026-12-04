@@ -43,7 +43,7 @@ describe('shape tool definition', () => {
   it('defaults, shortcut S, multiple instances, crosshair', () => {
     expect(shapeTool.defaultSettings).toEqual({
       shape: 'rect',
-      border: { color: [0.898, 0.224, 0.208], width: 2, opacity: 1 },
+      border: { color: [0.98, 0.196, 0.216], width: 2, opacity: 1 },
       fill: null,
     })
     expect(shapeTool).toMatchObject({ type: 'shape', shortcut: 'S', allowMultipleInstances: true })

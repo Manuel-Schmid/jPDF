@@ -88,12 +88,12 @@ export const underlineTool = textLineTool(
   'underline',
   { displayName: 'Underline', description: 'Underline text', shortcut: 'U' },
   UnderlineIcon,
-  [0.118, 0.533, 0.898],
+  [0, 0, 1],
 )
 
 export const strikeoutTool = textLineTool(
   'strikeout',
   { displayName: 'Strikethrough', description: 'Strike through text', shortcut: 'K' },
   StrikeoutIcon,
-  [0.898, 0.224, 0.208],
+  [0.98, 0.196, 0.216],
 )

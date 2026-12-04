@@ -297,7 +297,7 @@ export const shapeTool: ToolDefinition<ShapeSettings> = {
   description: 'Draw rectangles, circles, lines, polylines, arrows and brackets',
   shortcut: 'S',
   Icon,
-  defaultSettings: { shape: 'rect', border: { color: [0.898, 0.224, 0.208], width: 2, opacity: 1 }, fill: null },
+  defaultSettings: { shape: 'rect', border: { color: [0.98, 0.196, 0.216], width: 2, opacity: 1 }, fill: null },
   Options,
   cursor: () => 'crosshair',
   defaultLocked: true,
