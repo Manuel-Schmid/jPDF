@@ -19,6 +19,7 @@
   import { pinchState, startPinch, type Pinch } from './touchPinch'
   import { isTouchMenu } from '../../ui/longPress'
   import { settings } from '../settings/settings.svelte'
+  import { eraserCursor, eraserSettingsOf } from '../../tools/eraser'
   import { fieldAi } from '../../ai/pageRegeneration'
 
   // Mount one Viewer per session ({#key session.id}); scroll and scale live on
@@ -116,6 +117,8 @@
    */
   const textCursor = $derived(selectionColor !== null && !!tool?.passThroughAt)
   const drawWithFinger = $derived(settings.data.preferences.drawWithFinger)
+  /** For the right-button and pen erasers, which follow the toolbar eraser's settings. */
+  const buttonEraserCursor = $derived(eraserCursor(eraserSettingsOf(settings.data.toolbar)))
   const penButtons = $derived({ side: settings.data.preferences.penSideButton, end: settings.data.preferences.penEraserButton })
 
   const layout = $derived(session.layout)
@@ -584,6 +587,7 @@
             {tool}
             {eraser}
             {penEraser}
+            eraserCursor={buttonEraserCursor}
             {penLasso}
             {penGroup}
             {penButtons}
