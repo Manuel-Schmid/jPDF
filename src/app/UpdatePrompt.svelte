@@ -47,9 +47,10 @@
 
 {#if pending}
   {@const p = pending}
-  {@const { version, currentVersion, changes } = p.update}
+  {@const { version, currentVersion } = p.update}
+  {@const changes = p.update.changes.filter((v) => v.changes.length > 0)}
   <!-- With one version's changes the heading already says where they're from. -->
-  {@const tagged = changes.some((v) => v.version !== version)}
+  {@const named = changes.some((v) => v.version !== version)}
   <Modal label="Update available" onclose={() => p.resolve('later')}>
     <div class="content">
       <div class="heading">
@@ -60,16 +61,14 @@
         <!-- Focusable so the keyboard can scroll it. -->
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
         <div class="notes" role="region" aria-label="What's new" tabindex="0">
-          <ul class:tagged>
-            {#each changes as v (v.version)}
+          {#each changes as v (v.version)}
+            {#if named}<h3>{v.version}</h3>{/if}
+            <ul>
               {#each v.changes as change, i (i)}
-                <li>
-                  {#if tagged}<span class="tag">{v.version}</span>{/if}
-                  <span>{change}</span>
-                </li>
+                <li>{change}</li>
               {/each}
-            {/each}
-          </ul>
+            </ul>
+          {/each}
         </div>
       {/if}
       <p class="hint">Open files are closed first; you're asked to save any changes. JuliePDF restarts when it's done.</p>
@@ -148,26 +147,15 @@
     margin: 0;
     padding: 0 0 0 16px;
   }
-  /* The tags form a column in place of the bullets. */
-  ul.tagged {
-    grid-template-columns: auto 1fr;
-    gap: 8px 12px;
-    padding: 0;
-    list-style: none;
-  }
-  .tagged li {
-    display: grid;
-    grid-column: 1 / -1;
-    grid-template-columns: subgrid;
-    align-items: baseline;
-  }
-  .tag {
-    padding: 0 6px;
-    border-radius: var(--radius-sm);
+  h3 {
+    margin: 0 0 6px;
     color: var(--text-strong);
-    background: var(--surface-hover);
-    text-align: center;
+    font-size: inherit;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
+  }
+  ul + h3 {
+    margin-top: 18px;
   }
   .hint {
     margin: 0 0 20px;
