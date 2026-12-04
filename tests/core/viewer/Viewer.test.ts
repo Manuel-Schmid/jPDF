@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render } from '@testing-library/svelte'
+import { fireEvent, render } from '@testing-library/svelte'
 import { tick } from 'svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeRenderDoc } from './fakeDoc'
@@ -20,6 +20,8 @@ vi.mock('../../../src/core/viewer/pdfEngine', () => ({ loadPdf: async () => mock
 import { DocumentSession } from '../../../src/core/session/session.svelte'
 import Viewer from '../../../src/core/viewer/Viewer.svelte'
 import { renderCache } from '../../../src/core/viewer/renderCache'
+import { settings } from '../../../src/core/settings/settings.svelte'
+import { eraserCursor } from '../../../src/tools/eraser'
 
 // jsdom has no layout: give elements a writable scroll position and a no-op ResizeObserver.
 const scrollProps = ['scrollTop', 'scrollLeft'] as const
@@ -44,6 +46,35 @@ afterEach(() => {
 })
 
 describe('Viewer', () => {
+  it("erasing with the right button shows the cursor of the toolbar eraser's settings", async () => {
+    const { doc } = fakeRenderDoc(1)
+    mocks.doc = doc
+    const page = await doc.getPage(1)
+    const sized = page.getViewport
+    const convertToPdfPoint = (x: number, y: number) => [x, y]
+    page.getViewport = (o) => ({ ...sized(o), scale: o.scale, convertToPdfPoint })
+    const session = await DocumentSession.open('C:/docs/v.pdf')
+    await session.pageSizesLoaded
+    const toolbar = settings.data.toolbar
+    const partial = { mode: 'partial', diameter: 20 } as const
+    settings.data.toolbar = [{ instanceId: 'e', type: 'eraser', settings: partial }]
+    try {
+      const { container } = render(Viewer, { props: { session, eraser: {} } })
+      session.setViewport(800, 600)
+      const svg = await vi.waitFor(() => {
+        const el = container.querySelector<SVGSVGElement>('svg.overlay[viewBox]')
+        expect(el).not.toBeNull()
+        return el!
+      })
+      svg.setPointerCapture = () => {}
+      await fireEvent.pointerDown(svg, { button: 2, buttons: 2, pointerId: 1 })
+      expect(svg.style.cursor).toBe(eraserCursor(partial))
+    } finally {
+      settings.data.toolbar = toolbar
+      await session.dispose()
+    }
+  })
+
   it('renders only pages in range and cancels renders of pages that leave it', async () => {
     const { doc, renders } = fakeRenderDoc(20)
     mocks.doc = doc

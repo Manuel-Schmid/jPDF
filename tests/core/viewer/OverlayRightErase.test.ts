@@ -67,10 +67,10 @@ describe('Overlay: hold right button = temporary eraser', () => {
   it('uses the eraser cursor and takes input while erasing, then restores', async () => {
     const tool = spy()
     const eraser = spy()
-    const { svg } = mount({ tool: tool.handler, eraser: eraser.handler })
+    const { svg } = mount({ tool: tool.handler, eraser: eraser.handler, eraserCursor: 'cell' })
     expect(svg.style.cursor).toBe('copy')
     await fireEvent.pointerDown(svg, right())
-    expect(svg.style.cursor).toBe('crosshair')
+    expect(svg.style.cursor).toBe('cell')
     expect(svg.classList.contains('interactive')).toBe(true)
     await fireEvent.pointerUp(svg, right({ buttons: 0 }))
     expect(svg.style.cursor).toBe('copy')
