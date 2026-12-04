@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import { registerAppCommands } from '../../../src/app/appCommands'
 import { registerRecentFilesCommand } from '../../../src/app/recentMenu.svelte'

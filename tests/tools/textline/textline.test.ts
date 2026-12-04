@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../../../src/tools'
 import { NO_TEXT_MESSAGE, createTextLineHandler, strikeoutTool, underlineTool } from '../../../src/tools/textline'

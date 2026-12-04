@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { fireEvent, render } from '@testing-library/svelte'
 import { describe, expect, it, vi } from 'vitest'
 import type { PagePointerEvent, ToolHandler } from '../../../src/core/registry/tools'

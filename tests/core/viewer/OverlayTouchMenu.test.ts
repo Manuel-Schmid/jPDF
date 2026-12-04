@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { render } from '@testing-library/svelte'
 import type { PageViewport } from 'pdfjs-dist'
 import { afterEach, describe, expect, it, vi } from 'vitest'

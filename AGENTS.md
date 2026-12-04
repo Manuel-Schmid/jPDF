@@ -25,8 +25,8 @@ say so (and suggest a lighter alternative) before implementing it.
   `npm.cmd` works without changing the execution policy).
 - TS tests: `npx vitest run` · Types: `npm run check`
 - Rust tests: `cargo test` in `src-tauri/` · Lint: `cargo clippy --all-targets -- -D warnings`
-- CI runs all four on every PR (`.github/workflows/ci.yml`); run them before
-  opening one.
+- CI runs all four (`.github/workflows/ci.yml`; the Rust ones only on PRs that
+  change `src-tauri/`, and always on `main`); run them before opening a PR.
 
 ## Layout
 
@@ -172,6 +172,9 @@ matters for agents:
 
 - Tests for every feature or fix (vitest for TS, cargo tests for Rust); a new
   annotation kind also gets a roundtrip test.
+- vitest runs in Node. A test that needs a browser environment (components,
+  DOM events) starts with `// @vitest-environment jsdom`; others leave it out,
+  because starting jsdom is most of the test time.
 - `npx vitest run`, `npm run check`, `cargo test` and
   `cargo clippy --all-targets -- -D warnings` pass.
 - Anything written into a PDF was opened in at least one other viewer

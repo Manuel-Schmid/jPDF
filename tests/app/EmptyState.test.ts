@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { render, fireEvent } from '@testing-library/svelte'
 import { describe, expect, it, vi } from 'vitest'
 import EmptyState from '../../src/app/EmptyState.svelte'

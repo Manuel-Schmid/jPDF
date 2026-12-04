@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { AnnotationMode } from 'pdfjs-dist'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderPicture } from '../../../src/ai/pictures/render'

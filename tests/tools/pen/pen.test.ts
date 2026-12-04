@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPenHandler, penTool } from '../../../src/tools/pen'
 import type { PagePointerEvent, ToolContext } from '../../../src/core/registry/tools'

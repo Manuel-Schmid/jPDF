@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { render } from '@testing-library/svelte'
 import { flushSync } from 'svelte'
 import type { PageViewport } from 'pdfjs-dist'

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bracketPoints, bracketTooSmall, createShapeHandler } from '../../../src/tools/shape'
 import { DEFAULT_BORDER, type ShapeSettings } from '../../../src/tools/shape/settings'
