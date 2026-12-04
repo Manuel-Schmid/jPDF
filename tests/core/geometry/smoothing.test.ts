@@ -52,14 +52,32 @@ describe('createStrokeSmoother', () => {
     expect(smooth(corner)).toEqual(corner)
   })
 
-  it('moves no point further than 1 px, also at the tip of a slow zigzag', () => {
+  it.each([1, 4, 12])('flattens the slow waves a pen digitizer adds to a straight line (a point every %i px)', (step) => {
+    // Measured on a real pen: about 5 px deep, one wave per 40 px.
+    const raw: Point[] = []
+    for (let x = 0; x <= 400; x += step) raw.push([x, Math.round(2.5 * Math.sin((2 * Math.PI * x) / 40))])
+    const depth = (pts: Point[]) => {
+      const ys = pts.filter(([x]) => x > 60 && x < 340).map(([, y]) => y)
+      return Math.max(...ys) - Math.min(...ys)
+    }
+    expect(depth(raw)).toBeGreaterThanOrEqual(4)
+    expect(depth(smooth(raw))).toBeLessThan(1.3)
+  })
+
+  it('keeps small loops, as in handwriting, close to their size', () => {
+    const loop = Array.from({ length: 61 }, (_, i): Point => {
+      const t = (4 * Math.PI * i) / 60
+      return [8 * Math.cos(t), 8 * Math.sin(t)]
+    })
+    const radii = smooth(loop).map(([x, y]) => Math.hypot(x, y))
+    expect(Math.min(...radii)).toBeGreaterThan(6.5)
+  })
+
+  it('keeps the tip of a slow zigzag within 3 px', () => {
     const up = Array.from({ length: 31 }, (_, i): Point => [i / 3, i])
     const down = Array.from({ length: 30 }, (_, i): Point => [10 + (i + 1) / 3, 29 - i])
-    const raw = [...up, ...down]
-    const { points, indices } = createStrokeSmoother(raw, 1).read()
-    const moved = points.map((p, i) => dist(p, raw[indices[i]]))
-    expect(Math.max(...moved)).toBeLessThanOrEqual(1 + 1e-9)
-    expect(Math.max(...moved)).toBeGreaterThan(0)
+    const tip = Math.max(...smooth([...up, ...down]).map(([, y]) => y))
+    expect(tip).toBeGreaterThan(27)
   })
 
   it('works in screen pixels: the same drawing zoomed in gives the same shape', () => {
