@@ -1,13 +1,22 @@
 // @vitest-environment jsdom
 import { fireEvent, render } from '@testing-library/svelte'
+import { tick } from 'svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DocumentSession } from '../../../src/core/session/session.svelte'
 import ThumbnailSidebar from '../../../src/core/viewer/ThumbnailSidebar.svelte'
 import { thumbnailLayout, tileBox } from '../../../src/core/viewer/thumbnailList'
 
+vi.mock('@tauri-apps/plugin-dialog', () => ({ confirm: vi.fn(), message: vi.fn() }))
+
 const A4 = { width: 595, height: 842 }
 
-function fakeSession(n: number, currentPage = 1) {
+const fit = (page: number) => [page, { name: 'Fit' }]
+const OUTLINE = [
+  { title: 'Intro', dest: fit(0), items: [] },
+  { title: 'Basics', dest: fit(2), items: [{ title: 'Details', dest: fit(3), items: [] }] },
+]
+
+function fakeSession(n: number, currentPage = 1, outline: unknown[] = []) {
   return {
     id: 's1',
     currentPage,
@@ -15,7 +24,11 @@ function fakeSession(n: number, currentPage = 1) {
     pages: Array.from({ length: n }, (_, i) => ({ kind: 'source', source: i, rotate: 0 })),
     store: { byPage: () => [] },
     // Thumbnails never finish rendering here; the test is about the list.
-    doc: { destroyed: false, getPage: () => new Promise(() => {}) },
+    doc: { destroyed: false, getPage: () => new Promise(() => {}), getOutline: vi.fn(async () => outline) },
+    scale: 1,
+    scrollTop: 0,
+    viewportH: 600,
+    layout: { tops: Array.from({ length: n }, (_, i) => 16 + i * 858) },
     goToPage: vi.fn(),
   } as unknown as DocumentSession
 }
@@ -140,5 +153,67 @@ describe('ThumbnailSidebar', () => {
   it('has no resize handle without onresize', () => {
     const { queryByRole } = render(ThumbnailSidebar, { props: { session: fakeSession(3), side: 'left' } })
     expect(queryByRole('separator')).toBeNull()
+  })
+
+  describe('contents', () => {
+    it('has no tabs for a document without an outline', async () => {
+      const s = fakeSession(3)
+      const { queryByRole } = render(ThumbnailSidebar, { props: { session: s, side: 'left' } })
+      await vi.waitFor(() => expect(s.doc.getOutline).toHaveBeenCalled())
+      await tick()
+      expect(queryByRole('tablist')).toBeNull()
+    })
+
+    it('shows the chapters in place of the thumbnails, folding open and closed', async () => {
+      const s = fakeSession(5, 1, OUTLINE)
+      const { findByRole, getByRole, queryByRole } = render(ThumbnailSidebar, { props: { session: s, side: 'left' } })
+      await fireEvent.click(await findByRole('tab', { name: 'Contents' }))
+      expect(queryByRole('button', { name: 'Page 1' })).toBeNull()
+      expect(queryByRole('button', { name: 'Details' })).toBeNull()
+      await fireEvent.click(getByRole('button', { name: 'Unfold Basics' }))
+      expect(getByRole('button', { name: 'Details' })).not.toBeNull()
+      await fireEvent.click(getByRole('button', { name: 'Fold Basics' }))
+      expect(queryByRole('button', { name: 'Details' })).toBeNull()
+      await fireEvent.click(getByRole('tab', { name: 'Pages' }))
+      expect(getByRole('button', { name: 'Page 1' })).not.toBeNull()
+    })
+
+    it('goes to a clicked chapter and marks the one being read', async () => {
+      const s = fakeSession(5, 1, OUTLINE)
+      const { findByRole, getByRole } = render(ThumbnailSidebar, { props: { session: s, side: 'left' } })
+      await fireEvent.click(await findByRole('tab', { name: 'Contents' }))
+      await vi.waitFor(() => expect(getByRole('button', { name: 'Intro' }).getAttribute('aria-current')).toBe('true'))
+      await fireEvent.click(getByRole('button', { name: 'Basics' }))
+      await vi.waitFor(() => expect(s.goToPage).toHaveBeenCalledWith(3))
+      // The clicked chapter is marked even where the page could not scroll to the top.
+      await vi.waitFor(() => expect(getByRole('button', { name: 'Basics' }).getAttribute('aria-current')).toBe('true'))
+    })
+
+    it('goes to the next slide of a chapter whose first page was removed, and greys out chapters with none left', async () => {
+      const slides = [
+        { title: 'Slide 1: Intro', dest: fit(0), items: [] },
+        { title: 'Slide 2: Topic', dest: fit(8), items: [] },
+        { title: 'Slide 3: Topic', dest: fit(1), items: [] },
+        { title: 'Slide 4: Removed', dest: fit(9), items: [] },
+      ]
+      const s = fakeSession(3, 1, slides)
+      const { findByRole, getByRole } = render(ThumbnailSidebar, { props: { session: s, side: 'left' } })
+      await fireEvent.click(await findByRole('tab', { name: 'Contents' }))
+      await vi.waitFor(() => expect(getByRole('button', { name: 'Removed' }).getAttribute('aria-disabled')).toBe('true'))
+      expect(getByRole('button', { name: 'Topic' }).hasAttribute('aria-disabled')).toBe(false)
+      await fireEvent.click(getByRole('button', { name: 'Topic' }))
+      await vi.waitFor(() => expect(s.goToPage).toHaveBeenCalledWith(2))
+    })
+
+    it('mounts only the chapters in view of a long outline, and remembers the tab', async () => {
+      const s = fakeSession(5, 1, Array.from({ length: 3000 }, (_, i) => ({ title: `Chapter ${i}`, dest: fit(0), items: [] })))
+      const first = render(ThumbnailSidebar, { props: { session: s, side: 'left' } })
+      await fireEvent.click(await first.findByRole('tab', { name: 'Contents' }))
+      expect(first.getAllByRole('button').length).toBeLessThan(60)
+      first.unmount()
+      const again = render(ThumbnailSidebar, { props: { session: s, side: 'left' } })
+      expect(again.getByRole('tab', { name: 'Contents' }).getAttribute('aria-selected')).toBe('true')
+      expect(s.doc.getOutline).toHaveBeenCalledTimes(1)
+    })
   })
 })

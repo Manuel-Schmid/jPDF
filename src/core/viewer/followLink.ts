@@ -1,7 +1,8 @@
 import { confirm, message } from '@tauri-apps/plugin-dialog'
 import { openUrl } from '../ipc/api'
 import type { PageEntry } from '../session/pages'
-import type { PageLink } from './links'
+import type { PDFPageProxy } from 'pdfjs-dist'
+import type { PageLink, ResolvedDest } from './links'
 import { resolveDestination } from './links'
 import { sourceViewport } from './pageSource'
 import type { PdfDoc } from './pdfEngine'
@@ -35,34 +36,44 @@ export function shownPageOf(pages: readonly PageEntry[], source: number): number
   return pages.findIndex((e) => e.kind === 'source' && e.source === source)
 }
 
+/** How far (px at `scale`) `dest` is below the top edge of its page as `entry` shows it (rotation included). */
+export function destinationOffset(page: PDFPageProxy, entry: PageEntry, dest: ResolvedDest, scale: number): number {
+  const vp = sourceViewport(page, entry, scale)
+  const [x0, , , y1] = vp.viewBox
+  const [, y] = vp.convertToViewportPoint(dest.left ?? x0, dest.top ?? y1)
+  return Math.min(Math.max(0, y), vp.height)
+}
+
 /**
  * Follows `link`, clicked on shown page `from` (0-based): a web link opens
  * in the browser once confirmed (a stray click must not launch it); a
  * destination in the document scrolls to its page and, if it names one, to
  * its point; page-turning actions go to the next, previous, first or last
- * page. A destination on a deleted page does nothing.
+ * page. A destination on a deleted page does nothing. Resolves to whether
+ * the link had somewhere to go.
  */
 export async function followLink(
   session: LinkSession,
-  link: PageLink,
+  link: Pick<PageLink, 'target'>,
   from: number,
   effects: LinkEffects = defaultLinkEffects,
-): Promise<void> {
+): Promise<boolean> {
   const t = link.target
   if (t.kind === 'url') {
-    if (!(await effects.confirmUrl(t.url))) return
+    if (!(await effects.confirmUrl(t.url))) return true
     try {
       await effects.openUrl(t.url)
     } catch (e) {
       console.error('Failed to open link', e)
       effects.report(`Could not open ${t.url}`)
     }
-    return
+    return true
   }
   if (t.kind === 'named') {
     const target = { NextPage: from + 2, PrevPage: from, FirstPage: 1, LastPage: session.pages.length }[t.action]
-    if (target >= 1 && target <= session.pages.length) session.goToPage(target)
-    return
+    if (target < 1 || target > session.pages.length) return false
+    session.goToPage(target)
+    return true
   }
   const doc = session.doc
   let dest
@@ -70,16 +81,16 @@ export async function followLink(
     dest = await resolveDestination(doc, t.dest)
   } catch (e) {
     console.error('Failed to resolve link destination', e)
-    return
+    return false
   }
-  if (!dest || doc.destroyed) return
+  if (!dest || doc.destroyed) return false
   const i = shownPageOf(session.pages, dest.page)
   const entry = session.pages[i]
-  if (!entry || entry.kind !== 'source') return
-  if (dest.left === null && dest.top === null) return session.goToPage(i + 1)
-  // The point on screen, below the page's top edge (rotation included).
-  const vp = sourceViewport(await doc.getPage(entry.source + 1), entry, session.scale)
-  const [x0, , , y1] = vp.viewBox
-  const [, y] = vp.convertToViewportPoint(dest.left ?? x0, dest.top ?? y1)
-  session.goToPage(i + 1, Math.min(Math.max(0, y), vp.height))
+  if (!entry || entry.kind !== 'source') return false
+  if (dest.left === null && dest.top === null) {
+    session.goToPage(i + 1)
+    return true
+  }
+  session.goToPage(i + 1, destinationOffset(await doc.getPage(entry.source + 1), entry, dest, session.scale))
+  return true
 }

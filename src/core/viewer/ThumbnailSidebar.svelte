@@ -4,16 +4,20 @@
   import { firstOccurrences } from '../session/pages'
   import type { DocumentSession } from '../session/session.svelte'
   import { type Layout, visibleRange } from './layout'
+  import SidebarContents from './SidebarContents.svelte'
+  import { sidebarState } from './sidebarState.svelte'
   import SidebarThumb from './SidebarThumb.svelte'
   import { anchoredScrollTop, clampSidebarWidth, SIDEBAR_WIDTH, scrollToShow, thumbnailLayout, tileBox } from './thumbnailList'
   import { trackCtrlKey } from './ctrlKey'
   import { wheelPixels } from './viewerMath'
+  import { whenIdle } from './whenIdle'
 
   /**
    * Page thumbnails beside the page area: click one to go to its page. The
    * column is laid out from the page sizes (thumbnailList.ts) and only the
    * tiles in view (plus a few) are mounted, so a long document costs no more
-   * than a short one. Mounted only while open.
+   * than a short one. Mounted only while open. A PDF with an outline gets a
+   * second tab with its table of contents (SidebarContents).
    *
    * The edge facing the pages resizes it: `width` is its width now (also the
    * grid column the parent gives it), `renderWidth` the settled width the
@@ -42,6 +46,22 @@
   /** Tiles mounted beyond each end of the view. */
   const OVERSCAN = 3
 
+  const TABS = [
+    { id: 'pages', label: 'Pages' },
+    { id: 'contents', label: 'Contents' },
+  ] as const
+
+  // The sidebar is mounted anew for each document.
+  const view = untrack(() => sidebarState(session))
+  const contents = $derived(view.tab === 'contents' && view.chapters.length > 0)
+  // Read only once the sidebar is open (the tab shows only if there is an
+  // outline) and the pages have rendered.
+  $effect(() => {
+    const doc = session.doc
+    if (!view.hasRead(doc)) return whenIdle(() => void view.read(doc))
+  })
+
+  let nav: HTMLElement
   let scroller: HTMLDivElement
   let scrollTop = $state(0)
   let viewH = $state(0)
@@ -52,7 +72,7 @@
   const firsts = $derived(firstOccurrences(session.pages))
   const range = $derived(visibleRange(layout, scrollTop, viewH, OVERSCAN))
   const shown = $derived(
-    viewH > 0 && range.last >= range.first
+    !contents && viewH > 0 && range.last >= range.first
       ? Array.from({ length: range.last - range.first + 1 }, (_, k) => range.first + k)
       : [],
   )
@@ -60,13 +80,17 @@
   $effect(() => {
     viewH = scroller.clientHeight
     if (typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => (viewH = scroller.clientHeight))
+    const ro = new ResizeObserver(() => {
+      viewH = scroller.clientHeight
+      // Hidden behind the contents and shown again, the position may be lost without a scroll event.
+      scrollTop = scroller.scrollTop
+    })
     ro.observe(scroller)
     return () => ro.disconnect()
   })
 
   // Ctrl + scroll (Ctrl physically held: mouse wheel or two-finger touchpad
-  // scroll) scrolls the thumbnails as if Ctrl weren't held; there is nothing to
+  // scroll) scrolls the list as if Ctrl weren't held; there is nothing to
   // zoom here. Cancelled so WebView2 doesn't zoom the UI. A touchpad pinch
   // (ctrlKey without Ctrl held) is left to pageZoomGuard, which cancels it.
   $effect(() => {
@@ -74,12 +98,14 @@
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey || !ctrlKey.held()) return
       e.preventDefault()
-      scroller.scrollTop += wheelPixels(e.deltaY, e.deltaMode)
+      const list = (e.target as Element).closest('.scroller')
+      if (!list) return
+      list.scrollTop += wheelPixels(e.deltaY, e.deltaMode)
       scrollTop = scroller.scrollTop
     }
-    scroller.addEventListener('wheel', onWheel, { passive: false })
+    nav.addEventListener('wheel', onWheel, { passive: false })
     return () => {
-      scroller.removeEventListener('wheel', onWheel)
+      nav.removeEventListener('wheel', onWheel)
       ctrlKey.dispose()
     }
   })
@@ -157,7 +183,7 @@
   }
 </script>
 
-<nav class="sidebar" class:right={side === 'right'} aria-label="Page thumbnails">
+<nav class="sidebar" bind:this={nav} class:right={side === 'right'} aria-label="Page thumbnails">
   {#if onresize}
     <!-- A focusable separator is the ARIA pattern for a resize handle. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -179,7 +205,18 @@
       onkeydown={onHandleKey}
     ></div>
   {/if}
-  <div class="scroller" bind:this={scroller} onscroll={() => (scrollTop = scroller.scrollTop)}>
+  {#if view.chapters.length > 0}
+    <div class="tabs" role="tablist" aria-label="Sidebar">
+      {#each TABS as t (t.id)}
+        <button type="button" role="tab" aria-selected={view.tab === t.id} onclick={() => (view.tab = t.id)}>{t.label}</button>
+      {/each}
+    </div>
+  {/if}
+  {#if contents}
+    <SidebarContents {session} {view} />
+  {/if}
+  <!-- Hidden rather than removed: without a height it mounts no tiles. -->
+  <div class="scroller" class:hidden={contents} bind:this={scroller} onscroll={() => (scrollTop = scroller.scrollTop)}>
     <div class="column" style:height="{layout.totalHeight}px">
       {#each shown as i (i)}
         <SidebarThumb
@@ -202,6 +239,8 @@
 <style>
   .sidebar {
     position: relative;
+    display: flex;
+    flex-direction: column;
     height: 100%;
     min-height: 0;
     background: var(--bg-deep);
@@ -211,8 +250,43 @@
     border-right: 0;
     border-left: 1px solid var(--border);
   }
+  .tabs {
+    flex: none;
+    display: flex;
+    gap: 2px;
+    padding: 4px;
+    border-bottom: 1px solid var(--border);
+  }
+  .tabs button {
+    flex: 1 1 auto;
+    height: 24px;
+    padding: 0 2px;
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .tabs button:hover {
+    background: var(--surface-hover);
+  }
+  .tabs button[aria-selected='true'] {
+    background: var(--accent-soft);
+    color: var(--text-strong);
+  }
+  .tabs button:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+  }
+  .scroller.hidden {
+    display: none;
+  }
   .scroller {
-    height: 100%;
+    flex: 1;
+    min-height: 0;
     overflow-x: hidden;
     overflow-y: auto;
     scrollbar-width: thin;

@@ -62,11 +62,11 @@ describe('followLink', () => {
 
   it('goes to the page top for a destination without a point, and nowhere for a deleted page', async () => {
     const t = setup([src(0), src(1), src(2), src(3)])
-    await followLink(t.session, link({ kind: 'dest', dest: 'gone' }), 0, t.effects)
+    expect(await followLink(t.session, link({ kind: 'dest', dest: 'gone' }), 0, t.effects)).toBe(true)
     expect(t.goToPage).toHaveBeenCalledWith(4)
     const u = setup([src(0), src(1)])
-    await followLink(u.session, link({ kind: 'dest', dest: 'gone' }), 0, u.effects)
-    await followLink(u.session, link({ kind: 'dest', dest: 'unknown' }), 0, u.effects)
+    expect(await followLink(u.session, link({ kind: 'dest', dest: 'gone' }), 0, u.effects)).toBe(false)
+    expect(await followLink(u.session, link({ kind: 'dest', dest: 'unknown' }), 0, u.effects)).toBe(false)
     expect(u.goToPage).not.toHaveBeenCalled()
   })
 
