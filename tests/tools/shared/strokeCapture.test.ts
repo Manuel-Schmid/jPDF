@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPenHandler, type PenSettings } from '../../../src/tools/pen'
 import { createFreehandHandler } from '../../../src/tools/marker/freehand'

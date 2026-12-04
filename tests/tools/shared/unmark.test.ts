@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { UNMARK_COLOR, listenForUnmark, unmarkCommand, type TextMarkupKind } from '../../../src/tools/shared/unmark'
 import { createMarkerHandler } from '../../../src/tools/marker'

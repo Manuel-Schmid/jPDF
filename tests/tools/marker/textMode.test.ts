@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMarkerHandler } from '../../../src/tools/marker'
 import { FALLBACK_MESSAGE } from '../../../src/tools/marker/textMode'

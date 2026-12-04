@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { fireEvent, render } from '@testing-library/svelte'
 import type { PageViewport, PDFPageProxy } from 'pdfjs-dist'
 import { describe, expect, it, vi } from 'vitest'

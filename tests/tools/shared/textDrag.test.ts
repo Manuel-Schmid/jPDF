@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Point } from '../../../src/core/session/model'
 import { settings } from '../../../src/core/settings/settings.svelte'

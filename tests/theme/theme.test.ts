@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
 import type { Theme } from '../../src/core/settings/preferences'
 import { createThemeSync, resolveTheme } from '../../src/theme/theme'

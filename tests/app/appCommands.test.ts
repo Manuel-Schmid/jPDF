@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import { registerAppCommands, type AppCommandActions } from '../../src/app/appCommands'
 import { CommandRegistry } from '../../src/core/registry/commands'

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { fireEvent, render, within } from '@testing-library/svelte'
 import { describe, expect, it, vi } from 'vitest'
 import type {

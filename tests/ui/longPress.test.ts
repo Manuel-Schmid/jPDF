@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { isTouchMenu, LONG_PRESS_MS, trackLongPress } from '../../src/ui/longPress'
 

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMarkerHandler, markerTool, straightLine } from '../../../src/tools/marker'
 import { createFreehandHandler } from '../../../src/tools/marker/freehand'
