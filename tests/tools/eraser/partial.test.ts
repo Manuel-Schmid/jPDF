@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createEraserHandler, eraserModeOf, eraserTool, type EraserMode } from '../../../src/tools/eraser'
+import { createEraserHandler, eraserSettingsOf, eraserTool, type EraserMode } from '../../../src/tools/eraser'
 import { annotationKinds } from '../../../src/core/registry/annotationKinds'
 import { inkKind } from '../../../src/annotations/ink'
 import type { PagePointerEvent, ToolContext } from '../../../src/core/registry/tools'
@@ -19,7 +19,7 @@ const ink = (id: string, strokes: Point[][], extra: Partial<InkAnnotation> = {})
 /** A horizontal stroke at height y from x=0 to 100, a point every 10 pt. */
 const row = (y: number): Point[] => Array.from({ length: 11 }, (_, i) => [i * 10, y] as Point)
 
-function setup(annos: Annotation[], mode: EraserMode = 'partial') {
+function setup(annos: Annotation[], mode: EraserMode = 'partial', diameter = 12) {
   let store = annos.slice()
   const executed: Command[] = []
   let hidden: string[] = []
@@ -30,9 +30,9 @@ function setup(annos: Annotation[], mode: EraserMode = 'partial') {
     hidden: { get ids() { return new Set(hidden) }, set: (ids: Iterable<string>) => { hidden = [...ids] } },
     pagePreviews: { set: (l: readonly Annotation[]) => { previews = l } },
   } as unknown as ToolContext
-  // Scale 1: the eraser radius is 6 pt.
-  const ev = (x: number, y: number): PagePointerEvent => ({
-    page: 0, pdf: [x, y], screen: [0, 0], vp: { scale: 1 } as never, native: {} as PointerEvent, toPdf: (a, b) => [a, b],
+  // Scale 1: the eraser radius is 6 pt by default.
+  const ev = (x: number, y: number, scale = 1): PagePointerEvent => ({
+    page: 0, pdf: [x, y], screen: [0, 0], vp: { scale } as never, native: {} as PointerEvent, toPdf: (a, b) => [a, b],
   })
   // A store the commands run against, mirroring the list.
   const s = {
@@ -43,7 +43,7 @@ function setup(annos: Annotation[], mode: EraserMode = 'partial') {
     update: (id: string, a: Annotation) => { store = store.map((x) => (x.id === id ? a : x)) },
   }
   return {
-    handler: createEraserHandler(ctx, 'all', () => mode),
+    handler: createEraserHandler(ctx, 'all', () => ({ mode, diameter })),
     executed, ev, s,
     hidden: () => hidden, previews: () => previews, store: () => store,
   }
@@ -128,15 +128,56 @@ describe('partial eraser', () => {
   })
 })
 
-describe('eraser mode setting', () => {
-  it('defaults to whole strokes', () => {
-    expect(eraserTool.defaultSettings).toEqual({ mode: 'stroke' })
+describe('partial eraser diameter', () => {
+  /** Where a stroke along y=10 is cut by a click at x=50: the facing ends of the two pieces. */
+  const gap = (diameter: number, scale = 1) => {
+    const t = setup([ink('a', [row(10)])], 'partial', diameter)
+    t.handler.onPointerDown!(t.ev(50, 10, scale))
+    const [left, right] = (t.previews()[0] as InkAnnotation).strokes
+    return [left.at(-1)![0], right[0][0]]
+  }
+
+  it('cuts exactly the circle (the round caps, half the stroke width, end at its edge)', () => {
+    expect(gap(12)).toEqual([43.5, 56.5])
+    expect(gap(30)).toEqual([34.5, 65.5])
   })
 
-  it('is read from the toolbar eraser for the right-button and pen erasers', () => {
+  it('is in screen pixels: zoomed in, it cuts less of the page', () => {
+    expect(gap(30, 2)).toEqual([42, 58])
+  })
+
+  it('a large eraser leaves the short ends outside its circle', () => {
+    const t = setup([ink('a', [row(10)])], 'partial', 30)
+    t.handler.onPointerDown!(t.ev(25, 10)) // x = 0 to 9.5 is outside
+    expect((t.previews()[0] as InkAnnotation).strokes).toHaveLength(2)
+  })
+
+  it('a fast drag leaves nothing between its positions that the circle passed over', () => {
+    // Just inside the circle's edge; the drag is one 60 pt jump.
+    const t = setup([ink('a', [row(24.5)])], 'partial', 30)
+    t.handler.onPointerDown!(t.ev(20, 10))
+    t.handler.onPointerMove!(t.ev(80, 10))
+    expect((t.previews()[0] as InkAnnotation).strokes).toHaveLength(2)
+  })
+
+  it('does not change the reach of the whole-stroke eraser', () => {
+    const t = setup([ink('a', [row(10)])], 'stroke', 30)
+    t.handler.onPointerDown!(t.ev(50, 22))
+    expect(t.hidden()).toEqual([])
+  })
+})
+
+describe('eraser settings', () => {
+  it('defaults to whole strokes', () => {
+    expect(eraserTool.defaultSettings).toEqual({ mode: 'stroke', diameter: 12 })
+  })
+
+  it('are read from the toolbar eraser for the right-button and pen erasers', () => {
     const inst = (type: string, settings: unknown): ToolInstance => ({ instanceId: type, type, settings })
-    expect(eraserModeOf([inst('pen', { mode: 'partial' }), inst('eraser', { mode: 'partial' })])).toBe('partial')
-    expect(eraserModeOf([inst('eraser', {})])).toBe('stroke') // older saved settings
-    expect(eraserModeOf([])).toBe('stroke')
+    expect(eraserSettingsOf([inst('pen', { mode: 'stroke' }), inst('eraser', { mode: 'partial', diameter: 20 })])).toEqual({ mode: 'partial', diameter: 20 })
+    // Older saved settings.
+    expect(eraserSettingsOf([inst('eraser', {})])).toEqual({ mode: 'stroke', diameter: 12 })
+    expect(eraserSettingsOf([inst('eraser', { mode: 'partial' })])).toEqual({ mode: 'partial', diameter: 12 })
+    expect(eraserSettingsOf([])).toEqual({ mode: 'stroke', diameter: 12 })
   })
 })

@@ -149,7 +149,7 @@
     inRect, isCorner, isRotatable, ROTATE_CURSOR, ROTATE_RADIUS, rotateHandlePoint, selectionFrame, toScreenRect, type Grab, type Handle,
     type ScreenFrame,
   } from '../../tools/select/handles'
-  import { eraserTool } from '../../tools/eraser'
+  import { eraserCursor as cursorOfEraser, eraserTool } from '../../tools/eraser'
   import { lassoTool } from '../../tools/lasso'
   import { layoutFreeText } from '../../tools/text/editing'
   import { normalizeRotation } from '../geometry/textLayout'
@@ -172,6 +172,7 @@
     tool = null,
     eraser = null,
     penEraser = null,
+    eraserCursor = cursorOfEraser(eraserTool.defaultSettings),
     penLasso = null,
     penGroup = false,
     penButtons = DEFAULT_PEN_BUTTONS,
@@ -216,6 +217,8 @@
      * goes to it, whatever the tool (see ToolRouter.penEraser).
      */
     penEraser?: ToolHandler | null
+    /** CSS cursor while `eraser` or `penEraser` erases. */
+    eraserCursor?: string
     /**
      * Lasso for a pen button mapped to it: a drag with that button held goes
      * to it, whatever the tool (see ToolRouter.penLasso).
@@ -494,7 +497,6 @@
   let lastMove: PointerEvent | null = null
   /** A button gesture is in progress (see Erase): the overlay takes input and shows the eraser's (or lasso's) cursor. */
   let erasing = $state<Erase>(false)
-  const ERASER_CURSOR = eraserTool.cursor!(eraserTool.defaultSettings)
   const LASSO_CURSOR = lassoTool.cursor!({})
   /**
    * What a press of the hovering pen would do to the group selection under
@@ -511,7 +513,7 @@
    */
   const overlayCursor = $derived.by(() => {
     if (erasing && isLasso(erasing)) return rotating ? ROTATE_CURSOR : group?.moving ? 'move' : LASSO_CURSOR
-    if (erasing) return ERASER_CURSOR
+    if (erasing) return eraserCursor
     if (penOver) return penOver === 'rotate' ? ROTATE_CURSOR : 'move'
     return tool ? cursor : undefined
   })

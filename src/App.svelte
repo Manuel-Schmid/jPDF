@@ -54,7 +54,7 @@
   import { editAnnotations, registerSelectionCommands, Z_ORDER_COMMANDS } from './tools/select/commands'
   import { registerNudgeCommands } from './tools/select/nudge'
   import type { ZOrder } from './core/session/commands'
-  import { createEraserHandler, eraserModeOf, type EraserScope } from './tools/eraser'
+  import { createEraserHandler, eraserSettingsOf, type EraserScope } from './tools/eraser'
   import { createLassoHandler } from './tools/lasso'
   import type { Annotation, Point } from './core/session/model'
   import Toast from './ui/Toast.svelte'
@@ -85,8 +85,8 @@
     () => activeTool.current,
     () => tabs.active,
     {
-      // The eraser's Whole stroke / Partial option applies to these erasers too.
-      create: (ctx, scope) => createEraserHandler(ctx, scope as EraserScope | undefined, () => eraserModeOf(settings.data.toolbar)),
+      // The eraser's options (whole stroke or partial, diameter) apply to these erasers too.
+      create: (ctx, scope) => createEraserHandler(ctx, scope as EraserScope | undefined, () => eraserSettingsOf(settings.data.toolbar)),
       enabledFor: (a) => rightClickErases(a?.def.type, a?.instance.settings),
     },
     {
