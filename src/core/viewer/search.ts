@@ -34,11 +34,24 @@ export interface PageText {
 /** Quadrilateral in user space: four corners [x0, y0, x1, y1, x2, y2, x3, y3]. */
 export type Quad = number[]
 
+/** Characters [from, to) of text item `item` of a page. */
+export interface HitPart {
+  item: number
+  from: number
+  to: number
+}
+
 export interface SearchHit {
   /** 0-based position in the page list. */
   page: number
-  /** Boxes of the hit in the page's user space (one per text item it spans). */
+  /**
+   * Estimated boxes of the hit in the page's user space (one per text item it
+   * spans): good enough to scroll to, drawn until the exact ones are known
+   * (see SearchHighlights).
+   */
   quads: Quad[]
+  /** The hit's text, for the exact boxes. */
+  parts?: HitPart[]
 }
 
 const SPACE = /\s/
@@ -100,13 +113,9 @@ export function findAll(text: string, q: string): number[] {
   return out
 }
 
-/**
- * Boxes of the characters [start, end) of `page.text`: one per text item,
- * the item's glyph box cut proportionally to the characters it covers
- * (pdf.js gives no per-glyph positions; the text layer is drawn the same way).
- */
-export function hitQuads(page: PageText, start: number, end: number): Quad[] {
-  const quads: Quad[] = []
+/** The characters [start, end) of `page.text` in the text items they came from. */
+export function hitParts(page: PageText, start: number, end: number): HitPart[] {
+  const parts: HitPart[] = []
   let k = start
   while (k < end) {
     const i = page.item[k]
@@ -121,10 +130,17 @@ export function hitQuads(page: PageText, start: number, end: number): Quad[] {
       to = Math.max(to, page.offset[k])
       k++
     }
-    const quad = itemQuad(page.items[i], from, to + 1)
-    if (quad) quads.push(quad)
+    parts.push({ item: i, from, to: to + 1 })
   }
-  return quads
+  return parts
+}
+
+/**
+ * Estimated boxes of the characters [start, end) of `page.text`: one per text
+ * item, the item's box cut proportionally to the characters it covers.
+ */
+export function hitQuads(page: PageText, start: number, end: number): Quad[] {
+  return hitParts(page, start, end).map((p) => itemQuad(page.items[p.item], p.from, p.to)).filter((q) => q !== null)
 }
 
 /** Box of characters [from, to) of a text item, in user space; null for an item without size. */

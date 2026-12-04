@@ -6,6 +6,7 @@ import { pageLeft } from '../core/viewer/layout'
 import { sourceViewport } from '../core/viewer/pageSource'
 import {
   findAll,
+  hitParts,
   hitQuads,
   normalizeQuery,
   quadsBounds,
@@ -147,7 +148,11 @@ export class FindState {
       let found: SearchHit[]
       try {
         const text = await pageTextOf(doc, entry.source)
-        found = findAll(text.text, q).map((at) => ({ page: i, quads: hitQuads(text, at, at + q.length) }))
+        found = findAll(text.text, q).map((at) => ({
+          page: i,
+          quads: hitQuads(text, at, at + q.length),
+          parts: hitParts(text, at, at + q.length),
+        }))
       } catch (e) {
         if (doc.destroyed) return
         console.error(`Failed to search page ${i + 1}`, e)

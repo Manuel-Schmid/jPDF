@@ -35,8 +35,10 @@ function layer(page: number, spans: { text: string; rect: [number, number, numbe
 
 function setup(s: MarkerSettings = textSettings) {
   const executed: Command[] = []
+  const previews: HighlightAnnotation[][] = []
   const ctx = {
     execute: (c: Command) => executed.push(c),
+    pagePreviews: { set: (list: readonly HighlightAnnotation[]) => previews.push([...list]) },
     preview: { set: () => {} },
     session: { store: new AnnotationStore() },
   } as unknown as ToolContext
@@ -46,7 +48,7 @@ function setup(s: MarkerSettings = textSettings) {
     executed[0].do({ add: (a: Annotation) => added.push(a) } as never)
     return added
   }
-  return { executed, handler, committed }
+  return { executed, handler, committed, previews }
 }
 
 function select(start: Node, startOffset: number, end: Node, endOffset: number) {
@@ -256,12 +258,76 @@ describe('marker text mode', () => {
     expect(text.executed).toHaveLength(0)
   })
 
-  it('textSelection exposes the colour only in text mode', () => {
+  it('selects text natively only in text mode, without drawing the selection (the highlight is previewed instead)', () => {
     const t = setup()
     const f = setup({ ...textSettings, mode: 'freehand' })
     cleanup.push(() => t.handler.onDeactivate!(), () => f.handler.onDeactivate!())
-    expect(t.handler.textSelection!()).toEqual({ color: [0.094, 1, 1] })
+    expect(t.handler.textSelection!()).toEqual({ color: null })
     expect(f.handler.textSelection!()).toBeNull()
+  })
+})
+
+describe('marker text mode preview', () => {
+  let frames: FrameRequestCallback[] = []
+  const runFrames = () => frames.splice(0).forEach((f) => f(0))
+  beforeEach(() => {
+    frames = []
+    vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => frames.push(f))
+    vi.stubGlobal('cancelAnimationFrame', () => (frames = []))
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  /** "Light text" on a page whose canvas has the given grey, and a drag over its first `end` characters. */
+  function page(gray: number) {
+    const a = layer(0, [{ text: 'Light text', rect: [10, 100, 90, 110] }])
+    const el = document.createElement('div')
+    const { canvas, reads } = fakeCanvas(() => gray)
+    el.append(canvas, a.el)
+    document.body.append(el)
+    cleanup.push(a.unregister)
+    const span = a.el.firstElementChild!
+    span.getBoundingClientRect = () => ({ left: 10, top: 100, right: 90, bottom: 110 }) as DOMRect
+    const dragTo = (end: number) => {
+      select(span.firstChild!, 0, span.firstChild!, end)
+      document.dispatchEvent(new Event('selectionchange'))
+      runFrames()
+    }
+    return { span, reads, dragTo }
+  }
+
+  it.each([20, 255])('shows the highlight as it is committed (page grey %d), and clears it on release', (gray) => {
+    const { span, dragTo } = page(gray)
+    const { handler, previews, committed } = setup()
+    cleanup.push(() => handler.onDeactivate!())
+    pointerDown(span)
+    dragTo(5)
+    const [shown] = previews.at(-1)!
+    pointerUp()
+    expect(previews.at(-1)).toEqual([])
+    const [h] = committed() as HighlightAnnotation[]
+    expect(shown).toEqual({ ...h, id: 'preview-0', modifiedAt: shown.modifiedAt })
+  })
+
+  it('reads the page background once per drag, not every frame', () => {
+    const { span, reads, dragTo } = page(255)
+    const { handler } = setup()
+    cleanup.push(() => handler.onDeactivate!())
+    pointerDown(span)
+    dragTo(2)
+    const first = reads.count
+    expect(first).toBeGreaterThan(0)
+    dragTo(4)
+    dragTo(6)
+    expect(reads.count).toBe(first)
+  })
+
+  it('previews nothing in freehand mode', () => {
+    const { span, dragTo } = page(255)
+    const { handler, previews } = setup({ ...textSettings, mode: 'freehand' })
+    cleanup.push(() => handler.onDeactivate!())
+    pointerDown(span)
+    dragTo(5)
+    expect(previews.flat()).toEqual([])
   })
 })
 

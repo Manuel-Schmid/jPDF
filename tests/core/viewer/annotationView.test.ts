@@ -9,6 +9,7 @@ import type { ToolHandler } from '../../../src/core/registry/tools'
 import type { HighlightAnnotation, InkAnnotation } from '../../../src/core/session/model'
 import { AnnotationStore } from '../../../src/core/session/store.svelte'
 import {
+  previewId,
   AnnotationView,
   annotationView,
   registerAnnotationViewCommands,
@@ -72,6 +73,12 @@ describe('AnnotationView', () => {
     v.toggleMemory()
     v.toggleMemory()
     expect(v.covers('a')).toBe(true)
+  })
+
+  it('memory mode never covers a preview: the text being marked stays readable', () => {
+    const v = new AnnotationView()
+    v.toggleMemory()
+    expect(v.covers(previewId(0))).toBe(false)
   })
 
   it('show() only ever shows', () => {
