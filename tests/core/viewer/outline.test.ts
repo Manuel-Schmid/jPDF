@@ -37,8 +37,8 @@ async function spots(list: Chapter[], pages: PageEntry[]) {
 describe('chaptersFrom', () => {
   it('keeps the nesting, tidies titles and reads the targets', () => {
     expect(chapters.map((c) => c.title)).toEqual(['One', 'Two lines', 'Untitled'])
-    expect(chapters[0].items[0].target).toEqual({ kind: 'dest', dest: dest(0, 40) })
-    expect(chapters[2].target).toEqual({ kind: 'url', url: 'https://example.com/' })
+    expect(chapters[0].items[0].targets).toEqual([{ kind: 'dest', dest: dest(0, 40) }])
+    expect(chapters[2].targets).toEqual([{ kind: 'url', url: 'https://example.com/' }])
   })
 })
 
@@ -60,8 +60,10 @@ describe('tidySlides', () => {
       'Slide 10: OCP: Bad',
     ])
     expect(shape(out)).toEqual(['Agenda', ['SRP', ['Example', 'Exercise']], 'Slide 7', 'Recap: what now?', ['OCP', ['Good', 'Bad']]])
-    expect(out[1].target).toEqual({ kind: 'dest', dest: dest(1) })
-    expect(out[1].items[1].target).toEqual({ kind: 'dest', dest: dest(5) })
+    // Every slide merged into an entry, in case the first one's page is gone.
+    const to = (...pages: number[]) => pages.map((p) => ({ kind: 'dest', dest: dest(p) }))
+    expect(out[1].targets).toEqual(to(1, 2, 3, 4, 5))
+    expect(out[1].items.map((c) => c.targets)).toEqual([to(3, 4), to(5)])
     const ids = unfoldedRows(out, { has: () => true }).map((r) => r.chapter.id)
     expect(new Set(ids).size).toBe(ids.length)
   })
@@ -112,7 +114,12 @@ describe('the chapter being read', () => {
 
   it('has no place for a chapter that cannot be resolved', async () => {
     const [gone] = chaptersFrom([{ title: 'Gone', dest: [{ num: 9, gen: 0 }, { name: 'Fit' }], items: [] }])
-    expect(await locateChapter(doc, gone)).toBeNull()
-    expect(await locateChapter(doc, chapters[2])).toBeNull()
+    expect(await locateChapter(doc, gone)).toEqual([])
+    expect(await locateChapter(doc, chapters[2])).toEqual([])
+  })
+
+  it('starts at the first of its merged slides that is still there', async () => {
+    const [topic] = tidySlides(chaptersFrom([0, 1, 2].map((i) => ({ title: `Slide ${i + 1}: Topic`, dest: dest(i), items: [] }))))
+    expect((await spots([topic], [src(2), src(1)])).map((s) => s.page)).toEqual([1])
   })
 })

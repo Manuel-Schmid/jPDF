@@ -49,29 +49,31 @@ export function destinationOffset(page: PDFPageProxy, entry: PageEntry, dest: Re
  * in the browser once confirmed (a stray click must not launch it); a
  * destination in the document scrolls to its page and, if it names one, to
  * its point; page-turning actions go to the next, previous, first or last
- * page. A destination on a deleted page does nothing.
+ * page. A destination on a deleted page does nothing. Resolves to whether
+ * the link had somewhere to go.
  */
 export async function followLink(
   session: LinkSession,
   link: Pick<PageLink, 'target'>,
   from: number,
   effects: LinkEffects = defaultLinkEffects,
-): Promise<void> {
+): Promise<boolean> {
   const t = link.target
   if (t.kind === 'url') {
-    if (!(await effects.confirmUrl(t.url))) return
+    if (!(await effects.confirmUrl(t.url))) return true
     try {
       await effects.openUrl(t.url)
     } catch (e) {
       console.error('Failed to open link', e)
       effects.report(`Could not open ${t.url}`)
     }
-    return
+    return true
   }
   if (t.kind === 'named') {
     const target = { NextPage: from + 2, PrevPage: from, FirstPage: 1, LastPage: session.pages.length }[t.action]
-    if (target >= 1 && target <= session.pages.length) session.goToPage(target)
-    return
+    if (target < 1 || target > session.pages.length) return false
+    session.goToPage(target)
+    return true
   }
   const doc = session.doc
   let dest
@@ -79,12 +81,16 @@ export async function followLink(
     dest = await resolveDestination(doc, t.dest)
   } catch (e) {
     console.error('Failed to resolve link destination', e)
-    return
+    return false
   }
-  if (!dest || doc.destroyed) return
+  if (!dest || doc.destroyed) return false
   const i = shownPageOf(session.pages, dest.page)
   const entry = session.pages[i]
-  if (!entry || entry.kind !== 'source') return
-  if (dest.left === null && dest.top === null) return session.goToPage(i + 1)
+  if (!entry || entry.kind !== 'source') return false
+  if (dest.left === null && dest.top === null) {
+    session.goToPage(i + 1)
+    return true
+  }
   session.goToPage(i + 1, destinationOffset(await doc.getPage(entry.source + 1), entry, dest, session.scale))
+  return true
 }

@@ -9,8 +9,8 @@ export interface Chapter {
   /** Its position in the outline ("0.2.1"): the same after the file is read again. */
   id: string
   title: string
-  /** Where it goes; null for a mere heading. */
-  target: LinkTarget | null
+  /** Where it goes: the first of these still in the document. Empty for a mere heading. */
+  targets: LinkTarget[]
   items: Chapter[]
 }
 
@@ -24,10 +24,11 @@ export interface OutlineItem {
 export function chaptersFrom(items: readonly OutlineItem[], parent = ''): Chapter[] {
   return items.map((item, i) => {
     const id = `${parent}${i}`
+    const target = linkTarget(item)
     return {
       id,
       title: item.title.replace(/\s+/g, ' ').trim() || 'Untitled',
-      target: linkTarget(item),
+      targets: target ? [target] : [],
       items: chaptersFrom(item.items, `${id}.`),
     }
   })
@@ -53,14 +54,17 @@ export function tidySlides(chapters: Chapter[]): Chapter[] {
     runs[runs.length - 1].slides.push({ ...slide, title })
   }
   return runs.map(({ topic, slides }) => {
-    const first = slides[0]
+    // All its slides: pages are often removed from a lecture while their entries stay.
+    const first = { ...slides[0], targets: slides.flatMap((s) => s.targets) }
     // Slides that are all titled alike are no group: "Recap: what now?" stays whole.
     if (slides.every((s) => s.title === first.title)) return first
     const items: Chapter[] = []
     for (const slide of slides) {
       const title = slide.title.slice(topic.length + 1).trim() || topic
       // The chapter itself stands for its opening slides; repeated titles are listed once.
-      if (title !== (items.at(-1)?.title ?? topic)) items.push({ ...slide, id: `${first.id}.${slide.id}`, title })
+      const last = items.at(-1)
+      if (title !== (last?.title ?? topic)) items.push({ ...slide, id: `${first.id}.${slide.id}`, title })
+      else if (last) last.targets = [...last.targets, ...slide.targets]
     }
     return { ...first, title: topic, items }
   })
@@ -90,11 +94,16 @@ export interface ChapterPlace {
   page: PDFPageProxy | null
 }
 
-/** Resolves where a chapter starts; null when it is nowhere in this document. */
-export async function locateChapter(doc: PdfDoc, chapter: Chapter): Promise<ChapterPlace | null> {
-  if (chapter.target?.kind !== 'dest') return null
+/** Resolves the places in this document a chapter may start at, in order; none when it is nowhere in it. */
+export async function locateChapter(doc: PdfDoc, chapter: Chapter): Promise<ChapterPlace[]> {
+  const places = await Promise.all(chapter.targets.map((t) => locate(doc, t)))
+  return places.filter((p) => p !== null)
+}
+
+async function locate(doc: PdfDoc, target: LinkTarget): Promise<ChapterPlace | null> {
+  if (target.kind !== 'dest') return null
   try {
-    const dest = await resolveDestination(doc, chapter.target.dest)
+    const dest = await resolveDestination(doc, target.dest)
     if (!dest) return null
     return { dest, page: dest.left === null && dest.top === null ? null : await doc.getPage(dest.page + 1) }
   } catch {
@@ -113,7 +122,7 @@ export interface ChapterSpot {
 /** The spots of the located chapters in reading order; chapters of deleted pages have none. */
 export function chapterSpots(
   chapters: readonly Chapter[],
-  places: ReadonlyMap<Chapter, ChapterPlace | null>,
+  places: ReadonlyMap<Chapter, ChapterPlace[]>,
   pages: readonly PageEntry[],
 ): ChapterSpot[] {
   // First copies only, as links go there too (shownPageOf).
@@ -123,9 +132,9 @@ export function chapterSpots(
   })
   const spots: ChapterSpot[] = []
   for (const chapter of chapters) {
-    const place = places.get(chapter)
+    const place = places.get(chapter)?.find((p) => shown.has(p.dest.page))
     const page = place && shown.get(place.dest.page)
-    if (!place || page === undefined || page === null) continue
+    if (!place || page === undefined) continue
     spots.push({ chapter, page, y: place.page ? destinationOffset(place.page, pages[page], place.dest, 1) : 0 })
   }
   // Stable: of chapters starting at the same point, the later (deeper) one stays last.

@@ -189,6 +189,22 @@ describe('ThumbnailSidebar', () => {
       await vi.waitFor(() => expect(getByRole('button', { name: 'Basics' }).getAttribute('aria-current')).toBe('true'))
     })
 
+    it('goes to the next slide of a chapter whose first page was removed, and greys out chapters with none left', async () => {
+      const slides = [
+        { title: 'Slide 1: Intro', dest: fit(0), items: [] },
+        { title: 'Slide 2: Topic', dest: fit(8), items: [] },
+        { title: 'Slide 3: Topic', dest: fit(1), items: [] },
+        { title: 'Slide 4: Removed', dest: fit(9), items: [] },
+      ]
+      const s = fakeSession(3, 1, slides)
+      const { findByRole, getByRole } = render(ThumbnailSidebar, { props: { session: s, side: 'left' } })
+      await fireEvent.click(await findByRole('tab', { name: 'Contents' }))
+      await vi.waitFor(() => expect(getByRole('button', { name: 'Removed' }).getAttribute('aria-disabled')).toBe('true'))
+      expect(getByRole('button', { name: 'Topic' }).hasAttribute('aria-disabled')).toBe(false)
+      await fireEvent.click(getByRole('button', { name: 'Topic' }))
+      await vi.waitFor(() => expect(s.goToPage).toHaveBeenCalledWith(2))
+    })
+
     it('mounts only the chapters in view of a long outline, and remembers the tab', async () => {
       const s = fakeSession(5, 1, Array.from({ length: 3000 }, (_, i) => ({ title: `Chapter ${i}`, dest: fit(0), items: [] })))
       const first = render(ThumbnailSidebar, { props: { session: s, side: 'left' } })

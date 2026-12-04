@@ -38,7 +38,7 @@
     return () => ro.disconnect()
   })
 
-  let places = $state.raw<ReadonlyMap<Chapter, ChapterPlace | null>>(new Map())
+  let places = $state.raw<ReadonlyMap<Chapter, ChapterPlace[]>>(new Map())
   $effect(() => {
     const doc = session.doc
     const listed = rows
@@ -58,6 +58,10 @@
   })
 
   const spots = $derived(chapterSpots(rows.map((r) => r.chapter), places, session.pages))
+
+  const found = $derived(new Set(spots.map((s) => s.chapter)))
+  /** Whether a chapter's pages are known to be gone from the document. */
+  const isGone = (c: Chapter) => places.has(c) && !found.has(c) && c.targets.length > 0 && c.targets.every((t) => t.kind === 'dest')
 
   /**
    * The chapter just clicked and the scroll position it led to: marked while
@@ -86,9 +90,12 @@
   })
 
   async function open(chapter: Chapter) {
-    if (!chapter.target) return toggle(chapter)
+    if (chapter.targets.length === 0) return toggle(chapter)
+    if (isGone(chapter)) return
     try {
-      await followLink(session, { target: chapter.target }, session.currentPage - 1)
+      for (const target of chapter.targets) {
+        if (await followLink(session, { target }, session.currentPage - 1)) break
+      }
       clicked = { chapter, top: session.scrollTop }
     } catch (e) {
       console.error('Failed to go to chapter', e)
@@ -105,6 +112,7 @@
   <div class="column" style:height="{rows.length * ROW + 2 * PAD}px">
     {#each shown as { chapter, depth }, k (chapter.id)}
       {@const unfolded = view.unfolded.has(chapter.id)}
+      {@const gone = isGone(chapter)}
       <div
         class="row"
         class:current={chapter === current}
@@ -129,7 +137,9 @@
         <button
           type="button"
           class="title"
-          title={chapter.title}
+          class:gone
+          title={gone ? `${chapter.title} (page removed)` : chapter.title}
+          aria-disabled={gone || undefined}
           aria-current={chapter === current ? 'true' : undefined}
           onclick={() => void open(chapter)}
         >
@@ -200,6 +210,10 @@
     text-align: left;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .title.gone {
+    opacity: 0.45;
+    cursor: default;
   }
   .current .title {
     font-weight: 600;
