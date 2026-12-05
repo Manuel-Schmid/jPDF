@@ -20,16 +20,20 @@
   //
   // `maxWidth` widens the card for a dialog that needs the room (Settings);
   // every other modal keeps the 640px default. It still shrinks to the window.
+  // `padding` (px) is the card's inner spacing; Settings sets 0 to lay out its
+  // own edge-to-edge columns.
   let {
     label,
     onclose,
     children,
     maxWidth = 640,
+    padding = 20,
   }: {
     label: string
     onclose(): void
     children: Snippet
     maxWidth?: number
+    padding?: number
   } = $props()
 
   let card: HTMLDivElement
@@ -81,6 +85,7 @@
     aria-label={label}
     tabindex="-1"
     style:--card-max-width="{maxWidth}px"
+    style:--card-padding="{padding}px"
     bind:this={card}
     onkeydown={onKeydown}
     use:dismissable={{ onclose: close }}
@@ -104,7 +109,7 @@
     max-width: min(var(--card-max-width, 640px), 100%);
     max-height: 100%;
     overflow: auto;
-    padding: 20px;
+    padding: var(--card-padding, 20px);
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
