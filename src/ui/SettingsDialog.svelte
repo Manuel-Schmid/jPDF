@@ -489,13 +489,15 @@
     font-weight: 600;
     color: var(--text-strong);
   }
-  /* Reaches 6px into the panel's right padding, so it sits as far from the
-     card's right edge as from its top (18px). The button sticks out, not the
-     header: WebKit (macOS) adds a scroll container's end padding after its
-     children's boxes, so a header reaching into the padding scrolled the
-     panel sideways. */
+  /* 14px from the card's top and right edges: 10px into the panel's right
+     padding and 4px up into its top padding (only drawn there: `top` doesn't
+     move the title). The button sticks out, not the header: WebKit (macOS)
+     adds a scroll container's end padding after its children's boxes, so a
+     header reaching into the padding scrolled the panel sideways. */
   .close {
-    margin-right: -6px;
+    position: relative;
+    top: -4px;
+    margin-right: -10px;
     display: grid;
     place-items: center;
     width: 32px;
