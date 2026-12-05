@@ -285,3 +285,22 @@ describe('dialog text sizes (source)', () => {
     },
   )
 })
+
+describe('short windows (source)', () => {
+  // jsdom has no layout, so this checks the rule that makes it work: the
+  // dialog's height follows the window, not a percentage of the Modal card
+  // (whose height is indefinite, so the whole card scrolled, list included).
+  const css = readFileSync('src/ui/SettingsDialog.svelte', 'utf8')
+  /** A top-level class rule's declarations, without its comments. */
+  const rule = (className: string) => {
+    const start = css.search(new RegExp(`\\n  \\.${className} \\{`))
+    const body = css.slice(css.indexOf('{', start) + 1, css.indexOf('}', start))
+    return body.replace(/\/\*[\s\S]*?\*\//g, '')
+  }
+
+  it('shrinks to the window, so only the panel scrolls', () => {
+    expect(rule('settings')).toMatch(/height:\s*min\(640px,\s*calc\(100vh - 50px\)\)/)
+    expect(rule('settings')).not.toMatch(/max-height/)
+    expect(rule('panel')).toMatch(/overflow-y:\s*auto/)
+  })
+})

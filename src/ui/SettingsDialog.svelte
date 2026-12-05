@@ -409,9 +409,12 @@
        (macOS) can count that as overflow and show a horizontal scrollbar. */
     width: 920px;
     max-width: 100%;
-    /* Fixed height: switching categories never resizes the dialog. */
-    height: 640px;
-    max-height: 100%;
+    /* Fixed height: switching categories never resizes the dialog. In a short
+       window it shrinks to fit (the backdrop's 24px padding and the card's
+       border on each side), so only the panel scrolls and the list stays put.
+       Not max-height: 100%: the Modal card's height is indefinite, so a
+       percentage never applies and the whole card scrolled instead. */
+    height: min(640px, calc(100vh - 50px));
     font-size: var(--font-size-dialog);
   }
   nav {
@@ -419,6 +422,8 @@
     flex-direction: column;
     gap: 14px;
     padding: 20px 10px;
+    /* Only a very short window makes the list itself scroll. */
+    overflow-y: auto;
     background: var(--bg-deep);
     border-right: 1px solid var(--border);
     border-radius: var(--radius-md) 0 0 var(--radius-md);
