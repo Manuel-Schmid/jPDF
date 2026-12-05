@@ -172,7 +172,7 @@
 </script>
 
 <!-- 920 × 640: wider than other modals (640px), room for the bigger text and the AI setup guide. -->
-<Modal label="Settings" {onclose} maxWidth={920}>
+<Modal label="Settings" {onclose} maxWidth={920} padding={0}>
   <div class="settings">
     <nav aria-label="Settings categories">
       <h2>Settings</h2>
@@ -404,14 +404,14 @@
   .settings {
     display: grid;
     grid-template-columns: 168px 1fr;
-    /* Fill the Modal card edge to edge (over its 20px padding); the panels pad
-       themselves. */
-    margin: -20px;
+    /* Fills the Modal card edge to edge (its padding is 0 here); the panels pad
+       themselves. Not with a negative margin over the card's padding: WebKit
+       (macOS) can count that as overflow and show a horizontal scrollbar. */
     width: 920px;
-    max-width: calc(100% + 40px);
+    max-width: 100%;
     /* Fixed height: switching categories never resizes the dialog. */
     height: 640px;
-    max-height: calc(100% + 40px);
+    max-height: 100%;
     font-size: var(--font-size-dialog);
   }
   nav {
@@ -481,7 +481,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin: 0 -10px 6px 0;
+    margin: 0 0 6px;
   }
   h3 {
     margin: 0;
@@ -489,7 +489,12 @@
     font-weight: 600;
     color: var(--text-strong);
   }
+  /* Sits 10px into the panel's right padding, lined up with the rows' controls
+     by its icon. The button sticks out, not the header: WebKit (macOS) adds a
+     scroll container's end padding after its children's boxes, so a header
+     reaching into the padding scrolled the panel sideways. */
   .close {
+    margin-right: -10px;
     display: grid;
     place-items: center;
     width: 32px;

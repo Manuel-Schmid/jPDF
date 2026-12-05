@@ -84,3 +84,21 @@ describe('Modal width', () => {
     expect(cardMax()).toBe('720px')
   })
 })
+
+describe('Modal padding', () => {
+  const cardPadding = (label: string) =>
+    screen.getByRole('dialog', { name: label }).style.getPropertyValue('--card-padding')
+
+  it('pads the card by 20px by default', () => {
+    open('Confirm')
+    expect(cardPadding('Confirm')).toBe('20px')
+  })
+
+  // Settings lays out its columns edge to edge: with no card padding, rather
+  // than a negative margin over it, which WebKit (macOS) counts as overflow.
+  it('Settings sets no card padding', () => {
+    const store = new SettingsStore({ load: async () => null, save: async () => {} }, createToolRegistry())
+    render(SettingsDialog, { props: { store, onclose: vi.fn() } })
+    expect(cardPadding('Settings')).toBe('0px')
+  })
+})
