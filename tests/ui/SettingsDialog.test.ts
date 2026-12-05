@@ -259,6 +259,43 @@ describe('SettingsDialog', () => {
   })
 })
 
+describe('Settings sections', () => {
+  it('Toolbar: pen settings, presets and sharing each under a heading', () => {
+    setup('toolbar')
+    const headings = screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent)
+    expect(headings).toEqual(['Pen and touch', 'Tool presets', 'Share your toolbar'])
+  })
+
+  it('a preset name comes before its mark, so names line up whether or not one is marked', () => {
+    setup('toolbar')
+    const preset = screen.getByRole('button', { name: /^Default/ })
+    const classes = [...preset.children].map((c) => c.className.split(' ')[0])
+    expect(classes.indexOf('name')).toBeLessThan(classes.indexOf('mark'))
+  })
+})
+
+describe('shared Settings styles (source)', () => {
+  const read = (path: string) => readFileSync(path, 'utf8')
+  const tabs = [
+    'src/ui/SettingsDialog.svelte',
+    'src/ui/PaletteEditor.svelte',
+    'src/ui/ToolbarCode.svelte',
+    'src/ui/ShortcutsSettings.svelte',
+    'src/ai/AiSettingsPanel.svelte',
+    'src/ai/CliSetupGuide.svelte',
+    'src/ai/TokenInput.svelte',
+  ]
+
+  it('the dialog loads the shared stylesheet', () => {
+    expect(read('src/ui/SettingsDialog.svelte')).toContain("import './settings.css'")
+  })
+
+  it.each(tabs)('%s uses the shared rows, buttons and headings instead of its own copies', (path) => {
+    const css = read(path).split('<style>')[1] ?? ''
+    for (const own of ['.row {', '.button {', '.hint {', '.label {', '.text {', 'h4 {']) expect(css).not.toContain(own)
+  })
+})
+
 describe('SettingsDialog look', () => {
   it('uses a wider Modal card (920px) than the other modals', () => {
     setup()

@@ -57,7 +57,7 @@
   }
 </script>
 
-<p class="intro">
+<p class="settings-intro">
   {#if openKeys.length > 0}
     Press
     {#each openKeys as chord, i (chord)}{#if i > 0}&nbsp;or{/if}
@@ -70,7 +70,7 @@
 
 {#each sections as section (section.group)}
   <section aria-labelledby="shortcuts-{section.group}">
-    <h4 id="shortcuts-{section.group}">{section.label}</h4>
+    <h4 class="settings-heading" id="shortcuts-{section.group}">{section.label}</h4>
     {#if section.group === 'tools'}
       <p class="note">
         A tool's key picks it on the toolbar; with several of a kind, pressing it again picks the next one and
@@ -94,27 +94,15 @@
 {/each}
 
 <div class="footer">
-  <button type="button" class="button" disabled={Object.keys(overrides).length === 0} onclick={resetAll}>
+  <button type="button" class="settings-button" disabled={Object.keys(overrides).length === 0} onclick={resetAll}>
     Reset all shortcuts
   </button>
 </div>
 
 <style>
-  .intro {
-    margin: 0;
-    padding: 16px 0 4px;
-    color: var(--text-muted);
-    font-size: var(--font-size-dialog-hint);
-  }
-  /* Each group's rows in a panel of their own, its title above: a title never reads as a row. */
-  section {
-    padding-top: 24px;
-  }
-  h4 {
-    margin: 0 0 8px;
-    color: var(--text-strong);
-    font-size: var(--font-size-dialog);
-    font-weight: 600;
+  /* Each group's rows in a panel of their own, its title (the shared section heading) above: a title never reads as a row. */
+  h4.settings-heading {
+    margin-bottom: 8px;
   }
   .card {
     padding: 0 14px;
@@ -131,23 +119,6 @@
     display: flex;
     justify-content: flex-end;
     padding-top: 20px;
-  }
-  .button {
-    padding: 6px 14px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface-hover);
-    color: var(--text-strong);
-    font: inherit;
-    cursor: pointer;
-  }
-  .button:hover:not(:disabled) {
-    border-color: var(--text-muted);
-  }
-  .button:disabled {
-    background: transparent;
-    color: var(--text-disabled);
-    cursor: default;
   }
   kbd {
     padding: 0 5px;

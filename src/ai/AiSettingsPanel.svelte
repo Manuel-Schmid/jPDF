@@ -254,10 +254,10 @@
   up. Each section shows only what the chosen tool needs; what most people
   never touch (custom path, token) waits under Advanced.
 -->
-<div class="row">
-  <div class="text">
-    <span class="label">Page explanations <span class="beta">Beta</span></span>
-    <span class="hint">A few sentences under each page, generated when you ask.</span>
+<div class="setting">
+  <div class="setting-text">
+    <span class="setting-label">Page explanations <span class="beta">Beta</span></span>
+    <span class="setting-hint">A few sentences under each page, generated when you ask.</span>
   </div>
   <Segmented
     label="Page explanations"
@@ -268,17 +268,17 @@
 </div>
 
 {#if prefs.aiEnabled}
-  <div class="row">
-    <div class="text">
-      <span class="label">Tool</span>
-      <span class="hint">What writes the explanations: a command-line tool, or the AI chat you use.</span>
+  <div class="setting">
+    <div class="setting-text">
+      <span class="setting-label">Tool</span>
+      <span class="setting-hint">A command-line tool, or the AI chat you use.</span>
     </div>
     <Segmented label="Tool" options={clis} value={prefs.aiCli} onchange={(v) => store.setPreference('aiCli', v)} />
   </div>
 
   {#if chat}
     <section aria-labelledby="ai-how">
-      <h4 id="ai-how">How it works</h4>
+      <h4 class="settings-heading" id="ai-how">How it works</h4>
       <ol class="steps">
         <li><b>Add explanations</b> copies a prompt to the clipboard.</li>
         <li>Open your AI chat (Gemini, ChatGPT, Claude, Copilot …), attach this PDF and paste the prompt.</li>
@@ -287,11 +287,11 @@
     </section>
 
     <section aria-labelledby="ai-chat-options">
-      <h4 id="ai-chat-options">Options</h4>
-      <div class="row">
-        <div class="text">
-          <span class="label">Attach the PDF</span>
-          <span class="hint">The chat reads the file, pictures included. Off: the page text is pasted instead, and pages without text are skipped.</span>
+      <h4 class="settings-heading" id="ai-chat-options">Options</h4>
+      <div class="setting">
+        <div class="setting-text">
+          <span class="setting-label">Attach the PDF</span>
+          <span class="setting-hint">The chat reads the file, pictures included. Off: the page text is pasted instead, and pages without text are skipped.</span>
         </div>
         <Segmented
           label="Attach the PDF"
@@ -300,14 +300,14 @@
           onchange={(v) => store.setPreference('aiChatAttach', v === 'on')}
         />
       </div>
-      <div class="row">
-        <div class="text">
-          <label class="label" for="ai-chat-name">Chat name</label>
-          <span class="hint">Optional. Saved with each explanation as the model, e.g. Gemini.</span>
+      <div class="setting">
+        <div class="setting-text">
+          <label class="setting-label" for="ai-chat-name">Chat name</label>
+          <span class="setting-hint">Optional. Saved with each explanation as the model, e.g. Gemini.</span>
         </div>
         <input
           id="ai-chat-name"
-          class="control"
+          class="settings-field control narrow"
           type="text"
           spellcheck="false"
           maxlength="40"
@@ -324,7 +324,7 @@
     </p>
   {:else}
     <section aria-labelledby="ai-setup">
-      <h4 id="ai-setup">Setup</h4>
+      <h4 class="settings-heading" id="ai-setup">Setup</h4>
       <div
         class="status"
         class:ok={info !== null && ready}
@@ -350,7 +350,7 @@
                   ? ', but Claude rejected the saved token'
                   : ', but not signed in'}
             </span>
-            {#if info.path}<span class="hint path">{info.path}</span>{/if}
+            {#if info.path}<span class="setting-hint path">{info.path}</span>{/if}
           {:else}
             <span>{name} was not found</span>
           {/if}
@@ -371,20 +371,20 @@
     </section>
 
     <section aria-labelledby="ai-model-heading">
-      <h4 id="ai-model-heading">Model and pictures</h4>
-      <div class="row">
-        <div class="text">
-          <label class="label" for="ai-model">Model</label>
+      <h4 class="settings-heading" id="ai-model-heading">Model and pictures</h4>
+      <div class="setting">
+        <div class="setting-text">
+          <label class="setting-label" for="ai-model">Model</label>
           {#if failed}
-            <span class="hint">Could not load the model list from the CLI; showing common choices.</span>
+            <span class="setting-hint">Could not load the model list from the CLI; showing common choices.</span>
           {/if}
           {#if textOnly}
-            <span class="hint" role="note">This model can't read pictures; only page text is sent.</span>
+            <span class="setting-hint" role="note">This model can't read pictures; only page text is sent.</span>
           {/if}
         </div>
         <select
           id="ai-model"
-          class="control"
+          class="settings-field control"
           value={model}
           disabled={models === null && !failed}
           onchange={(e) => setModel(e.currentTarget.value)}
@@ -402,14 +402,14 @@
         </select>
       </div>
       {#if failed}
-        <div class="row">
-          <div class="text">
-            <label class="label" for="ai-model-id">Model ID</label>
-            <span class="hint">Any model {name} accepts, when it is not in the list.</span>
+        <div class="setting">
+          <div class="setting-text">
+            <label class="setting-label" for="ai-model-id">Model ID</label>
+            <span class="setting-hint">Any model {name} accepts, when it is not in the list.</span>
           </div>
           <input
             id="ai-model-id"
-            class="control"
+            class="settings-field control"
             type="text"
             spellcheck="false"
             value={model}
@@ -418,14 +418,14 @@
         </div>
       {/if}
       {#if efforts.length > 0}
-        <div class="row">
-          <div class="text">
-            <label class="label" for="ai-effort">Effort</label>
-            <span class="hint">How long the model thinks before it answers.</span>
+        <div class="setting">
+          <div class="setting-text">
+            <label class="setting-label" for="ai-effort">Effort</label>
+            <span class="setting-hint">How long the model thinks before it answers.</span>
           </div>
           <select
             id="ai-effort"
-            class="control"
+            class="settings-field control"
             value={efforts.includes(effort) ? effort : ''}
             onchange={(e) => setEffort(e.currentTarget.value)}
           >
@@ -436,10 +436,10 @@
           </select>
         </div>
       {/if}
-      <div class="row">
-        <div class="text">
-          <span class="label">Page pictures</span>
-          <span class="hint">Pictures help with diagrams, screenshots and scanned pages, and use more of your plan.</span>
+      <div class="setting">
+        <div class="setting-text">
+          <span class="setting-label">Page pictures</span>
+          <span class="setting-hint">Pictures help with diagrams, screenshots and scanned pages, and use more of your plan.</span>
         </div>
         <Segmented
           label="Page pictures"
@@ -448,16 +448,16 @@
           onchange={(v) => store.setPreference('aiPictures', v)}
         />
       </div>
-      <div class="row">
-        <div class="text">
-          <span class="label">Try it</span>
+      <div class="setting">
+        <div class="setting-text">
+          <span class="setting-label">Try it</span>
           {#if result}
             <span class="result" class:error={!result.ok} role="status">{result.text}</span>
           {:else}
-            <span class="hint" role="status">One short request with these settings.</span>
+            <span class="setting-hint" role="status">One short request with these settings.</span>
           {/if}
         </div>
-        <button type="button" class="button" disabled={testing || (info !== null && !ready)} onclick={test}>
+        <button type="button" class="settings-button" disabled={testing || (info !== null && !ready)} onclick={test}>
           {testing ? 'Testing…' : 'Test'}
         </button>
       </div>
@@ -465,13 +465,13 @@
 
     <!-- Rarely needed: open by itself only while something in it is set. -->
     <details class="advanced" open={path !== ''}>
-      <summary>Advanced</summary>
+      <summary class="settings-heading">Advanced</summary>
       {#if cli === 'claude' && ready}
         <!-- Signed in already: a token can still replace a sign-in that expires. -->
-        <div class="row">
-          <div class="text">
-            <span class="label">Sign-in token</span>
-            <span class="hint">
+        <div class="setting">
+          <div class="setting-text">
+            <span class="setting-label">Sign-in token</span>
+            <span class="setting-hint">
               {#if envToken}
                 From {envName} (CLAUDE_CODE_OAUTH_TOKEN): nothing to set up here.
               {:else if token}
@@ -485,27 +485,28 @@
           {#if envToken}
             <!-- Nothing to do here. -->
           {:else if token}
-            <button type="button" class="button" onclick={() => setToken('')}>Remove</button>
+            <button type="button" class="settings-button" onclick={() => setToken('')}>Remove</button>
           {:else}
             <div class="control"><TokenInput onsave={setToken} /></div>
           {/if}
         </div>
       {/if}
-      <div class="row">
-        <div class="text">
-          <label class="label" for="ai-path">Path to {exe}</label>
-          <span class="hint">Only if {name} is installed somewhere JuliePDF doesn't look. Empty: JuliePDF searches for it.</span>
+      <div class="setting">
+        <div class="setting-text">
+          <label class="setting-label" for="ai-path">Path to {exe}</label>
+          <span class="setting-hint">Only if {name} is installed somewhere JuliePDF doesn't look. Empty: JuliePDF searches for it.</span>
         </div>
         <div class="control path-row">
           <input
             id="ai-path"
+            class="settings-field"
             type="text"
             spellcheck="false"
             placeholder={pathExample}
             value={path}
             onchange={(e) => setPath(e.currentTarget.value)}
           />
-          <button type="button" class="button" onclick={browse}>Browse…</button>
+          <button type="button" class="settings-button" onclick={browse}>Browse…</button>
         </div>
       </div>
     </details>
@@ -518,37 +519,6 @@
 {/if}
 
 <style>
-  /* One setting: label and hint on the left, its control on the right (as the other tabs). */
-  .row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 24px;
-    padding: 16px 0;
-  }
-  .row + .row,
-  h4 + .row {
-    border-top: 1px solid var(--separator);
-  }
-  .row > :global(:last-child) {
-    flex-shrink: 0;
-  }
-  .row :global([role='radio']) {
-    white-space: nowrap;
-  }
-  .text {
-    display: grid;
-    gap: 3px;
-    min-width: 0;
-  }
-  .label {
-    color: var(--text-strong);
-  }
-  .hint {
-    color: var(--text-muted);
-    font-size: var(--font-size-dialog-hint);
-    line-height: 1.4;
-  }
   .beta {
     margin-left: 4px;
     padding: 1px 6px;
@@ -558,22 +528,11 @@
     font-size: var(--font-size-dialog-hint);
     font-weight: 600;
   }
-  /* A section per step: a small heading over its rows. */
+  /* A section per step; the shared heading starts each one. */
   section,
   .advanced {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    margin-top: 20px;
-  }
-  h4,
-  summary {
-    margin: 0;
-    padding: 0 0 8px;
-    color: var(--text-muted);
-    font-size: var(--font-size-dialog-hint);
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    text-transform: uppercase;
   }
   summary {
     cursor: pointer;
@@ -582,13 +541,14 @@
     color: var(--text);
   }
   .advanced[open] summary {
-    border-bottom: 1px solid var(--separator);
+    padding-bottom: 4px;
   }
   /* Ready, missing or needs sign-in: an icon and colour say which at a glance. */
   .status {
     display: flex;
     align-items: flex-start;
     gap: 10px;
+    margin-top: 12px;
     padding: 10px 12px;
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
@@ -625,53 +585,21 @@
   section :global(.guide) {
     margin: 10px 0 0;
   }
-  /* Fields on the right share one width, so they line up. */
+  /* Fields on the right share one width, so they line up; a short name needs less. */
   .control {
     box-sizing: border-box;
     width: 300px;
     min-width: 0;
   }
+  .control.narrow {
+    width: 180px;
+  }
   .path-row {
     display: flex;
     gap: 8px;
   }
-  input,
-  select {
-    box-sizing: border-box;
-    width: 100%;
-    min-width: 0;
-    height: 32px;
-    padding: 0 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--bg);
-    color: var(--text-strong);
-    font: inherit;
-  }
   .path-row input {
     flex: 1;
-  }
-  input:focus,
-  select:focus {
-    outline: none;
-    border-color: var(--accent);
-  }
-  .button {
-    padding: 6px 14px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface-hover);
-    color: var(--text-strong);
-    font: inherit;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-  .button:hover:not(:disabled) {
-    border-color: var(--text-muted);
-  }
-  .button:disabled {
-    color: var(--text-disabled);
-    cursor: default;
   }
   .result {
     color: var(--success);
@@ -685,7 +613,7 @@
   .steps {
     display: grid;
     gap: 4px;
-    margin: 0;
+    margin: 12px 0 0;
     padding-left: 20px;
     color: var(--text);
     line-height: 1.45;
