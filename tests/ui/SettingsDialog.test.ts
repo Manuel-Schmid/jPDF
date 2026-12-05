@@ -259,6 +259,43 @@ describe('SettingsDialog', () => {
   })
 })
 
+describe('Settings sections', () => {
+  it('Toolbar: pen settings, presets and sharing each under a heading', () => {
+    setup('toolbar')
+    const headings = screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent)
+    expect(headings).toEqual(['Pen and touch', 'Tool presets', 'Share your toolbar'])
+  })
+
+  it('a preset name comes before its mark, so names line up whether or not one is marked', () => {
+    setup('toolbar')
+    const preset = screen.getByRole('button', { name: /^Default/ })
+    const classes = [...preset.children].map((c) => c.className.split(' ')[0])
+    expect(classes.indexOf('name')).toBeLessThan(classes.indexOf('mark'))
+  })
+})
+
+describe('shared Settings styles (source)', () => {
+  const read = (path: string) => readFileSync(path, 'utf8')
+  const tabs = [
+    'src/ui/SettingsDialog.svelte',
+    'src/ui/PaletteEditor.svelte',
+    'src/ui/ToolbarCode.svelte',
+    'src/ui/ShortcutsSettings.svelte',
+    'src/ai/AiSettingsPanel.svelte',
+    'src/ai/CliSetupGuide.svelte',
+    'src/ai/TokenInput.svelte',
+  ]
+
+  it('the dialog loads the shared stylesheet', () => {
+    expect(read('src/ui/SettingsDialog.svelte')).toContain("import './settings.css'")
+  })
+
+  it.each(tabs)('%s uses the shared rows, buttons and headings instead of its own copies', (path) => {
+    const css = read(path).split('<style>')[1] ?? ''
+    for (const own of ['.row {', '.button {', '.hint {', '.label {', '.text {', 'h4 {']) expect(css).not.toContain(own)
+  })
+})
+
 describe('SettingsDialog look', () => {
   it('uses a wider Modal card (920px) than the other modals', () => {
     setup()
@@ -284,4 +321,23 @@ describe('dialog text sizes (source)', () => {
       expect(sizes.filter((px) => px < 13)).toEqual([])
     },
   )
+})
+
+describe('short windows (source)', () => {
+  // jsdom has no layout, so this checks the rule that makes it work: the
+  // dialog's height follows the window, not a percentage of the Modal card
+  // (whose height is indefinite, so the whole card scrolled, list included).
+  const css = readFileSync('src/ui/SettingsDialog.svelte', 'utf8')
+  /** A top-level class rule's declarations, without its comments. */
+  const rule = (className: string) => {
+    const start = css.search(new RegExp(`\\n  \\.${className} \\{`))
+    const body = css.slice(css.indexOf('{', start) + 1, css.indexOf('}', start))
+    return body.replace(/\/\*[\s\S]*?\*\//g, '')
+  }
+
+  it('shrinks to the window, so only the panel scrolls', () => {
+    expect(rule('settings')).toMatch(/height:\s*min\(640px,\s*calc\(100vh - 50px\)\)/)
+    expect(rule('settings')).not.toMatch(/max-height/)
+    expect(rule('panel')).toMatch(/overflow-y:\s*auto/)
+  })
 })

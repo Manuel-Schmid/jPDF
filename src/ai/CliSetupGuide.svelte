@@ -69,7 +69,7 @@
     <!-- The quickest way out comes first, apart from the install steps. -->
     <div class="shortcut">
       <span>{other.name} is already installed on this computer.</span>
-      <button type="button" class="button" onclick={onuseother}>Use {other.name} instead</button>
+      <button type="button" class="settings-button" onclick={onuseother}>Use {other.name} instead</button>
     </div>
   {/if}
   {#snippet tokenSteps(command_: string)}
@@ -118,7 +118,7 @@
     </ol>
   {/if}
   <div class="buttons">
-    <button type="button" class="button" onclick={onrecheck}>Check again</button>
+    <button type="button" class="settings-button" onclick={onrecheck}>Check again</button>
   </div>
 </div>
 
@@ -214,19 +214,5 @@
   }
   .buttons {
     display: flex;
-  }
-  /* As Settings → AI's buttons. */
-  .button {
-    padding: 6px 14px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface-hover);
-    color: var(--text-strong);
-    font: inherit;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-  .button:hover {
-    border-color: var(--text-muted);
   }
 </style>

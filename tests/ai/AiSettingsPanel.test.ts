@@ -384,16 +384,50 @@ describe('Settings → AI panel', () => {
       expect(gen.generate).toHaveBeenCalledOnce()
     })
 
-    it('the path waits under a disclosure (open once set), and Browse… fills it', async () => {
+    it('the path waits under Advanced (open once set), and Browse… fills it', async () => {
       const store = setup()
       await screen.findByText(/found/)
-      const details = screen.getByText('Installed it somewhere else?').closest('details')!
+      const details = screen.getByText('Advanced').closest('details')!
       expect(details.open).toBe(false)
       dialog.open.mockResolvedValueOnce('D:\\tools\\claude.exe')
       await fireEvent.click(screen.getByRole('button', { name: 'Browse…' }))
       await vi.waitFor(() => expect(store.data.preferences.aiClaudePath).toBe('D:\\tools\\claude.exe'))
       expect(details.open).toBe(true)
     })
+  })
+})
+
+describe('AiSettingsPanel layout', () => {
+  it('groups the CLI settings: setup, model and pictures, then Advanced with the token and the path', async () => {
+    setup()
+    await screen.findByText(/Claude Code 2\.1\.331 found/)
+    const headings = screen.getAllByRole('heading').map((h) => h.textContent)
+    expect(headings).toEqual(['Setup', 'Model and pictures'])
+    const advanced = screen.getByText('Advanced').closest('details')!
+    expect(advanced.open).toBe(false)
+    expect(within(advanced).getByLabelText('Sign-in token')).toBeTruthy()
+    expect(within(advanced).getByLabelText(/Path to claude\.exe/)).toBeTruthy()
+    // The chat's fields belong to the chat only.
+    expect(screen.queryByLabelText('Chat name')).toBeNull()
+    expect(screen.queryByText('How it works')).toBeNull()
+  })
+
+  it('shows the CLI status as ready, missing or needing sign-in', async () => {
+    setup()
+    const ready = await screen.findByText(/Claude Code 2\.1\.331 found/)
+    expect(ready.closest('.status')!.classList.contains('ok')).toBe(true)
+    cleanup()
+    resetAiCache()
+    ipc.cliInfo.mockResolvedValue({ found: true, path: 'C:\\bin\\claude.exe', version: '2.1.331', signedIn: false, authMethod: null, desktop: false })
+    setup()
+    const signedOut = await screen.findByText(/found, but not signed in/)
+    expect(signedOut.closest('.status')!.classList.contains('warning')).toBe(true)
+    cleanup()
+    resetAiCache()
+    ipc.cliInfo.mockResolvedValue(MISSING)
+    setup()
+    const missing = await screen.findByText(/Claude Code was not found/)
+    expect(missing.closest('.status')!.classList.contains('missing')).toBe(true)
   })
 })
 

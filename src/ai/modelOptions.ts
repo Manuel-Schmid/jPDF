@@ -22,7 +22,8 @@ const isAlias = (value: string) => !/\d/.test(value.replace(/\[.*\]$/, ''))
  * all carry digits, so there every model is a main entry, preceded by "CLI
  * default" (no `-m`), which offers the efforts of the CLI's default model.
  */
-export function groupModels(models: CliModel[], cli: CliKind): ModelGroups {
+export function groupModels(listed: CliModel[], cli: CliKind): ModelGroups {
+  const models = listed.map((x) => (x.description ? { ...x, description: withoutPrice(x.description) } : x))
   if (cli === 'codex') {
     // The fallback list already carries its own "CLI default": no second '' entry.
     if (models.some((x) => x.value === '')) return { main: models, more: [] }
@@ -32,6 +33,33 @@ export function groupModels(models: CliModel[], cli: CliKind): ModelGroups {
     return { main: [none, ...models], more: [] }
   }
   return { main: models.filter((x) => isAlias(x.value)), more: models.filter((x) => !isAlias(x.value)) }
+}
+
+/**
+ * A model description without its price: Claude Code's read e.g.
+ * "Opus 5.5 · Best for everyday, complex tasks · $4/$20 per Mtok". Explanations
+ * run on the user's subscription, so API prices only confuse; the parts are
+ * split on " · " and every part with a dollar amount is left out.
+ */
+export function withoutPrice(description: string): string {
+  return description
+    .split(' · ')
+    .filter((part) => !/\$\d/.test(part))
+    .join(' · ')
+}
+
+/**
+ * A model's line in the list: "Label — description", or the description alone
+ * when it already starts with the name ("Opus 5.5 · …" rather than
+ * "Opus — Opus 5.5 · …").
+ */
+export function optionText(m: { label: string; description: string }): string {
+  if (!m.description) return m.label
+  // "Default (recommended) — Use the default model (currently Opus 5.5)" says
+  // default twice: only the model it stands for is new.
+  const current = /\(currently ([^)]+)\)/.exec(m.description)
+  if (current && /default/i.test(m.label)) return `${m.label} — ${current[1]}`
+  return m.description.toLowerCase().startsWith(`${m.label.toLowerCase()} `) ? m.description : `${m.label} — ${m.description}`
 }
 
 /** Keeps a stored model the CLI no longer lists (retired, or typed by hand) selectable. */

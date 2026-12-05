@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CliModel } from '../../src/ai/cliIpc'
-import { FALLBACK, effortsFor, groupModels, picturesFor, withStored } from '../../src/ai/modelOptions'
+import { FALLBACK, effortsFor, groupModels, optionText, picturesFor, withoutPrice, withStored } from '../../src/ai/modelOptions'
 
 const m = (value: string, efforts: string[] = ['low', 'high'], isDefault = false): CliModel => ({
   value, label: value.toUpperCase(), description: '', efforts, isDefault, images: true,
@@ -24,6 +24,40 @@ describe('groupModels', () => {
     expect(g.more).toEqual([])
     expect(g.main.map((x) => x.value)).toEqual(['', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra'])
     expect(g.main[0]).toMatchObject({ label: 'CLI default', efforts: ['low', 'medium', 'max'] })
+  })
+})
+
+describe('withoutPrice', () => {
+  it.each([
+    ['Opus 5.5 · Best for everyday, complex tasks · $4/$20 per Mtok', 'Opus 5.5 · Best for everyday, complex tasks'],
+    ['Use the default model (currently Opus 5.5) · $4/$20 per Mtok', 'Use the default model (currently Opus 5.5)'],
+    [
+      'Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts over 100k)',
+      'Haiku 5.5 · Fastest for quick answers',
+    ],
+    ['Fable 5.2 · Most capable for your hardest and longest-running tasks', 'Fable 5.2 · Most capable for your hardest and longest-running tasks'],
+    ['$4/$20 per Mtok', ''],
+  ])('%s', (description, expected) => {
+    expect(withoutPrice(description)).toBe(expected)
+  })
+
+  it('groupModels shows the descriptions without prices', () => {
+    const priced = { ...m('opus'), description: 'Opus 5.5 · Most capable · $4/$20 per Mtok' }
+    expect(groupModels([priced], 'claude').main[0].description).toBe('Opus 5.5 · Most capable')
+  })
+})
+
+describe('optionText', () => {
+  it('names the model once', () => {
+    expect(optionText({ label: 'Opus', description: 'Opus 5.5 · Best for everyday, complex tasks' })).toBe('Opus 5.5 · Best for everyday, complex tasks')
+    // The default entry: only the model it stands for.
+    expect(optionText({ label: 'Default (recommended)', description: 'Use the default model (currently Opus 5.5)' })).toBe(
+      'Default (recommended) — Opus 5.5',
+    )
+    expect(optionText({ label: 'Default', description: 'Opus 5.5 · Best for everyday' })).toBe('Default — Opus 5.5 · Best for everyday')
+    expect(optionText({ label: 'claude-sonnet-4-6', description: '' })).toBe('claude-sonnet-4-6')
+    // Only a whole word: "Opus" is not the start of "Opusculum".
+    expect(optionText({ label: 'Opus', description: 'Opusculum' })).toBe('Opus — Opusculum')
   })
 })
 

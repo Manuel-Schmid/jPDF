@@ -170,17 +170,15 @@
   }
 </script>
 
-<div class="text intro">
-  <span class="label">Share your toolbar</span>
-  <span class="hint">
-    Copy your toolbar and colour palettes as a code or save them as a file to use them on another PC or send them to
-    someone. Paste a code or open a file below to see its tools and colours before using them.
-  </span>
-</div>
+<h4 class="settings-heading">Share your toolbar</h4>
+<p class="settings-heading-hint">
+  Copy your toolbar and colour palettes as a code or save them as a file to use them on another PC or send them to
+  someone. Paste a code or open a file below to see its tools and colours before using them.
+</p>
 <div class="share">
   <div class="buttons">
-    <button type="button" class="button" onclick={copy}>Copy toolbar code</button>
-    <button type="button" class="button" onclick={saveFile}>Save as file…</button>
+    <button type="button" class="settings-button" onclick={copy}>Copy toolbar code</button>
+    <button type="button" class="settings-button" onclick={saveFile}>Save as file…</button>
   </div>
   <div class="field">
     <textarea
@@ -194,7 +192,7 @@
       bind:this={textarea}
       {oninput}
     ></textarea>
-    <button type="button" class="button" onclick={openFile}>Open file…</button>
+    <button type="button" class="settings-button" onclick={openFile}>Open file…</button>
   </div>
   {#if shared}
     <ul class="preview" role="list" aria-label="Toolbar in the code">
@@ -209,7 +207,7 @@
     {#if palettes.length}
       <div class="palettes">
         {#each palettes as p (p.label)}
-          <span class="hint">{p.label}</span>
+          <span class="setting-hint">{p.label}</span>
           <ul class="colors" role="list" aria-label="{p.label} in the code">
             {#each p.colors as hex, i (i)}
               <li aria-label={hex} title={hex} style:background={hex}></li>
@@ -219,10 +217,10 @@
       </div>
     {/if}
     <div class="actions">
-      <button type="button" class="button primary" onclick={replace}>
+      <button type="button" class="settings-button primary" onclick={replace}>
         {palettes.length ? 'Replace my toolbar and colours' : 'Replace my toolbar'}
       </button>
-      <button type="button" class="button" onclick={clear}>Cancel</button>
+      <button type="button" class="settings-button" onclick={clear}>Cancel</button>
     </div>
   {:else if invalid}
     <p class="error" role="status">This isn’t a toolbar code</p>
@@ -230,27 +228,9 @@
 </div>
 
 <style>
-  .text {
-    display: grid;
-    gap: 3px;
-    min-width: 0;
-  }
-  /* Below the preset list: the separator the dialog draws between sections (`.row + .intro`). */
-  .intro {
-    margin-top: 6px;
-    padding: 16px 0 10px;
-    border-top: 1px solid var(--separator);
-  }
-  .label {
-    color: var(--text-strong);
-  }
-  .hint {
-    color: var(--text-muted);
-    font-size: var(--font-size-dialog-hint);
-    line-height: 1.4;
-  }
   .share {
     display: grid;
+    margin-top: 12px;
     gap: 10px;
     justify-items: start;
   }
@@ -332,21 +312,7 @@
     display: flex;
     gap: 8px;
   }
-  .button {
-    padding: 6px 14px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface-hover);
-    color: var(--text-strong);
-    font: inherit;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: background var(--transition), border-color var(--transition);
-  }
-  .button:hover {
-    border-color: var(--text-muted);
-  }
-  .button.primary {
+  .primary {
     border-color: var(--accent);
   }
   .error {

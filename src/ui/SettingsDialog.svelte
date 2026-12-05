@@ -34,6 +34,7 @@
   import { TOOL_PRESETS, matchesPreset, type ToolPreset } from '../core/settings/toolPresets'
   import { toasts } from './toasts.svelte'
   import Modal from './Modal.svelte'
+  import './settings.css'
   import Segmented from './Segmented.svelte'
   import type { PenButtonAction } from '../tools/rightClick'
 
@@ -203,10 +204,10 @@
       </header>
 
       {#if category === 'appearance'}
-        <div class="row">
-          <div class="text">
-            <span class="label">Theme</span>
-            <span class="hint">System follows the {isMac ? 'macOS' : 'Windows'} setting.</span>
+        <div class="setting">
+          <div class="setting-text">
+            <span class="setting-label">Theme</span>
+            <span class="setting-hint">System follows the {isMac ? 'macOS' : 'Windows'} setting.</span>
           </div>
           <Segmented
             label="Theme"
@@ -215,10 +216,10 @@
             onchange={(v) => store.setPreference('theme', v)}
           />
         </div>
-        <div class="row">
-          <div class="text">
-            <span class="label">Page colours</span>
-            <span class="hint">Inverts pages for night reading. The PDF isn't changed.</span>
+        <div class="setting">
+          <div class="setting-text">
+            <span class="setting-label">Page colours</span>
+            <span class="setting-hint">Inverts pages for night reading. The PDF isn't changed.</span>
           </div>
           <Segmented
             label="Page colours"
@@ -227,10 +228,10 @@
             onchange={(v) => store.setPreference('pageColors', v)}
           />
         </div>
-        <div class="row">
-          <div class="text">
-            <span class="label">Toolbar position</span>
-            <span class="hint">Where the tools sit around the page.</span>
+        <div class="setting">
+          <div class="setting-text">
+            <span class="setting-label">Toolbar position</span>
+            <span class="setting-hint">Where the tools sit around the page.</span>
           </div>
           <Segmented
             label="Toolbar position"
@@ -240,10 +241,10 @@
           />
         </div>
       {:else if category === 'files'}
-        <div class="row">
-          <div class="text">
-            <span class="label">Restore tabs on start</span>
-            <span class="hint">Reopens the files that were open when JuliePDF closed. After an update they always reopen.</span>
+        <div class="setting">
+          <div class="setting-text">
+            <span class="setting-label">Restore tabs on start</span>
+            <span class="setting-hint">Reopens the files that were open when JuliePDF closed. After an update they always reopen.</span>
           </div>
           <Segmented
             label="Restore tabs on start"
@@ -252,10 +253,10 @@
             onchange={(v) => store.setPreference('restoreTabs', v === 'on')}
           />
         </div>
-        <div class="row">
-          <div class="text">
-            <span class="label">Open files at</span>
-            <span class="hint">The page a file opens on.</span>
+        <div class="setting">
+          <div class="setting-text">
+            <span class="setting-label">Open files at</span>
+            <span class="setting-hint">The page a file opens on.</span>
           </div>
           <Segmented
             label="Open files at"
@@ -264,10 +265,10 @@
             onchange={(v) => store.setPreference('reopenAt', v)}
           />
         </div>
-        <div class="row">
-          <div class="text">
-            <span class="label">Recent files</span>
-            <span class="hint">
+        <div class="setting">
+          <div class="setting-text">
+            <span class="setting-label">Recent files</span>
+            <span class="setting-hint">
               {store.data.recent.length === 0
                 ? 'The list is empty.'
                 : `${store.data.recent.length} ${store.data.recent.length === 1 ? 'file' : 'files'} in the list.`}
@@ -275,7 +276,7 @@
           </div>
           <button
             type="button"
-            class="button"
+            class="settings-button"
             disabled={store.data.recent.length === 0}
             onclick={() => store.clearRecentFiles()}
           >
@@ -283,10 +284,11 @@
           </button>
         </div>
       {:else if category === 'toolbar'}
-        <div class="row">
-          <div class="text">
-            <span class="label">Draw with finger</span>
-            <span class="hint">Use one finger like a pen on a touchscreen. Two fingers still scroll and zoom.</span>
+        <h4 class="settings-heading">Pen and touch</h4>
+        <div class="setting">
+          <div class="setting-text">
+            <span class="setting-label">Draw with finger</span>
+            <span class="setting-hint">Use one finger like a pen on a touchscreen. Two fingers still scroll and zoom.</span>
           </div>
           <Segmented
             label="Draw with finger"
@@ -295,10 +297,10 @@
             onchange={(v) => store.setPreference('drawWithFinger', v === 'on')}
           />
         </div>
-        <div class="row">
-          <div class="text">
-            <span class="label">Pen side button</span>
-            <span class="hint">Hold it to erase or lasso with any tool. Auto works like the right mouse button.</span>
+        <div class="setting">
+          <div class="setting-text">
+            <span class="setting-label">Pen side button</span>
+            <span class="setting-hint">Hold it to erase or lasso with any tool. Auto works like the right mouse button.</span>
           </div>
           <Segmented
             label="Pen side button"
@@ -307,10 +309,10 @@
             onchange={(v) => store.setPreference('penSideButton', v)}
           />
         </div>
-        <div class="row">
-          <div class="text">
-            <span class="label">Pen eraser button</span>
-            <span class="hint">The eraser end, or a second button your pen reports as one.</span>
+        <div class="setting">
+          <div class="setting-text">
+            <span class="setting-label">Pen eraser button</span>
+            <span class="setting-hint">The eraser end, or a second button your pen reports as one.</span>
           </div>
           <Segmented
             label="Pen eraser button"
@@ -319,25 +321,24 @@
             onchange={(v) => store.setPreference('penEraserButton', v)}
           />
         </div>
-        <div class="text intro">
-          <span class="label" id="presets-label">Tool presets</span>
-          <span class="hint">Applying a preset replaces your toolbar. The notification lets you undo it.</span>
-        </div>
+        <h4 class="settings-heading" id="presets-label">Tool presets</h4>
+        <p class="settings-heading-hint">Applying a preset replaces your toolbar. The notification lets you undo it.</p>
         <div class="presets" role="group" aria-labelledby="presets-label">
           {#each TOOL_PRESETS as p (p.id)}
             <button type="button" class="preset" aria-pressed={p.id === current} onclick={() => apply(p)}>
+              <span class="name">{p.name}</span>
+              <span class="count">{p.toolbar.length} tools</span>
+              <!-- At the end, so the names line up with the labels above whether or not one is marked. -->
               <span class="mark" aria-hidden="true">
                 {#if p.id === current}<Check size={16} />{/if}
               </span>
-              <span class="name">{p.name}</span>
-              <span class="count">{p.toolbar.length} tools</span>
               <span class="description">{p.description}</span>
             </button>
           {/each}
         </div>
         <ToolbarCode {store} />
       {:else if category === 'colours'}
-        <p class="hint intro">The preset colours in the tool options. Click a colour to change it.</p>
+        <p class="settings-intro">The preset colours in the tool options. Click a colour to change it.</p>
         {#each palettes as p (p.key)}
           <PaletteEditor
             id="palette-{p.key}"
@@ -349,10 +350,10 @@
             onreset={() => resetPalette(p.key, p.label)}
           />
         {/each}
-        <div class="row">
-          <div class="text">
-            <span class="label">Marker look</span>
-            <span class="hint">{markerLookHint}</span>
+        <div class="setting">
+          <div class="setting-text">
+            <span class="setting-label">Marker look</span>
+            <span class="setting-hint">{markerLookHint}</span>
           </div>
           <Segmented
             label="Marker look"
@@ -372,21 +373,21 @@
           <AiSettingsPanel {store} />
         {/await}
       {:else}
-        <div class="row">
-          <div class="text">
-            <span class="label">Version</span>
-            <span class="hint">{updates?.version ? `JuliePDF ${updates.version}` : 'JuliePDF'}</span>
+        <div class="setting">
+          <div class="setting-text">
+            <span class="setting-label">Version</span>
+            <span class="setting-hint">{updates?.version ? `JuliePDF ${updates.version}` : 'JuliePDF'}</span>
           </div>
           {#if updates}
-            <button type="button" class="button" disabled={updates.checking} onclick={() => updates.check()}>
+            <button type="button" class="settings-button" disabled={updates.checking} onclick={() => updates.check()}>
               {updates.checking ? 'Checking…' : 'Check now'}
             </button>
           {/if}
         </div>
-        <div class="row">
-          <div class="text">
-            <span class="label">Check for updates</span>
-            <span class="hint">New versions come from GitHub and install only when you agree.</span>
+        <div class="setting">
+          <div class="setting-text">
+            <span class="setting-label">Check for updates</span>
+            <span class="setting-hint">New versions come from GitHub and install only when you agree.</span>
           </div>
           <Segmented
             label="Check for updates"
@@ -409,9 +410,12 @@
        (macOS) can count that as overflow and show a horizontal scrollbar. */
     width: 920px;
     max-width: 100%;
-    /* Fixed height: switching categories never resizes the dialog. */
-    height: 640px;
-    max-height: 100%;
+    /* Fixed height: switching categories never resizes the dialog. In a short
+       window it shrinks to fit (the backdrop's 24px padding and the card's
+       border on each side), so only the panel scrolls and the list stays put.
+       Not max-height: 100%: the Modal card's height is indefinite, so a
+       percentage never applies and the whole card scrolled instead. */
+    height: min(640px, calc(100vh - 50px));
     font-size: var(--font-size-dialog);
   }
   nav {
@@ -419,6 +423,8 @@
     flex-direction: column;
     gap: 14px;
     padding: 20px 10px;
+    /* Only a very short window makes the list itself scroll. */
+    overflow-y: auto;
     background: var(--bg-deep);
     border-right: 1px solid var(--border);
     border-radius: var(--radius-md) 0 0 var(--radius-md);
@@ -513,76 +519,21 @@
     background: var(--surface-hover);
     color: var(--text-strong);
   }
-  /* One setting: label and hint on the left, its control on the right. */
-  .row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 24px;
-    padding: 16px 0;
-  }
-  .row + .row,
-  .row + .intro,
-  .settings :global(.palette + .palette),
-  .settings :global(.palette + .row) {
-    border-top: 1px solid var(--separator);
-  }
-  .row > :global(:last-child) {
-    flex-shrink: 0;
-  }
-  /* The hint wraps instead of an option label. */
-  .row :global([role='radio']) {
-    white-space: nowrap;
-  }
-  .text {
-    display: grid;
-    gap: 3px;
-    min-width: 0;
-  }
-  .intro {
-    padding: 16px 0 10px;
-  }
-  p.intro {
-    margin: 0;
-    padding: 16px 0 0;
-  }
-  .label {
-    color: var(--text-strong);
-  }
-  .hint {
-    color: var(--text-muted);
-    font-size: var(--font-size-dialog-hint);
-    line-height: 1.4;
-  }
-  .button {
-    padding: 6px 14px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface-hover);
-    color: var(--text-strong);
-    font: inherit;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: background var(--transition), border-color var(--transition);
-  }
-  .button:hover:not(:disabled) {
-    border-color: var(--text-muted);
-  }
-  .button:disabled {
-    background: transparent;
-    color: var(--text-disabled);
-    cursor: default;
-  }
+  /* In a panel of their own, as the Shortcuts tab's groups. */
   .presets {
     display: grid;
     gap: 2px;
+    margin-top: 12px;
+    padding: 4px;
+    border-radius: var(--radius-md);
+    background: var(--bg);
   }
   .preset {
     display: grid;
-    grid-template-columns: 16px 1fr auto;
+    grid-template-columns: 1fr auto 16px;
     gap: 2px 12px;
     align-items: center;
-    padding: 10px 12px;
+    padding: 10px;
     border: 0;
     border-radius: var(--radius-sm);
     background: transparent;
@@ -600,6 +551,7 @@
     cursor: default;
   }
   .mark {
+    grid-column: 3;
     grid-row: 1 / span 2;
     display: grid;
     place-items: center;
@@ -609,7 +561,7 @@
     color: var(--text-strong);
   }
   .description {
-    grid-column: 2 / span 2;
+    grid-column: 1 / span 2;
     font-size: var(--font-size-dialog-hint);
     line-height: 1.4;
   }
