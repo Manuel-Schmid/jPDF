@@ -26,8 +26,9 @@
 </script>
 
 <div class="token">
-  <div class="row">
+  <div class="token-row">
     <input
+      class="settings-field"
       type="password"
       aria-label="Sign-in token"
       placeholder="Paste the token (sk-ant-…)"
@@ -36,7 +37,7 @@
       bind:value
       {onkeydown}
     />
-    <button type="button" class="button" disabled={!trimmed || odd} onclick={save}>Save</button>
+    <button type="button" class="settings-button" disabled={!trimmed || odd} onclick={save}>Save</button>
   </div>
   {#if odd}
     <span class="odd" role="alert">
@@ -52,47 +53,16 @@
     gap: 4px;
     min-width: 0;
   }
-  .row {
+  .token-row {
     display: flex;
     gap: 8px;
     min-width: 0;
   }
   input {
     flex: 1;
-    box-sizing: border-box;
-    min-width: 0;
-    height: 32px;
-    padding: 0 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--bg);
-    color: var(--text-strong);
-    font: inherit;
-  }
-  input:focus {
-    outline: none;
-    border-color: var(--accent);
   }
   .odd {
     color: var(--accent-text);
     font-size: var(--font-size-dialog-hint);
-  }
-  /* As Settings → AI's buttons. */
-  .button {
-    padding: 6px 14px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface-hover);
-    color: var(--text-strong);
-    font: inherit;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-  .button:hover:not(:disabled) {
-    border-color: var(--text-muted);
-  }
-  .button:disabled {
-    color: var(--text-disabled);
-    cursor: default;
   }
 </style>

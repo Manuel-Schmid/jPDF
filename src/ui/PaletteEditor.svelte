@@ -36,11 +36,11 @@
 
 <div class="palette">
   <div class="head">
-    <div class="text">
-      <span class="label" id="{id}-label">{label}</span>
-      <span class="hint">{hint}</span>
+    <div class="setting-text">
+      <span class="setting-label" id="{id}-label">{label}</span>
+      <span class="setting-hint">{hint}</span>
     </div>
-    <button type="button" class="button" disabled={isDefault} onclick={onreset}>Reset</button>
+    <button type="button" class="settings-button" disabled={isDefault} onclick={onreset}>Reset</button>
   </div>
   <div class="swatches" role="group" aria-labelledby="{id}-label">
     {#each colors as c, i (i)}
@@ -76,19 +76,6 @@
     justify-content: space-between;
     gap: 24px;
   }
-  .text {
-    display: grid;
-    gap: 3px;
-    min-width: 0;
-  }
-  .label {
-    color: var(--text-strong);
-  }
-  .hint {
-    color: var(--text-muted);
-    font-size: var(--font-size-dialog-hint);
-    line-height: 1.4;
-  }
   .swatches {
     display: flex;
     flex-wrap: wrap;
@@ -122,24 +109,5 @@
   }
   .editor {
     max-width: 260px;
-  }
-  .button {
-    padding: 6px 14px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface-hover);
-    color: var(--text-strong);
-    font: inherit;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: background var(--transition), border-color var(--transition);
-  }
-  .button:hover:not(:disabled) {
-    border-color: var(--text-muted);
-  }
-  .button:disabled {
-    background: transparent;
-    color: var(--text-disabled);
-    cursor: default;
   }
 </style>

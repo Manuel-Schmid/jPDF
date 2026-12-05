@@ -1,0 +1,117 @@
+/*
+ * The building blocks every Settings tab shares, so the tabs look alike and
+ * a change to one pattern reaches all of them. Scoped to the dialog
+ * (`.settings`, SettingsDialog.svelte); the class names carry a `setting`
+ * prefix so they never meet a component's own `.row` or `.button`.
+ *
+ * - `.settings-intro`: a sentence about the whole tab, under its title.
+ * - `.settings-heading`: a section's title (an h4); `.settings-heading-hint`
+ *   under it says what the section is for.
+ * - `.setting`: one setting, `.setting-text` (`.setting-label` over
+ *   `.setting-hint`) on the left and its control on the right. Settings in a
+ *   row are divided by a line.
+ * - `.settings-button`, `.settings-field` (input or select): the controls.
+ */
+
+.settings .settings-intro {
+  margin: 0;
+  padding: 8px 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-dialog-hint);
+  line-height: 1.4;
+}
+
+.settings .settings-heading {
+  margin: 0;
+  padding-top: 28px;
+  color: var(--text-strong);
+  font-size: var(--font-size-dialog);
+  font-weight: 600;
+}
+/* Right under the tab's title, the first heading needs less room. */
+.settings header + .settings-heading {
+  padding-top: 8px;
+}
+.settings .settings-heading-hint {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-dialog-hint);
+  line-height: 1.4;
+}
+/* A heading's first setting needs no line above it: the heading starts the group. */
+.settings .settings-heading + .setting,
+.settings .settings-heading-hint + .setting {
+  padding-top: 12px;
+}
+
+.settings .setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 16px 0;
+}
+.settings .setting + .setting,
+.settings .palette + .palette,
+.settings .palette + .setting {
+  border-top: 1px solid var(--separator);
+}
+/* The control keeps its size; the hint wraps instead. */
+.settings .setting > :last-child {
+  flex-shrink: 0;
+}
+.settings .setting [role='radio'] {
+  white-space: nowrap;
+}
+.settings .setting-text {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.settings .setting-label {
+  color: var(--text-strong);
+}
+.settings .setting-hint {
+  color: var(--text-muted);
+  font-size: var(--font-size-dialog-hint);
+  line-height: 1.4;
+}
+
+.settings .settings-button {
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-hover);
+  color: var(--text-strong);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--transition),
+    border-color var(--transition);
+}
+.settings .settings-button:hover:not(:disabled) {
+  border-color: var(--text-muted);
+}
+.settings .settings-button:disabled {
+  background: transparent;
+  color: var(--text-disabled);
+  cursor: default;
+}
+
+/* No width: each tab sizes its fields (a fixed column, or flex: 1 next to a button). */
+.settings .settings-field {
+  box-sizing: border-box;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text-strong);
+  font: inherit;
+}
+.settings .settings-field:focus {
+  outline: none;
+  border-color: var(--accent);
+}
