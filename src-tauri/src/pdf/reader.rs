@@ -123,12 +123,14 @@ fn map_annotation(doc: &Document, d: &Dictionary, common: Common) -> Option<Anno
                 Some(b"normal") => Some(Blend::Normal),
                 _ => None,
             };
+            let host_id = private.and_then(|p| text(doc, p, b"hostId")).filter(|s| !s.is_empty());
             Some(AnnotationDto::Highlight {
                 common,
                 quads,
                 color,
                 opacity,
                 blend,
+                host_id,
             })
         }
         b"Underline" | b"StrikeOut" => {
@@ -137,10 +139,11 @@ fn map_annotation(doc: &Document, d: &Dictionary, common: Common) -> Option<Anno
             if quads.is_empty() {
                 return None;
             }
+            let host_id = private.and_then(|p| text(doc, p, b"hostId")).filter(|s| !s.is_empty());
             Some(if subtype == b"Underline" {
-                AnnotationDto::Underline { common, quads, color }
+                AnnotationDto::Underline { common, quads, color, host_id }
             } else {
-                AnnotationDto::Strikeout { common, quads, color }
+                AnnotationDto::Strikeout { common, quads, color, host_id }
             })
         }
         b"FreeText" => {

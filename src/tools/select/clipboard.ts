@@ -7,6 +7,7 @@ import { annotationKinds } from '../../core/registry/annotationKinds'
 import type { PageFrame } from '../../core/registry/tools'
 import { addAnnotations, deleteAnnotations } from '../../core/session/commands'
 import { newId, type Annotation, type Point, type Rect } from '../../core/session/model'
+import { relinkCopies, withLinkedMarkup } from '../../core/session/linked'
 import { DUPLICATE_OFFSET, selectedAnnotations, type SelectionTarget } from './commands'
 import { toPdfRect } from './handles'
 
@@ -85,6 +86,7 @@ function fitShift(lo: number, hi: number, min: number, max: number, keep: 'lo' |
  * position shifted `steps` times by DUPLICATE_OFFSET (right and down on an
  * upright page), then moved together so the group stays on `pageRect` (PDF
  * space). A group larger than the page keeps its top-left corner on it.
+ * Markup pasted with its text box is linked to the box's copy (relinkCopies).
  */
 export function placePasted(
   items: readonly Annotation[],
@@ -99,13 +101,14 @@ export function placePasted(
   const b = boundsOf(shifted)
   const dx = fitShift(b[0], b[2], pageRect[0], pageRect[2], 'lo')
   const dy = fitShift(b[1], b[3], pageRect[1], pageRect[3], 'hi')
-  return shifted.map((a) => ({
+  const copies = shifted.map((a) => ({
     ...annotationKinds.get(a.kind).translate(a, dx, dy),
     id: newId(),
     page,
     sourceRef: null,
     modifiedAt,
   }))
+  return relinkCopies(items, copies)
 }
 
 /** What a copy writes to the system clipboard: the text of copied text boxes, else a label. */
@@ -241,7 +244,8 @@ function canCopy(t: ClipboardTarget | null): t is ClipboardTarget {
 }
 
 /**
- * Registers edit.copy (Ctrl+C), edit.cut (Ctrl+X: deletes the selection) and
+ * Registers edit.copy (Ctrl+C), edit.cut (Ctrl+X: deletes the selection, with
+ * the markup linked to its text boxes, and holds all of it) and
  * edit.paste (Ctrl+V). Copy and cut are off without a selection, so Ctrl+C
  * still copies selected page text then. Paste puts the copied annotations
  * where the select tool last clicked since the copy (their top-left corner,
@@ -275,7 +279,7 @@ export function registerClipboardCommands(
       run: () => {
         const t = active()
         if (!canCopy(t)) return
-        const list = selectedAnnotations(t)
+        const list = withLinkedMarkup(t.session.store, selectedAnnotations(t))
         clip.copy(list, t.session.id, true, system)
         t.state.selection = []
         t.session.history.execute({ ...deleteAnnotations(list), label: 'Cut annotations' })

@@ -47,6 +47,7 @@ fn highlight(id: &str, page: u32) -> AnnotationDto {
         color: [1.0, 0.922, 0.231],
         opacity: 0.4,
         blend: None,
+        host_id: None,
     }
 }
 
@@ -388,8 +389,14 @@ fn underline_and_strikeout_roundtrip() {
         common: Common { id: "u".into(), ..base.clone() },
         quads: quads.clone(),
         color: [0.118, 0.533, 0.898],
+        host_id: None,
     };
-    let s = AnnotationDto::Strikeout { common: Common { id: "s".into(), ..base }, quads, color: [1.0, 0.0, 0.0] };
+    let s = AnnotationDto::Strikeout {
+        common: Common { id: "s".into(), ..base },
+        quads,
+        color: [1.0, 0.0, 0.0],
+        host_id: None,
+    };
     let (out, refs) = write(&orig, &[u.clone(), s.clone()], &[]);
     let got = read_annotations(&out).unwrap();
     assert_eq!(got, vec![with_ref(u, &refs["u"]), with_ref(s, &refs["s"])]);
@@ -409,6 +416,52 @@ fn underline_and_strikeout_roundtrip() {
         assert!(content.contains(band), "{subtype}: {content}");
         assert!(content.ends_with("h\nf\nQ\n"), "{content}");
     }
+}
+
+/// Markup made on a text box's text keeps its link to the box (`hostId` in
+/// the private dictionary, never `/IRT`, which other viewers show as a
+/// reply); markup of page text writes no link.
+#[test]
+fn text_box_markup_link_roundtrip() {
+    let orig = fixtures::simple_pdf(1);
+    let quads = vec![[72.0, 730.0, 150.0, 730.0, 72.0, 716.0, 150.0, 716.0]];
+    let base = common(&ink("x", 0, [0.0; 3])).clone();
+    let box_ = freetext("box", 0, "Hello", None);
+    let mut h = highlight("h", 0);
+    if let AnnotationDto::Highlight { host_id, .. } = &mut h {
+        *host_id = Some("box".into());
+    }
+    let u = AnnotationDto::Underline {
+        common: Common { id: "u".into(), ..base.clone() },
+        quads: quads.clone(),
+        color: [0.0, 0.0, 1.0],
+        host_id: Some("box".into()),
+    };
+    let s = AnnotationDto::Strikeout {
+        common: Common { id: "s".into(), ..base },
+        quads,
+        color: [1.0, 0.0, 0.0],
+        host_id: Some("box".into()),
+    };
+    let plain = highlight("plain", 0);
+    let list = [box_, h.clone(), u.clone(), s.clone(), plain.clone()];
+    let (out, refs) = write(&orig, &list, &[]);
+    let got = read_annotations(&out).unwrap();
+    let find = |id: &str| got.iter().find(|a| common(a).id == id).unwrap().clone();
+    assert_eq!(find("h"), with_ref(h, &refs["h"]));
+    assert_eq!(find("u"), with_ref(u, &refs["u"]));
+    assert_eq!(find("s"), with_ref(s, &refs["s"]));
+    assert_eq!(find("plain"), with_ref(plain, &refs["plain"]));
+
+    let doc = Document::load_mem(&out).unwrap();
+    for id in ["h", "u", "s"] {
+        let annot = annot_dict(&doc, &refs[id]);
+        assert!(annot.get(b"IRT").is_err(), "{id}: no /IRT");
+        let private = annot.get(b"JuliePDF").unwrap().as_dict().unwrap();
+        assert!(private.get(b"hostId").is_ok(), "{id}: hostId");
+    }
+    let private = annot_dict(&doc, &refs["plain"]).get(b"JuliePDF").unwrap().as_dict().unwrap();
+    assert!(private.get(b"hostId").is_err(), "page text markup has no link");
 }
 
 /// The `/Fm0` form an ink or highlight appearance paints: an isolated

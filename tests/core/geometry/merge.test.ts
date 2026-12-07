@@ -276,3 +276,16 @@ describe('cutQuadGroups', () => {
     expect(cutQuadGroups([line1, skew, line3], [q(5, 6, 34, 36)])).toEqual([[line1], [line3]])
   })
 })
+
+describe('text markup on text boxes (hostId)', () => {
+  it('never matches markup of another box or of the page text', () => {
+    const a = hl('a', [q(10, 50, 100, 110)], { hostId: 'box1' })
+    expect(sameStyle(a, hl('b', [], { hostId: 'box1' }))).toBe(true)
+    expect(sameStyle(a, hl('c', [], { hostId: 'box2' }))).toBe(false)
+    expect(sameStyle(a, hl('d', []))).toBe(false)
+    const page = hl('page', [q(40, 90, 100, 110)])
+    const other = hl('other', [q(40, 90, 100, 110)], { hostId: 'box2' })
+    const same = hl('same', [q(40, 90, 100, 110)], { hostId: 'box1' })
+    expect(findMergeableTextMarkup([page, other, same], a).map((x) => x.id)).toEqual(['same'])
+  })
+})

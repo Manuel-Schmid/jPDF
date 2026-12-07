@@ -156,3 +156,40 @@ describe('text markup on the real glyph positions', () => {
     expect(xExtent(quads)).toEqual([0, 330])
   })
 })
+
+describe('text markup on a layer of text boxes', () => {
+  it('makes one annotation per box, linked to it (hostId), with unique ids', () => {
+    const el = document.createElement('div')
+    const boxes = ['b1', 'b2'].map((id, i) => {
+      const b = document.createElement('div')
+      b.dataset.boxId = id
+      b.append(span('Hello', i * 100))
+      el.append(b)
+      return b
+    })
+    document.body.append(el)
+    const info: TextLayerPage = { page: 3, toPdf, freeText: true }
+    const range = rangeOver(boxes[0].firstChild!.firstChild!, 0, 5, boxes[1].firstChild!.firstChild!)
+    const out = markupFromSelection(
+      { rangeCount: 1, getRangeAt: () => range },
+      (page, quads) => ({ id: `p${page}`, page, quads }) as never,
+      [[el, info]],
+    ) as unknown as { id: string; page: number; hostId: string; quads: Quad[] }[]
+    expect(out.map((m) => [m.id, m.page, m.hostId])).toEqual([['p3', 3, 'b1'], ['p3-b2', 3, 'b2']])
+    expect(xExtent(out[0].quads)).toEqual([0, 50])
+    expect(xExtent(out[1].quads)).toEqual([100, 150])
+  })
+
+  it('links nothing on a page text layer', () => {
+    const el = document.createElement('div')
+    const s = span('Hello', 0)
+    el.append(s)
+    document.body.append(el)
+    const out = markupFromSelection(
+      { rangeCount: 1, getRangeAt: () => rangeOver(s.firstChild!, 0, 5) },
+      (page, quads) => ({ page, quads }) as never,
+      [[el, { page: 0, toPdf }]],
+    )
+    expect(out[0]).not.toHaveProperty('hostId')
+  })
+})
