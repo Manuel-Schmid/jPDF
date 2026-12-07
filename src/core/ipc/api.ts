@@ -30,6 +30,16 @@ export function openPdf(path: string): Promise<ArrayBuffer> {
   return invoke<ArrayBuffer>('open_pdf', { path })
 }
 
+/** Creates a minimal empty one-page A4 PDF in a temp file and returns its path. */
+export function createBlankPdf(): Promise<string> {
+  return invoke<string>('create_blank_pdf')
+}
+
+/** Removes a backend-tracked temp PDF created by `createBlankPdf`. */
+export function removeBlankPdf(path: string): Promise<void> {
+  return invoke<void>('remove_blank_pdf', { path })
+}
+
 /**
  * Keeps a snapshot of the file at `path` in the backend for pasting its
  * pages into other documents (see pageSources); returns its id.

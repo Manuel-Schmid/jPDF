@@ -1,5 +1,8 @@
 <script lang="ts">
+  import FilePlus from '@lucide/svelte/icons/file-plus'
   import { untrack } from 'svelte'
+  import { commands } from '../core/registry/commands'
+  import { shortcutHint } from '../core/registry/shortcuts'
   import { notOpen } from '../core/settings/recentFiles'
   import { settings } from '../core/settings/settings.svelte'
   import { flyoutPosition } from '../toolbar/placement'
@@ -17,8 +20,15 @@
 
   let el: HTMLDivElement
 
+  const newKeys = $derived(shortcutHint('file.new'))
+
   /** Fixed when the menu opens: opening a file reorders the recent files. */
-  const listed = untrack(() => notOpen(settings.data.recent, tabs.sessions.map((s) => s.path)))
+  const listed = untrack(() =>
+    notOpen(
+      settings.data.recent,
+      tabs.sessions.filter((s) => !s.untitled).map((s) => s.path),
+    ),
+  )
   /** Without the ones removed since, or found to be gone. */
   const files = $derived.by(() => {
     const left = new Set(settings.data.recent.map((f) => f.path.toLowerCase()))
@@ -60,6 +70,19 @@
   onkeydown={onKeydown}
   use:dismissable={{ onclose, ignore: [anchor], escape }}
 >
+  <button
+    type="button"
+    class="new-pdf"
+    onclick={() => {
+      onclose()
+      void commands.execute('file.new')
+    }}
+  >
+    <FilePlus size={16} />
+    <span class="new-label">New PDF</span>
+    {#if newKeys}<kbd>{newKeys}</kbd>{/if}
+  </button>
+  <hr />
   <h2>Recent files</h2>
   {#if files.length > 0}
     <RecentFileList
@@ -88,6 +111,40 @@
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-soft);
     outline: none;
+  }
+  .new-pdf {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background var(--transition);
+  }
+  .new-pdf:hover,
+  .new-pdf:focus-visible {
+    background: var(--surface-hover);
+  }
+  .new-label {
+    flex: 1;
+    color: var(--text-strong);
+    font-weight: 500;
+  }
+  .new-pdf kbd {
+    font: inherit;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  hr {
+    margin: 6px 0;
+    border: 0;
+    border-top: 1px solid var(--border);
   }
   h2 {
     margin: 4px 0 6px 10px;

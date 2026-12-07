@@ -26,7 +26,22 @@ export class TabsStore {
 
   findByPath(path: string): DocumentSession | undefined {
     const key = path.toLowerCase()
-    return this.sessions.find((x) => x.path.toLowerCase() === key)
+    return this.sessions.find((x) => !x.untitled && x.path.toLowerCase() === key)
+  }
+
+  /** First untitled tab with no edits yet, so New PDF can focus it instead of opening duplicates. */
+  findEmptyUntitled(): DocumentSession | undefined {
+    return this.sessions.find((s) => s.untitled && !s.hasChanges)
+  }
+
+  /** Next free untitled tab name: "Untitled", "Untitled 2", "Untitled 3", … */
+  nextUntitledTitle(): string {
+    const used = new Set(this.sessions.map((s) => s.fileName))
+    if (!used.has('Untitled')) return 'Untitled'
+    for (let i = 2; ; i++) {
+      const candidate = `Untitled ${i}`
+      if (!used.has(candidate)) return candidate
+    }
   }
 
   /**

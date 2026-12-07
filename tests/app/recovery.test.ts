@@ -296,6 +296,25 @@ describe('RecoveryWriter', () => {
     expect(ipc.deleteRecovery).toHaveBeenCalledWith(s.id)
     stop()
   })
+
+  it('snapshots edited untitled sessions with their title and skips fileStamp', async () => {
+    const timers = manualTimers()
+    const ipc = fakeIpc()
+    const w = new RecoveryWriter(ipc, () => false, timers)
+    const s = Object.assign(fakeSession([], 'C:\\temp\\juliepdf-new-1.pdf'), {
+      untitled: true,
+      fileName: 'Untitled 2',
+    })
+    s.history.execute(addAnnotations([ink('u1')]))
+    w.changed(s)
+    timers.run()
+    await settle()
+    expect(ipc.fileStamp).not.toHaveBeenCalled()
+    expect(ipc.writeRecovery).toHaveBeenCalledOnce()
+    const [, snap] = ipc.writeRecovery.mock.calls[0]
+    expect(snap.untitled).toBe('Untitled 2')
+    expect(snap.file).toBeNull()
+  })
 })
 
 function snapshotOf(over: Partial<RecoverySnapshot>): RecoverySnapshot {
@@ -458,5 +477,28 @@ describe('restoreRecovered', () => {
     await restoreRecovered(d)
     expect(d.remove.mock.calls.map((c) => (c as unknown[])[0])).toEqual(['bad', 'good'])
     expect(session.store.get('new')).toBeTruthy()
+  })
+
+  it('restores an untitled snapshot into a fresh blank tab without stamping the temp path', async () => {
+    const untitledSession = fakeSession([], 'C:\\temp\\fresh-blank.pdf', 1)
+    const openUntitled = vi.fn(async () => untitledSession)
+    const { d } = deps({
+      list: vi.fn(async () => [
+        {
+          id: 'snap-untitled',
+          snapshot: snapshotOf({ path: 'C:\\temp\\gone.pdf', untitled: 'Untitled 2', file: null, upserts: [ink('sketch')] }),
+        },
+      ]),
+      openUntitled,
+    })
+    await restoreRecovered(d)
+    expect(d.stamp).not.toHaveBeenCalled()
+    expect(d.ask).toHaveBeenCalledWith('Untitled 2', false)
+    expect(openUntitled).toHaveBeenCalledExactlyOnceWith('Untitled 2')
+    expect(d.open).not.toHaveBeenCalled()
+    expect(untitledSession.store.get('sketch')).toBeTruthy()
+    expect(untitledSession.dirty).toBe(true)
+    expect(d.flush).toHaveBeenCalledWith(untitledSession)
+    expect(d.remove).toHaveBeenCalledWith('snap-untitled')
   })
 })

@@ -46,10 +46,10 @@ export function tabMenuItems(tabs: TabsStore, id: string, reveal: TabMenuReveal)
         ]
       : []
   const files: MenuItem[] = [
-    ...onFile('Save', reveal.save, !session?.hasChanges),
+    ...onFile('Save', reveal.save, !session || (!session.hasChanges && !session.untitled)),
     ...onFile('Save as…', reveal.saveAs),
     ...onFile('Print…', reveal.print),
-    ...onFile(`Reveal in ${reveal.folder}`, (s) => reveal.reveal(s.path)),
+    ...onFile(`Reveal in ${reveal.folder}`, (s) => reveal.reveal(s.path), !session || session.untitled),
   ]
   files[0].separatorBefore = true
   return [

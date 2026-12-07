@@ -7,6 +7,7 @@ import { bindShortcut } from '../core/registry/shortcuts'
 
 /** What the app-level commands do; App supplies them. */
 export interface AppCommandActions {
+  newPdf(): void
   open(): void
   settings(): void
   /** Settings, opened on the Shortcuts category. */
@@ -19,7 +20,7 @@ export interface AppCommandActions {
 }
 
 /**
- * Registers the app's own commands: open, settings, shortcuts, the tab
+ * Registers the app's own commands: newPdf, open, settings, shortcuts, the tab
  * commands and the thumbnail sidebar. `view.thumbnails` is registered here
  * but bound by App after the selection commands, so Ctrl+B makes selected
  * text boxes bold first (see TEXT_STYLE_COMMANDS). Returns the disposer.
@@ -34,6 +35,8 @@ export function registerAppCommands(
     bindShortcut(keybindings, id),
   ]
   const disposers = [
+    commands.register({ id: 'file.new', title: 'New PDF', run: a.newPdf }),
+    bindShortcut(keybindings, 'file.new'),
     commands.register({ id: 'file.open', title: 'Open PDF…', run: a.open }),
     bindShortcut(keybindings, 'file.open'),
     commands.register({ id: 'app.settings', title: 'Settings', run: a.settings }),
