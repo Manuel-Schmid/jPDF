@@ -145,8 +145,8 @@
   import { clientToPdf as mapClientToPdf } from './viewerMath'
   import TextEditor from '../../annotations/freetext/Editor.svelte'
   import {
-    frameBounds, frameCentre, grabAt, HANDLE_PILL, HANDLE_PILL_WIDTH, HANDLE_RADIUS, HANDLE_TOLERANCE_PX, handlePoint, handlesFor,
-    inRect, isCorner, isRotatable, ROTATE_CURSOR, ROTATE_RADIUS, rotateHandlePoint, selectionFrame, toScreenRect, type Grab, type Handle,
+    frameBounds, frameCentre, grabAt, HANDLE_PILL, HANDLE_PILL_WIDTH, HANDLE_RADIUS, HANDLE_TOLERANCE_PX, handlesFor,
+    inRect, isCorner, isRotatable, ROTATE_CURSOR, ROTATE_RADIUS, rotateHandlePoint, screenPage, selectionFrame, shownHandlePoint, toScreenRect, type Grab, type Handle,
     type ScreenFrame,
   } from '../../tools/select/handles'
   import { eraserCursor as cursorOfEraser, eraserTool } from '../../tools/eraser'
@@ -842,8 +842,9 @@
 
   /** The selection's resize or rotate handle at `p` (viewport px), if any. */
   function handleUnder(p: Point): Grab | null {
-    if (selected) return grabAt(selected.frame, p, HANDLE_TOLERANCE_PX, selected.handles, selected.rotatable, HANDLE_PILL)
-    if (group?.rotatable) return grabAt(group.frame, p, HANDLE_TOLERANCE_PX, [], true)
+    const page = vp ? screenPage(vp) : undefined
+    if (selected) return grabAt(selected.frame, p, HANDLE_TOLERANCE_PX, selected.handles, selected.rotatable, HANDLE_PILL, page)
+    if (group?.rotatable) return grabAt(group.frame, p, HANDLE_TOLERANCE_PX, [], true, 0, page)
     return null
   }
 
@@ -1071,7 +1072,7 @@
         <g transform={group.frame.angle ? `rotate(${-group.frame.angle} ${cx} ${cy})` : undefined}>
           <rect class="selection-box" x={r[0]} y={r[1]} width={r[2] - r[0]} height={r[3] - r[1]} />
           {#if group.rotatable && !group.moving}
-            {@render rotateHandle(group.frame)}
+            {@render rotateHandle(group.frame, screenPage(vp))}
           {/if}
         </g>
       </g>
@@ -1094,10 +1095,11 @@
       <g class="selection" transform={selected.frame.angle ? `rotate(${-selected.frame.angle} ${cx} ${cy})` : undefined}>
         <rect class="selection-box" x={r[0]} y={r[1]} width={r[2] - r[0]} height={r[3] - r[1]} />
         {#if selected.rotatable}
-          {@render rotateHandle(selected.frame)}
+          {@render rotateHandle(selected.frame, screenPage(vp))}
         {/if}
         {#each selected.handles as h (h)}
-          {@const [hx, hy] = handlePoint(r, h)}
+          <!-- Kept inside the page when the box reaches its edge, which would cut it off. -->
+          {@const [hx, hy] = shownHandlePoint(selected.frame, h, screenPage(vp))}
           {#if isCorner(h)}
             <circle class="handle" class:hover={hoverHandle === h} data-handle={h} cx={hx} cy={hy} r={HANDLE_RADIUS} />
           {:else}
@@ -1121,9 +1123,9 @@
     {/if}
   {/if}
 </svg>
-{#snippet rotateHandle(f: ScreenFrame)}
+{#snippet rotateHandle(f: ScreenFrame, page: Rect)}
   <!-- A circle on a stem from the middle of the bottom (or top) edge, away from the selection bar. -->
-  {@const { at: [hx, hy], from: [, ey] } = rotateHandlePoint(f)}
+  {@const { at: [hx, hy], from: [, ey] } = rotateHandlePoint(f, page)}
   <line class="rotate-stem" x1={hx} y1={ey} x2={hx} y2={hy + (hy > ey ? -ROTATE_RADIUS : ROTATE_RADIUS)} />
   <circle class="handle" class:hover={hoverHandle === 'rotate'} data-handle="rotate" cx={hx} cy={hy} r={ROTATE_RADIUS} />
 {/snippet}

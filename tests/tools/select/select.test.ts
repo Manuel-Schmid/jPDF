@@ -231,10 +231,10 @@ describe('select tool', () => {
 
   it('dragging a text box e handle changes its width, re-wraps lines and fits the height', () => {
     const text = 'the quick brown fox jumps'
-    const t = setup([box('a', [10, 70, 210, 90], text)])
+    const t = setup([box('a', [10, 70, 190, 90], text)])
     t.click([50, 80]) // select
-    // e handle in the middle of the right edge; drag it 120pt left.
-    t.drag([210, 80], [90, 80])
+    // e handle in the middle of the right edge; drag it 100pt left.
+    t.drag([190, 80], [90, 80])
     const a = t.store.get('a') as FreeTextAnnotation
     const lines = layoutLines(text, 10, 80)
     expect(lines.length).toBeGreaterThan(1)
@@ -333,13 +333,25 @@ describe('select tool', () => {
     // Page is 200 pt wide; the image reaches 20 pt past the right edge.
     const t = setup([{ ...base, id: 'im', kind: 'image', rect: [180, 20, 220, 40], image: { width: 4, height: 2, png: 'AA==' } } as ImageAnnotation])
     t.click([190, 30])
-    // ne corner (220, 40) dragged up: the pointer is clamped to the page edge.
-    t.drag([220, 40], [230, 50])
+    // The ne corner (220, 40) is off the page: its handle is drawn just inside the
+    // edge (x 200 - 4.5 / 2 pt). Dragged up and out, the pointer is clamped to the page edge.
+    t.drag([197.75, 40], [230, 50])
     const r = (t.store.get('im') as ImageAnnotation).rect
     expect(r[0]).toBe(180)
     expect(r[1]).toBe(20)
     expect(r[2] - r[0]).toBeGreaterThanOrEqual(40)
     expect((r[2] - r[0]) / (r[3] - r[1])).toBeCloseTo(2)
+  })
+
+  it('a text box reaching past the page edge is resized with its handle drawn inside the page (#357)', () => {
+    // 20pt past the right edge of the 200pt page; the e handle is drawn at x 200 - 3 / 2 pt.
+    const t = setup([box('a', [100, 70, 220, 90], 'the quick brown fox jumps')])
+    t.click([150, 80])
+    t.drag([198.5, 80], [178.5, 80])
+    const a = t.store.get('a') as FreeTextAnnotation
+    expect(a.rect[0]).toBeCloseTo(100)
+    // The real edge moved by the pointer's travel: 220 - 20.
+    expect(a.rect[2]).toBeCloseTo(200)
   })
 
   it('an image edge handle stretches it freely', () => {
