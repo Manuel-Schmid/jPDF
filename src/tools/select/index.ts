@@ -8,7 +8,7 @@ import type { Annotation, Point, Rect } from '../../core/session/model'
 import { isEditable } from '../../core/session/model'
 import { createTextEditing, resizeFreeText } from '../text/editing'
 import {
-  frameCentre, grabAt, grabCursor, HANDLE_PILL, HANDLE_TOLERANCE_PX, handlesFor, inRect, intoFrame, isRotatable, keepAspect,
+  frameCentre, grabAt, grabCursor, HANDLE_PILL, HANDLE_TOLERANCE_PX, handlesFor, inRect, intoFrame, isRotatable, keepAspect, screenPage,
   resizeRect, selectionFrame, toPdfRect, turnAngle, unturnedBounds, type Grab, type Handle, type ScreenFrame,
 } from './handles'
 import { reanchorShift } from '../../core/geometry/rotation'
@@ -175,7 +175,7 @@ export function createSelectHandler(
     const p = screenOf(e)
     const frame = sel && selectionFrame(sel, e.vp)
     if (sel && frame) {
-      const handle = grabAt(frame, p, HANDLE_TOLERANCE_PX, handlesFor(sel), isRotatable(sel), HANDLE_PILL)
+      const handle = grabAt(frame, p, HANDLE_TOLERANCE_PX, handlesFor(sel), isRotatable(sel), HANDLE_PILL, screenPage(e.vp))
       if (handle) return { a: sel, handle, frame }
     }
     const hit = hitAt(e)
