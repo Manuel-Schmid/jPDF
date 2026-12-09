@@ -1,6 +1,23 @@
 import { describe, expect, it } from 'vitest'
 import '../../../src/annotations'
-import { frameBounds, grabAt, grabCursor, handleAt, intoFrame, keepAspect, outOfFrame, resizeRect, ROTATE_CURSOR } from '../../../src/tools/select/handles'
+import {
+  frameBounds,
+  grabAt,
+  grabCursor,
+  HANDLE_PILL,
+  HANDLE_PILL_WIDTH,
+  HANDLE_RADIUS,
+  handleAt,
+  intoFrame,
+  keepAspect,
+  outOfFrame,
+  resizeRect,
+  ROTATE_CURSOR,
+  ROTATE_RADIUS,
+  rotateHandlePoint,
+  shownHandlePoint,
+  type ScreenFrame,
+} from '../../../src/tools/select/handles'
 
 // Screen-space rects: [left, top, right, bottom], y down.
 describe('keepAspect', () => {
@@ -100,5 +117,91 @@ describe('turned selection frames', () => {
     expect(grabCursor('ne', 90)).toBe('nwse-resize')
     expect(grabCursor('n', 40)).toBe('nwse-resize')
     expect(grabCursor('rotate', 30)).toBe(ROTATE_CURSOR)
+  })
+})
+
+describe('handles at the page edge (#357)', () => {
+  // A 600 x 400 page on screen.
+  const page: [number, number, number, number] = [0, 0, 600, 400]
+  const frame = (rect: [number, number, number, number], angle = 0): ScreenFrame => ({ rect, angle })
+  const WIDTH = ['e', 'w'] as const
+
+  it('stay where they are for a box inside the page', () => {
+    const f = frame([100, 100, 300, 200])
+    expect(shownHandlePoint(f, 'e', page)).toEqual([300, 150])
+    expect(shownHandlePoint(f, 'nw', page)).toEqual([100, 100])
+    expect(rotateHandlePoint(f, page)).toEqual(rotateHandlePoint(f))
+  })
+
+  it('a text box touching the right edge shows its whole east pill on the page, and grabs it there', () => {
+    const f = frame([400, 100, 600, 130])
+    const [x, y] = shownHandlePoint(f, 'e', page)
+    expect(x).toBe(600 - HANDLE_PILL_WIDTH / 2)
+    expect(y).toBe(115)
+    expect(grabAt(f, [x, y], 6, WIDTH, false, HANDLE_PILL, page)).toBe('e')
+  })
+
+  it('a text box reaching past the right edge keeps a grabbable east handle inside the page', () => {
+    const f = frame([450, 100, 700, 130])
+    const [x] = shownHandlePoint(f, 'e', page)
+    expect(x).toBe(600 - HANDLE_PILL_WIDTH / 2)
+    expect(grabAt(f, [598, 115], 6, WIDTH, false, HANDLE_PILL, page)).toBe('e')
+    // Without the page, the handle is off the page, where no press can reach it.
+    expect(grabAt(f, [598, 115], 6, WIDTH, false, HANDLE_PILL)).toBeNull()
+  })
+
+  it('the same on the left edge', () => {
+    const f = frame([-80, 100, 200, 130])
+    expect(shownHandlePoint(f, 'w', page)[0]).toBe(HANDLE_PILL_WIDTH / 2)
+    expect(grabAt(f, [2, 115], 6, WIDTH, false, HANDLE_PILL, page)).toBe('w')
+  })
+
+  it('top and bottom edges and corners of a box larger than the page are kept inside it', () => {
+    const f = frame([-50, -50, 650, 450])
+    expect(shownHandlePoint(f, 'n', page)).toEqual([300, HANDLE_PILL_WIDTH / 2])
+    expect(shownHandlePoint(f, 's', page)).toEqual([300, 400 - HANDLE_PILL_WIDTH / 2])
+    expect(shownHandlePoint(f, 'se', page)).toEqual([600 - HANDLE_RADIUS, 400 - HANDLE_RADIUS])
+    expect(grabAt(f, [3, 3], 6, ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'], false, HANDLE_PILL, page)).toBe('nw')
+  })
+
+  it('an edge pill near a page corner stays whole along its edge too', () => {
+    // The east edge runs off the bottom: the pill is pulled up by half its length.
+    const f = frame([400, 380, 620, 460])
+    expect(shownHandlePoint(f, 'e', page)).toEqual([600 - HANDLE_PILL_WIDTH / 2, 400 - HANDLE_PILL / 2])
+  })
+
+  it('the rotate handle stays on its side, just inside the page, when it would be off it', () => {
+    // A box near the top: the bar goes below, the handle above, past the page's top edge.
+    const f = frame([200, 10, 300, 100])
+    expect(rotateHandlePoint(f, page)).toEqual({ at: [250, ROTATE_RADIUS], from: [250, 10] })
+  })
+
+  it('kept on the box, the rotate handle moves beside the edge pill, and both can be grabbed', () => {
+    // A box at the bottom edge: the bar goes above, the handle would hang below the page.
+    const f = frame([200, 300, 300, 400])
+    const { at, from } = rotateHandlePoint(f, page)
+    expect(at[1]).toBe(400 - ROTATE_RADIUS)
+    expect(at[0]).toBeGreaterThan(250 + HANDLE_PILL / 2 + ROTATE_RADIUS)
+    expect(from).toEqual(at)
+    const all = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const
+    expect(grabAt(f, at, 6, all, true, HANDLE_PILL, page)).toBe('rotate')
+    expect(grabAt(f, shownHandlePoint(f, 's', page), 6, all, true, HANDLE_PILL, page)).toBe('s')
+  })
+
+  it('the rotate handle stays on the page when the box is taller than the page', () => {
+    const f = frame([200, -30, 300, 430])
+    const { at } = rotateHandlePoint(f, page)
+    expect(at[1]).toBeGreaterThanOrEqual(ROTATE_RADIUS)
+    expect(at[1]).toBeLessThanOrEqual(400 - ROTATE_RADIUS)
+  })
+
+  it('a turned box keeps its handles on the page, in its own frame', () => {
+    const f = frame([500, 100, 700, 140], 90)
+    const p = shownHandlePoint(f, 'e', page)
+    const [sx, sy] = outOfFrame(f, p)
+    expect(sx).toBeGreaterThanOrEqual(HANDLE_PILL / 2 - 1e-9)
+    expect(sx).toBeLessThanOrEqual(600 - HANDLE_PILL / 2 + 1e-9)
+    expect(sy).toBeGreaterThanOrEqual(HANDLE_PILL / 2 - 1e-9)
+    expect(grabAt(f, [sx, sy], 6, WIDTH, false, HANDLE_PILL, page)).toBe('e')
   })
 })

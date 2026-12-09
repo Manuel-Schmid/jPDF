@@ -115,6 +115,7 @@ export function keepAspect(box: Rect, r: Rect, h: Handle, bounds: Rect, minSize:
  * both axes (the nearest when several are), among `allowed`; null if none.
  * Edge handles reach `edgeLength / 2` along their edge when that is more
  * (a long pill grabs over its whole length). Units are those of `r` and `p`.
+ * `at` places the handles (default: on the edges of `r`, see handlePoint).
  */
 export function handleAt(
   r: Rect,
@@ -122,12 +123,13 @@ export function handleAt(
   tolerancePt: number,
   allowed: readonly Handle[] = ALL_HANDLES,
   edgeLength = 0,
+  at: (h: Handle) => Point = (h) => handlePoint(r, h),
 ): Handle | null {
   let best: Handle | null = null
   let bestDist = Infinity
   const along = Math.max(tolerancePt, edgeLength / 2)
   for (const h of allowed) {
-    const [hx, hy] = handlePoint(r, h)
+    const [hx, hy] = at(h)
     const ax = Math.abs(p[0] - hx)
     const ay = Math.abs(p[1] - hy)
     // n/s pills lie along x, e/w pills along y.
@@ -217,20 +219,70 @@ export function frameBounds(f: ScreenFrame): Rect {
  * It goes on the side of the selection away from the selection bar (see
  * barAbove), so the bar never covers it: below the box, or above it when the
  * bar has to go below. Of a turned box, the end lowest (or highest) on screen.
+ * With `page` (the page on screen), a handle that would be off the page is
+ * kept just inside it, on the same side (the bar's side would cover it).
  */
-export function rotateHandlePoint(f: ScreenFrame): { at: Point; from: Point } {
+export function rotateHandlePoint(f: ScreenFrame, page?: Rect): { at: Point; from: Point } {
   const [x1, y1, x2, y2] = f.rect
   const cx = (x1 + x2) / 2
   const bottom = { at: [cx, y2 + ROTATE_STEM] as Point, from: [cx, y2] as Point }
   const top = { at: [cx, y1 - ROTATE_STEM] as Point, from: [cx, y1] as Point }
   const yBottom = outOfFrame(f, bottom.at)[1]
   const yTop = outOfFrame(f, top.at)[1]
-  return barAbove(frameBounds(f)) ? (yBottom >= yTop ? bottom : top) : yTop <= yBottom ? top : bottom
+  const side = barAbove(frameBounds(f)) ? (yBottom >= yTop ? bottom : top) : yTop <= yBottom ? top : bottom
+  if (!page) return side
+  const at = shownPoint(f, side.at, page, ROTATE_RADIUS, ROTATE_RADIUS)
+  if (at === side.at) return side
+  // Off the page. The other side is the selection bar's, so it stays on its side, just inside the
+  // page; on the box, beside the middle of the edge (that edge's resize handle is there), without a stem.
+  if (!inRect(f.rect, at)) return { at, from: side.from }
+  const aside = shownPoint(f, [at[0] + ROTATE_ASIDE, at[1]], page, ROTATE_RADIUS, ROTATE_RADIUS)
+  return { at: aside, from: aside }
+}
+
+/** How far (screen px) the rotate handle moves aside when kept on the box: clear of an edge pill. */
+const ROTATE_ASIDE = HANDLE_PILL / 2 + ROTATE_RADIUS + 3
+
+/**
+ * The frame's own point `p`, moved on screen so that something `ix` by `iy`
+ * px (half width, half height) around it lies whole inside `page`.
+ */
+function shownPoint(f: ScreenFrame, p: Point, page: Rect, ix: number, iy: number): Point {
+  const [sx, sy] = outOfFrame(f, p)
+  const x = keepInside(sx, page[0] + ix, page[2] - ix)
+  const y = keepInside(sy, page[1] + iy, page[3] - iy)
+  return x === sx && y === sy ? p : intoFrame(f, [x, y])
+}
+
+/** `v` within [lo, hi]; the middle when the range is empty. */
+function keepInside(v: number, lo: number, hi: number): number {
+  return lo > hi ? (lo + hi) / 2 : Math.min(Math.max(v, lo), hi)
+}
+
+/**
+ * Where handle `h` of the frame `f` is drawn and grabbed, in the frame's own
+ * coordinates: on its edge (handlePoint), but moved just inside `page` (the
+ * page on screen) when it lies at or past the page edge, which cuts off
+ * whatever reaches past it. So a box at or beyond the edge can still be
+ * resized there: a drag moves the edge by the pointer's travel, wherever the
+ * handle is drawn. Without `page`, handlePoint.
+ */
+export function shownHandlePoint(f: ScreenFrame, h: Handle, page?: Rect): Point {
+  const p = handlePoint(f.rect, h)
+  if (!page) return p
+  // Half the drawn handle (see HANDLE_PILL); of a turned box, as much as it can take up.
+  const pill = HANDLE_PILL / 2
+  const across = HANDLE_PILL_WIDTH / 2
+  const [ix, iy] =
+    f.angle !== 0 ? [pill, pill] : isCorner(h) ? [HANDLE_RADIUS, HANDLE_RADIUS] : h === 'n' || h === 's' ? [pill, across] : [across, pill]
+  return shownPoint(f, p, page, ix, iy)
 }
 
 /**
  * What the screen point `p` grabs on the frame `f`: the rotate handle (when
- * `rotatable`), else one of `allowed` (see handleAt); null if nothing.
+ * `rotatable`), else one of `allowed` (see handleAt); null if nothing. With
+ * `page` (the page on screen), the handles are where they are drawn when the
+ * box reaches the page edge (see shownHandlePoint, rotateHandlePoint).
  */
 export function grabAt(
   f: ScreenFrame,
@@ -239,13 +291,14 @@ export function grabAt(
   allowed: readonly Handle[],
   rotatable: boolean,
   edgeLength = 0,
+  page?: Rect,
 ): Grab | null {
   const q = intoFrame(f, p)
   if (rotatable) {
-    const [hx, hy] = rotateHandlePoint(f).at
+    const [hx, hy] = rotateHandlePoint(f, page).at
     if (Math.hypot(q[0] - hx, q[1] - hy) <= ROTATE_RADIUS + tolerancePx) return 'rotate'
   }
-  return handleAt(f.rect, q, tolerancePx, allowed, edgeLength)
+  return handleAt(f.rect, q, tolerancePx, allowed, edgeLength, (h) => shownHandlePoint(f, h, page))
 }
 
 /** Direction (degrees, counter-clockwise from screen right) of each handle from the box centre. */
@@ -259,6 +312,9 @@ export function grabCursor(g: Grab, angle = 0): string {
   const d = (((HANDLE_DIRECTION[g] + angle) % 180) + 180) % 180
   return DIRECTION_CURSORS[Math.round(d / 45) % 4]
 }
+
+/** The page on screen (viewport px, y-down): what the page shows of a selection box and its handles. */
+export const screenPage = (vp: PageViewport): Rect => [0, 0, vp.width, vp.height]
 
 /** Screen (viewport) rect, y-down, of the PDF rect `r`: axis-aligned for any page rotation. */
 export function toScreenRect(r: Rect, vp: PageViewport): Rect {

@@ -5,7 +5,7 @@ import { hitAnnotations } from '../../core/geometry/hit'
 import { updateAnnotations } from '../../core/session/commands'
 import { isEditable, type Annotation, type Point } from '../../core/session/model'
 import {
-  frameCentre, grabAt, HANDLE_TOLERANCE_PX, inRect, isRotatable, ROTATE_CURSOR, toPdfRect, toScreenRect, type ScreenFrame,
+  frameCentre, grabAt, HANDLE_TOLERANCE_PX, inRect, isRotatable, ROTATE_CURSOR, screenPage, toPdfRect, toScreenRect, type ScreenFrame,
 } from '../select/handles'
 import { clampShift } from '../select/crossPage'
 import { dragTurn, turnAll } from '../select/rotate'
@@ -101,7 +101,7 @@ export function createLassoHandler(ctx: ToolContext): ToolHandler {
     const box = groupBounds(sel)
     if (!box || !sel.every(isRotatable)) return null
     const frame: ScreenFrame = { rect: toScreenRect(box, e.vp), angle: 0 }
-    return grabAt(frame, screenOf(e), HANDLE_TOLERANCE_PX, [], true) === 'rotate' ? { sel, frame } : null
+    return grabAt(frame, screenOf(e), HANDLE_TOLERANCE_PX, [], true, 0, screenPage(e.vp)) === 'rotate' ? { sel, frame } : null
   }
 
   /**

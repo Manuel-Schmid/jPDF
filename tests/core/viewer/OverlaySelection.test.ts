@@ -48,8 +48,9 @@ describe('Overlay selection', () => {
     // The east edge's handle: an upright pill (6 x 21, round ends) centred on (120, 40).
     expect(attrs(handles[1])).toEqual([117, 29.5, 6, 21])
     expect(handles[1].getAttribute('rx')).toBe('3')
-    // The rotate handle: a circle on a stem above the top edge (the box is too high for the bar above, so the bar goes below).
-    expect(['cx', 'cy', 'r'].map((k) => Number(handles[0].getAttribute(k)))).toEqual([70, -2, 5])
+    // The rotate handle: a circle on a stem above the top edge (the box is too high for the bar
+    // above, so the bar goes below); kept just inside the page rather than 2 px past its top.
+    expect(['cx', 'cy', 'r'].map((k) => Number(handles[0].getAttribute(k)))).toEqual([70, 5, 5])
     expect(container.querySelector('.rotate-stem')).not.toBeNull()
   })
 
