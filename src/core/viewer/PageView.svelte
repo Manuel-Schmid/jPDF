@@ -6,6 +6,7 @@
   import { entryOf, entryPage, renderKey, sourceViewport } from './pageSource'
   import type { PdfDoc } from './pdfEngine'
   import TextLayer from './TextLayer.svelte'
+  import { gpuResets, isLost, watchContextLoss } from './gpuReset.svelte'
   import { releaseCanvas, renderCache } from './renderCache'
   import { renderScale } from './viewerMath'
 
@@ -57,8 +58,6 @@
    * cache (no copy). Inserted as the page's first child, under the layers.
    */
   let shown: HTMLCanvasElement | null = null
-  /** Bumped when the shown canvas lost its pixels (GPU reset): render again. */
-  let contextResets = $state(0)
 
   // Re-render when the display scale changes (window moved to another monitor,
   // Windows scaling changed): the media query matches the current ratio only.
@@ -110,7 +109,8 @@
   }
 
   $effect(() => {
-    void contextResets
+    // After a GPU reset the cache is empty: render again (gpuReset.svelte.ts).
+    void gpuResets.count
     const page = shows
     const pdf = doc
     if (page.kind === 'blank') {
@@ -137,13 +137,8 @@
       const off = document.createElement('canvas')
       off.width = Math.floor(viewport.width)
       off.height = Math.floor(viewport.height)
-      // A GPU canvas loses its pixels on a GPU reset. preventDefault() lets the
-      // browser restore the 2D context; it comes back blank, so render again.
-      off.addEventListener('contextlost', (e) => e.preventDefault())
-      off.addEventListener('contextrestored', () => {
-        renderCache.evict(off)
-        if (shown === off) contextResets++
-      })
+      // A GPU canvas loses its pixels on a GPU reset: it is then rendered anew.
+      watchContextLoss(off)
       try {
         // ENABLE_STORAGE: annotations the session manages are suppressed (noView).
         const annotationMode = drawAnnotations ? AnnotationMode.ENABLE_STORAGE : AnnotationMode.DISABLE
@@ -159,7 +154,8 @@
       }
       // Shown first: the cache never frees a canvas that is on screen.
       show(off)
-      renderCache.set(key, off)
+      // Lost during the render: blank, and rendered again once the GPU is back.
+      if (!isLost(off)) renderCache.set(key, off)
     })().catch((e: unknown) => {
       // Cancelled renders and renders of a closed tab's doc reject by design.
       if (!cancelled && !pdf.destroyed) console.error(`Failed to render page ${pageNumber}`, e)

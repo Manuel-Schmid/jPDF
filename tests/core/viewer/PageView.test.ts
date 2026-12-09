@@ -3,6 +3,7 @@ import { render } from '@testing-library/svelte'
 import { AnnotationMode } from 'pdfjs-dist'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import PageView from '../../../src/core/viewer/PageView.svelte'
+import { SETTLE_MS } from '../../../src/core/viewer/gpuReset.svelte'
 import { renderCache } from '../../../src/core/viewer/renderCache'
 import { fakeRenderDoc } from './fakeDoc'
 
@@ -151,40 +152,34 @@ describe('PageView render lifecycle', () => {
     expect(renders[0].canvas!.width).toBe(0)
   })
 
-  it('renders again when the shown canvas comes back blank from a GPU reset', async () => {
+  it('renders into a new canvas after a GPU reset, without waiting for the lost context to come back', async () => {
     const { doc, renders } = fakeRenderDoc(1)
     const { container } = mount(doc)
     await vi.waitFor(() => expect(renders).toHaveLength(1))
     renders[0].finish()
     await vi.waitFor(() => expect(setSpy).toHaveBeenCalledOnce())
-    const blank = renders[0].canvas!
-    blank.dispatchEvent(new Event('contextrestored'))
-    expect(renderCache.holds(blank)).toBe(false)
-    await vi.waitFor(() => expect(renders).toHaveLength(2))
+    const lost = renders[0].canvas!
+    lost.dispatchEvent(new Event('contextlost'))
+    await vi.waitFor(() => expect(renders).toHaveLength(2), { timeout: SETTLE_MS * 4 })
+    expect(renderCache.holds(lost)).toBe(false)
     renders[1].finish()
     await vi.waitFor(() => expect(shownCanvas(container)).toBe(renders[1].canvas))
-    expect(blank.width).toBe(0)
+    expect(renderCache.holds(renders[1].canvas!)).toBe(true)
+    expect(lost.width).toBe(0)
   })
 
-  it('keeps a canvas that lost its GPU context restorable and renders it once on restore', async () => {
+  it('shows but never caches a render whose canvas was lost while it ran, and renders it again', async () => {
     const { doc, renders } = fakeRenderDoc(1)
     const { container } = mount(doc)
     await vi.waitFor(() => expect(renders).toHaveLength(1))
+    renders[0].canvas!.dispatchEvent(new Event('contextlost'))
     renders[0].finish()
-    await vi.waitFor(() => expect(setSpy).toHaveBeenCalledOnce())
-    const canvas = renders[0].canvas!
-    const lost = new Event('contextlost', { cancelable: true })
-    canvas.dispatchEvent(lost)
-    // Without preventDefault the browser never restores the 2D context.
-    expect(lost.defaultPrevented).toBe(true)
-    await new Promise((r) => setTimeout(r, 0))
-    expect(renders).toHaveLength(1)
-    canvas.dispatchEvent(new Event('contextrestored'))
-    await vi.waitFor(() => expect(renders).toHaveLength(2))
+    await vi.waitFor(() => expect(shownCanvas(container)).toBe(renders[0].canvas))
+    expect(setSpy).not.toHaveBeenCalled()
+    await vi.waitFor(() => expect(renders).toHaveLength(2), { timeout: SETTLE_MS * 4 })
     renders[1].finish()
-    await vi.waitFor(() => expect(shownCanvas(container)).toBe(renders[1].canvas))
-    await new Promise((r) => setTimeout(r, 0))
-    expect(renders).toHaveLength(2)
+    await vi.waitFor(() => expect(setSpy).toHaveBeenCalledOnce())
+    expect(setSpy.mock.calls[0][1]).toBe(renders[1].canvas)
   })
 
   it('trims the render cache once its canvas left the screen', async () => {
