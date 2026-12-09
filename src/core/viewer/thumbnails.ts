@@ -1,6 +1,7 @@
 import { AnnotationMode } from 'pdfjs-dist'
 import { normalizeRotation } from '../geometry/textLayout'
 import type { PdfDoc } from './pdfEngine'
+import { isLost, onGpuReset, watchContextLoss } from './gpuReset.svelte'
 import { releaseCanvas, RenderCache } from './renderCache'
 
 /**
@@ -22,6 +23,9 @@ export const thumbnailCache = new RenderCache<HTMLCanvasElement>(
   (c) => c.width * c.height * 4,
   releaseCanvas,
 )
+
+// Every cached thumbnail lost its pixels: the tiles request them again (gpuReset.svelte.ts).
+onGpuReset(() => thumbnailCache.evictPrefix(''))
 
 /** Thumbnails are rendered at multiples of this many pixels (longest side). */
 const STEP = 64
@@ -103,7 +107,11 @@ export function requestThumbnail(
       waiters: 0,
       resolve,
       reject,
-      run: () => render(doc, source, annotations, px).then((c) => (thumbnailCache.set(key, c), c)),
+      run: () =>
+        render(doc, source, annotations, px).then((c) => {
+          if (!isLost(c)) thumbnailCache.set(key, c)
+          return c
+        }),
     }
     queue.push(job)
     queueMicrotask(pump)
@@ -133,10 +141,11 @@ async function render(doc: PdfDoc, source: number, annotations: boolean, px: num
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(viewport.width))
   canvas.height = Math.max(1, Math.round(viewport.height))
+  watchContextLoss(canvas)
   try {
     // ENABLE_STORAGE: annotations the session manages are suppressed (the tile draws them).
     const annotationMode = annotations ? AnnotationMode.ENABLE_STORAGE : AnnotationMode.DISABLE
-    await page.render({ canvas, viewport, annotationMode }).promise
+    await page.render({ canvas: null, canvasContext: softwareContext(canvas), viewport, annotationMode }).promise
   } catch (e) {
     releaseCanvas(canvas)
     throw e
@@ -144,6 +153,17 @@ async function render(doc: PdfDoc, source: number, annotations: boolean, px: num
   // Free the page's operator list: thumbnails are small, the page data is not.
   if (!doc.destroyed) page.cleanup()
   return canvas
+}
+
+/**
+ * A software (CPU) context for a thumbnail render, though the documents are
+ * opened for GPU canvases (`enableHWA`): the GPU process of WebView2 158 on
+ * Windows crashed rendering some slides at thumbnail size, which took every
+ * canvas of the app with it (#358). A thumbnail is small enough to render
+ * about as fast on the CPU, and the page renders stay on the GPU.
+ */
+function softwareContext(canvas: HTMLCanvasElement): CanvasRenderingContext2D | undefined {
+  return canvas.getContext('2d', { alpha: false, willReadFrequently: true }) ?? undefined
 }
 
 /**

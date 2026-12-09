@@ -6,6 +6,7 @@
   import type { DocumentSession } from '../session/session.svelte'
   import { blankViewport, entryDoc, entryPage, sourceViewport } from './pageSource'
   import { SIDEBAR_TILE, thumbnailSize } from './thumbnailList'
+  import { gpuResets } from './gpuReset.svelte'
   import { drawThumbnail, requestThumbnail, thumbnailPx } from './thumbnails'
   import { whenIdle } from './whenIdle'
 
@@ -46,7 +47,8 @@
   /** Edits reach the preview this long after the last change (never mid-edit). */
   const REFRESH_MS = 300
 
-  let canvas: HTMLCanvasElement
+  /** State: a GPU reset replaces it ({#key} below). */
+  let canvas = $state<HTMLCanvasElement>()
   let drawn = $state(false)
   const dpr = window.devicePixelRatio || 1
 
@@ -56,6 +58,8 @@
   const k = $derived(thumbnailSize(pageSize.width, pageSize.height, renderBox).w / pageSize.width)
 
   $effect(() => {
+    // After a GPU reset: draw again, into the new canvas (the {#key} below).
+    void gpuResets.count
     const shows = entry
     const pdf = entryDoc(session.doc, shows)
     if (!pdf || shows.kind === 'blank') {
@@ -78,10 +82,11 @@
           return req.promise
         })
         .then((src) => {
-          if (cancelled) return
-          canvas.width = quarter ? src.height : src.width
-          canvas.height = quarter ? src.width : src.height
-          drawThumbnail(canvas, src, rotate)
+          const c = canvas
+          if (cancelled || !c) return
+          c.width = quarter ? src.height : src.width
+          c.height = quarter ? src.width : src.height
+          drawThumbnail(c, src, rotate)
           drawn = true
         })
         .catch((e: unknown) => {
@@ -145,7 +150,10 @@
   <span class="page" class:loading={entry.kind !== 'blank' && !drawn} style:width="{size.w}px" style:height="{size.h}px">
     <!-- The paper, apart from .page: dark page colours filter it without the current page's outline. -->
     <span class="paper">
-      <canvas bind:this={canvas}></canvas>
+      <!-- A new canvas after a GPU reset: the old one may never get its context back. -->
+      {#key gpuResets.count}
+        <canvas bind:this={canvas}></canvas>
+      {/key}
       {#if annotations.length > 0 && vp}
         <svg class="annotations" viewBox="0 0 {vp.width} {vp.height}" preserveAspectRatio="none" width="100%" height="100%">
           {#each annotations as a (a.id)}

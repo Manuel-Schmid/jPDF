@@ -1,3 +1,5 @@
+import { onGpuReset } from './gpuReset.svelte'
+
 /**
  * LRU cache of rendered pages, bounded by pixel memory. Entries leaving the
  * cache are handed to `release` so their memory is freed immediately.
@@ -122,3 +124,6 @@ export const renderCache = new RenderCache<HTMLCanvasElement>(
   releaseCanvas,
   (c) => c.isConnected,
 )
+
+// Every cached page lost its pixels: the pages render again (gpuReset.svelte.ts).
+onGpuReset(() => renderCache.evictPrefix(''))
