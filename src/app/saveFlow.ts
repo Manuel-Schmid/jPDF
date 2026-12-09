@@ -226,6 +226,12 @@ export async function saveSessionAs(s: DocumentSession): Promise<boolean> {
       return false
     }
   }
+  // An untitled tab's temp file is deleted when that tab closes or the app
+  // exits: saving there would lose the save.
+  if ([s, ...tabs.sessions].some((x) => x.untitled && samePath(target, x.path))) {
+    toasts.show('Could not save: that is a temporary file. Choose another name or folder.', 'error')
+    return false
+  }
   const other = tabs.findByPath(target)
   if (other && other.id !== s.id) {
     toasts.show('This file is open in another tab — close it first', 'error')

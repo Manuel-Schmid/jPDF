@@ -411,6 +411,8 @@ export interface RestoreDeps {
   openUntitled?: (title: string) => Promise<RecoverableSession>
   /** Writes the restored tab's own snapshot at once (before the old one is deleted). */
   flush: (s: RecoverableSession) => Promise<void>
+  /** Deletes the blank temp file of a crashed run's untitled tab (once its snapshot is restored or dropped). */
+  removeTemp?: (path: string) => Promise<void>
 }
 
 function fileNameOf(path: string): string {
@@ -446,30 +448,35 @@ async function restoreOne(id: string, value: unknown, deps: RestoreDeps): Promis
     await deps.remove(id)
     return
   }
+  // An untitled tab's blank temp file outlived the crash: the snapshot was all that used it.
+  const done = async () => {
+    await deps.remove(id)
+    if (snap.untitled) await deps.removeTemp?.(snap.path).catch(() => {})
+  }
   const name = snap.untitled ?? fileNameOf(snap.path)
   let exact = true
   if (!snap.untitled) {
     const now = await deps.stamp(snap.path).catch(() => null)
     if (now === null) {
       toasts.show(`Unsaved changes to ${name} could not be restored: the file was not found`, 'warning')
-      await deps.remove(id)
+      await done()
       return
     }
     exact = sameStamp(snap.file, now)
   }
   if (snap.pagesChanged) {
     toasts.show(`Unsaved changes to ${name} could not be restored: they included page changes`, 'warning')
-    await deps.remove(id)
+    await done()
     return
   }
   if (snap.upserts.length === 0 && snap.deletes.length === 0 && snap.orders.length === 0) {
-    await deps.remove(id)
+    await done()
     return
   }
   const choice = await deps.ask(name, !exact)
   if (choice === 'later') return
   if (choice === 'discard') {
-    await deps.remove(id)
+    await done()
     return
   }
   const full = await withImages(id, snap, deps.readImage)
@@ -481,5 +488,5 @@ async function restoreOne(id: string, value: unknown, deps: RestoreDeps): Promis
     s.history.execute(cmd)
     await deps.flush(s)
   }
-  await deps.remove(id)
+  await done()
 }

@@ -358,10 +358,13 @@ impl UntitledFiles {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).insert(path);
     }
 
-    pub fn remove(&self, path: &Path) {
-        if self.0.lock().unwrap_or_else(|e| e.into_inner()).remove(path) {
+    /// Deletes `path` if it is one of ours; whether it was.
+    pub fn remove(&self, path: &Path) -> bool {
+        let ours = self.0.lock().unwrap_or_else(|e| e.into_inner()).remove(path);
+        if ours {
             let _ = std::fs::remove_file(path);
         }
+        ours
     }
 
     pub fn remove_all(&self) {
@@ -372,10 +375,12 @@ impl UntitledFiles {
     }
 }
 
+const BLANK_PREFIX: &str = "juliepdf-new-";
+
 /// Writes a minimal one-page A4 blank PDF into `dir` under a fresh UUID name.
 pub fn create_blank_file_in(dir: &Path) -> Result<PathBuf, AppError> {
     let bytes = blank_pdf(A4_WIDTH, A4_HEIGHT)?;
-    let path = dir.join(format!("juliepdf-new-{}.pdf", uuid::Uuid::new_v4()));
+    let path = dir.join(format!("{BLANK_PREFIX}{}.pdf", uuid::Uuid::new_v4()));
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -392,9 +397,26 @@ pub async fn create_blank_pdf(state: State<'_, UntitledFiles>) -> Result<String,
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// Whether `path` is named like a blank PDF `create_blank_file_in(dir)` writes
+/// (`juliepdf-new-<uuid>.pdf` directly in `dir`).
+fn is_blank_file_in(path: &Path, dir: &Path) -> bool {
+    path.parent() == Some(dir)
+        && path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.strip_prefix(BLANK_PREFIX)?.strip_suffix(".pdf"))
+            .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+}
+
+/// Removes an untitled tab's temp PDF: one this run tracks, or one a crashed
+/// run left behind (restored or dropped from crash recovery), which nothing
+/// tracks any more. Any other file is left alone.
 #[tauri::command]
 pub fn remove_blank_pdf(path: String, state: State<'_, UntitledFiles>) {
-    state.remove(Path::new(&path));
+    let path = Path::new(&path);
+    if !state.remove(path) && is_blank_file_in(path, &std::env::temp_dir()) {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 #[tauri::command]
@@ -522,5 +544,18 @@ mod tests {
 
         tracked.remove_all();
         assert!(!temp_b.exists());
+    }
+
+    #[test]
+    fn only_blank_pdf_names_in_the_temp_dir_count_as_left_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let blank = create_blank_file_in(dir.path()).unwrap();
+        assert!(is_blank_file_in(&blank, dir.path()));
+        let other = tempfile::tempdir().unwrap();
+        assert!(!is_blank_file_in(&blank, other.path()), "only directly in the temp dir");
+        assert!(!is_blank_file_in(&dir.path().join("user.pdf"), dir.path()));
+        assert!(!is_blank_file_in(&dir.path().join("juliepdf-new-notes.pdf"), dir.path()));
+        let uuid_named = format!("juliepdf-new-{}.txt", uuid::Uuid::new_v4());
+        assert!(!is_blank_file_in(&dir.path().join(uuid_named), dir.path()));
     }
 }

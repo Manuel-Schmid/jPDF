@@ -35,7 +35,10 @@ export function createBlankPdf(): Promise<string> {
   return invoke<string>('create_blank_pdf')
 }
 
-/** Removes a backend-tracked temp PDF created by `createBlankPdf`. */
+/**
+ * Removes a temp PDF created by `createBlankPdf`: one this run made, or one a
+ * crashed run left (only a `juliepdf-new-*.pdf` in the temp folder).
+ */
 export function removeBlankPdf(path: string): Promise<void> {
   return invoke<void>('remove_blank_pdf', { path })
 }

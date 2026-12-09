@@ -410,13 +410,7 @@
     await recovery.forgetAll()
     for (const s of tabs.sessions) rememberView(settings, s)
     settings.setOpenTabs(
-      tabsToSave(
-        tabs.sessions.filter((s) => !s.untitled),
-        tabs.activeId,
-        settings.data.preferences.restoreTabs,
-        updatingTo,
-        settings.data.openTabs,
-      ),
+      tabsToSave(tabs.sessions, tabs.activeId, settings.data.preferences.restoreTabs, updatingTo, settings.data.openTabs),
     )
     await rememberWindowState(settings)
     await settings.flush()
@@ -551,6 +545,7 @@
         return s
       },
       openUntitled: (title) => openUntitledTab(title),
+      removeTemp: removeBlankPdf,
       flush: (s) => recovery.flush(s),
     })
     // A few seconds in, off the startup path; not while developing (tauri dev).

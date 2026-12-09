@@ -501,4 +501,20 @@ describe('restoreRecovered', () => {
     expect(d.flush).toHaveBeenCalledWith(untitledSession)
     expect(d.remove).toHaveBeenCalledWith('snap-untitled')
   })
+
+  it("deletes the crashed run's temp file of an untitled snapshot once restored or discarded, never a real file", async () => {
+    const removeTemp = vi.fn(async () => {})
+    const untitledSnap = (id: string) => ({
+      id,
+      snapshot: snapshotOf({ path: `C:\\temp\\${id}.pdf`, untitled: 'Untitled', file: null, upserts: [ink('sketch')] }),
+    })
+    const { d } = deps({
+      list: vi.fn(async () => [untitledSnap('restored'), untitledSnap('dropped'), { id: 'real', snapshot: snapshotOf({ upserts: [ink('n')] }) }]),
+      ask: vi.fn().mockResolvedValueOnce('restore').mockResolvedValueOnce('discard').mockResolvedValueOnce('discard'),
+      openUntitled: vi.fn(async () => fakeSession([], 'C:\\temp\\fresh.pdf', 1)),
+      removeTemp,
+    })
+    await restoreRecovered(d)
+    expect(removeTemp.mock.calls).toEqual([['C:\\temp\\restored.pdf'], ['C:\\temp\\dropped.pdf']])
+  })
 })

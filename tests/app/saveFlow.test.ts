@@ -762,4 +762,17 @@ describe('untitled sessions in saveFlow', () => {
     expect(h.saveDialog).toHaveBeenCalledWith(expect.objectContaining({ defaultPath: 'Untitled 2.pdf' }))
     expect(edited.dirty).toBe(false)
   })
+
+  it("refuses to save onto an untitled tab's temp file, its own or another tab's", async () => {
+    const s = fakeSession('C:\\temp\\juliepdf-new-1.pdf', [ink('a')], { title: 'Untitled' })
+    const other = fakeSession('C:\\temp\\juliepdf-new-2.pdf', [], { title: 'Untitled 2' })
+    tabs.sessions = [s, other]
+    for (const picked of ['c:\\TEMP\\juliepdf-new-1.pdf', 'C:\\temp\\juliepdf-new-2.pdf']) {
+      h.saveDialog.mockResolvedValueOnce(picked)
+      expect(await saveSessionAs(s)).toBe(false)
+    }
+    expect(h.savePdf).not.toHaveBeenCalled()
+    expect(toasts.items.map((t) => t.kind)).toEqual(['error', 'error'])
+    expect(s.untitled).toBe(true)
+  })
 })
