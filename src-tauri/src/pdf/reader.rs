@@ -36,9 +36,20 @@ fn annotations_of(doc: &Document) -> Vec<AnnotationDto> {
             continue;
         };
         // A repeated /NM keeps ids unique: only its first carrier uses it.
+        // Without a usable /NM the id comes from the object, so it is the same
+        // on every load as long as the object is unchanged: markup linked to
+        // a foreign text box (hostId) stays linked after a save and reload,
+        // as the incremental save does not rewrite (and name) the box itself.
         let annotation_id = annotation_nm(doc, d)
             .filter(|nm| owners.get(nm) == Some(&id))
-            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+            .unwrap_or_else(|| {
+                let stable = format!("obj-{}", format_source_ref(id));
+                if owners.contains_key(&stable) {
+                    uuid::Uuid::new_v4().to_string()
+                } else {
+                    stable
+                }
+            });
         let common = Common {
             id: annotation_id,
             page: index as u32,

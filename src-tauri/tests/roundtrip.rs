@@ -464,6 +464,30 @@ fn text_box_markup_link_roundtrip() {
     assert!(private.get(b"hostId").is_err(), "page text markup has no link");
 }
 
+#[test]
+fn markup_on_a_foreign_box_without_nm_stays_linked_after_reload() {
+    // A text box made by another app, without /NM: unchanged, the save does not rewrite it.
+    let mut doc = Document::load_mem(&fixtures::pdf_with_foreign_freetext()).unwrap();
+    let ft = doc.objects.iter().find(|(_, o)| {
+        o.as_dict().is_ok_and(|d| d.get(b"Subtype").and_then(Object::as_name).is_ok_and(|n| n == b"FreeText"))
+    });
+    let ft = *ft.unwrap().0;
+    doc.get_dictionary_mut(ft).unwrap().remove(b"NM");
+    let mut orig = Vec::new();
+    doc.save_to(&mut orig).unwrap();
+
+    let box_id = common(&read_annotations(&orig).unwrap()[0]).id.clone();
+    assert_eq!(common(&read_annotations(&orig).unwrap()[0]).id, box_id, "same id on every load");
+    let mut h = highlight("h", 0);
+    if let AnnotationDto::Highlight { host_id, .. } = &mut h {
+        *host_id = Some(box_id.clone());
+    }
+    let (out, refs) = write(&orig, std::slice::from_ref(&h), &[]);
+    let got = read_annotations(&out).unwrap();
+    assert!(got.iter().any(|a| matches!(a, AnnotationDto::Freetext { .. }) && common(a).id == box_id));
+    assert_eq!(got.iter().find(|a| common(a).id == "h"), Some(&with_ref(h, &refs["h"])));
+}
+
 /// The `/Fm0` form an ink or highlight appearance paints: an isolated
 /// knockout transparency group with the same box.
 fn knockout_group<'a>(doc: &'a Document, outer: &lopdf::Stream) -> &'a lopdf::Stream {
