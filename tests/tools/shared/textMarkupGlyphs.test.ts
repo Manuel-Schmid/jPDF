@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { markupFromSelection } from '../../../src/tools/shared/textMarkup'
 import type { TextLayerPage } from '../../../src/core/viewer/textLayers'
 import type { Point, Quad } from '../../../src/core/session/model'
+import type { ScreenRect } from '../../../src/core/geometry/quads'
+import { cutQuadGroups } from '../../../src/core/geometry/merge'
 
 /**
  * Text layer spans with a fake substitute-font layout: each character of a
@@ -154,6 +156,88 @@ describe('text markup on the real glyph positions', () => {
     const quads = mark(rangeOver(a.firstChild!, 0, 10, c.firstChild!), el, info)
     expect(quads).toHaveLength(1)
     expect(xExtent(quads)).toEqual([0, 330])
+  })
+})
+
+// Issue #363: the space between two words (a character, or only a gap
+// between two text items) can be marked and unmarked on its own, e.g. to
+// split one highlight over two sentences into two.
+describe('text markup of only the space between words', () => {
+  const marks = (range: Range, layer: Element, info: TextLayerPage) =>
+    markupFromSelection(
+      { rangeCount: 1, getRangeAt: () => range },
+      (page, quads) => ({ page, quads }) as never,
+      [[layer, info]],
+    )
+
+  it('covers a space character from the letter before it to the letter after it', () => {
+    const el = document.createElement('div')
+    const s = span('Ende. Neu', 0)
+    el.append(s)
+    document.body.append(el)
+    expect(xExtent(mark(rangeOver(s.firstChild!, 5, 6), el, { page: 0, toPdf }))).toEqual([50, 60])
+  })
+
+  it('covers the gap between two text items, where there is no space character', () => {
+    const el = document.createElement('div')
+    const a = span('Ende.', 0)
+    const b = span('Neu', 64)
+    el.append(a, document.createElement('br'), b)
+    document.body.append(el)
+    expect(xExtent(mark(rangeOver(a.firstChild!, 5, 0, b.firstChild!), el, { page: 0, toPdf }))).toEqual([50, 64])
+  })
+
+  it('runs between the real glyphs of the letters beside it', () => {
+    const el = document.createElement('div')
+    const s = span('Ende. Neu', 0)
+    el.append(s)
+    document.body.append(el)
+    // The real "." ends at x = 46, the real "N" starts at x = 58.
+    const info: TextLayerPage = {
+      page: 0,
+      toPdf,
+      toClient,
+      textEdges: (_, start) => (start === 4 ? [[42, 900], [46, 900]] : start === 6 ? [[58, 900], [66, 900]] : null),
+    }
+    expect(xExtent(mark(rangeOver(s.firstChild!, 5, 6), el, info))).toEqual([46, 58])
+  })
+
+  it('marks nothing for blanks at the end of a line', () => {
+    const el = document.createElement('div')
+    const s = span('Ende. ', 0)
+    el.append(s)
+    document.body.append(el)
+    expect(marks(rangeOver(s.firstChild!, 5, 6), el, { page: 0, toPdf })).toEqual([])
+  })
+
+  it('marks nothing between letters on different lines', () => {
+    const el = document.createElement('div')
+    const a = span('Ende. ', 0)
+    const b = span('Neu', 0)
+    el.append(a, b)
+    document.body.append(el)
+    // Every text node of the fake layout is on y = 100..120: put b's line lower.
+    const layout = Range.prototype.getClientRects
+    Range.prototype.getClientRects = function (this: Range) {
+      const rects = layout.call(this) as unknown as ScreenRect[]
+      if (this.startContainer !== b.firstChild) return rects as unknown as DOMRectList
+      return rects.map((r) => ({ ...r, top: r.top + 30, bottom: r.bottom + 30 })) as unknown as DOMRectList
+    }
+    expect(marks(rangeOver(a.firstChild!, 5, 0, b.firstChild!), el, { page: 0, toPdf })).toEqual([])
+  })
+
+  it('unmarking it splits a highlight over both words in two', () => {
+    const el = document.createElement('div')
+    const s = span('Ende. Neu', 0)
+    el.append(s)
+    document.body.append(el)
+    const info: TextLayerPage = { page: 0, toPdf }
+    const highlight = mark(rangeOver(s.firstChild!, 0, 9), el, info)
+    const groups = cutQuadGroups(highlight, mark(rangeOver(s.firstChild!, 5, 6), el, info))
+    expect(groups.map(xExtent)).toEqual([
+      [0, 50],
+      [60, 90],
+    ])
   })
 })
 
