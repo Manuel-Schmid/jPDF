@@ -27,9 +27,18 @@ import { startTextDrag, textReach, type TextDrag } from './textDrag'
  * difference in letter widths. Where `layer` knows the real glyph positions
  * (textEdges), each piece's start and end are moved onto them. Blank pieces
  * before the first character are left out, so a selection starting on a
- * space does not widen the mark.
+ * space does not widen the mark. A selection of nothing but the space
+ * between two words is the gap between them (see blankGapRect), so that
+ * space can be marked, or unmarked to split a mark in two.
  */
 function selectedTextRects(range: Range, root: Element, layer?: TextLayerPage): ScreenRect[] {
+  const out = textPieceRects(range, root, layer)
+  if (out.length > 0 || range.collapsed) return out
+  const gap = blankGapRect(range, root, layer)
+  return gap ? [gap] : out
+}
+
+function textPieceRects(range: Range, root: Element, layer?: TextLayerPage): ScreenRect[] {
   const out: ScreenRect[] = []
   const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   const start = range.startContainer
@@ -80,6 +89,78 @@ function onGlyphs(rect: ScreenRect, layer: TextLayerPage, node: Text, start: num
     r.bottom = Math.max(ay, by)
   }
   return r
+}
+
+/** How many text nodes beside a blank selection are searched for the letters around it. */
+const GAP_SEARCH_NODES = 4
+/** A word gap is at most this many line heights wide: wider, the letters are not neighbours (e.g. columns). */
+const GAP_MAX_LINE_HEIGHTS = 2
+
+/**
+ * The nearest non-blank character before (dir -1) or after (dir 1) the
+ * boundary point (node, offset) in `root`, searching a few text nodes; null
+ * when there is none, or the boundary is not in a text node.
+ */
+function charBeside(root: Element, node: Node, offset: number, dir: -1 | 1): { node: Text; index: number } | null {
+  if (!(node instanceof Text)) return null
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  walker.currentNode = node
+  let n: Node | null = node
+  let i = dir < 0 ? offset - 1 : offset
+  for (let visited = 0; n && visited < GAP_SEARCH_NODES; visited++) {
+    const text = n.nodeValue ?? ''
+    for (; i >= 0 && i < text.length; i += dir) {
+      if (!/\s/.test(text[i])) return { node: n as Text, index: i }
+    }
+    n = dir < 0 ? walker.previousNode() : walker.nextNode()
+    i = dir < 0 ? (n?.nodeValue ?? '').length - 1 : 0
+  }
+  return null
+}
+
+/** Client rect of one character, its start and end moved onto its real glyph where known. */
+function charRect(c: { node: Text; index: number }, layer?: TextLayerPage): ScreenRect | null {
+  const r = c.node.ownerDocument.createRange()
+  r.setStart(c.node, c.index)
+  r.setEnd(c.node, c.index + 1)
+  const rect = r.getClientRects()[0]
+  if (!rect) return null
+  return layer ? onGlyphs(rect, layer, c.node, c.index, c.index + 1) : rect
+}
+
+/** Length of the overlap of [a0, a1] and [b0, b1] (negative when apart). */
+const overlap = (a0: number, a1: number, b0: number, b1: number) => Math.min(a1, b1) - Math.max(a0, b0)
+
+/**
+ * For a selection of only blanks (a space, or the gap between two text
+ * items, which has no character at all): the gap from the letter before it
+ * to the letter after it, as high as the two, when both are side by side on
+ * one line, along the text's direction on screen. Null otherwise (blanks at
+ * a line's end, letters on different lines or too far apart).
+ */
+function blankGapRect(range: Range, root: Element, layer?: TextLayerPage): ScreenRect | null {
+  const before = charBeside(root, range.startContainer, range.startOffset, -1)
+  const after = charBeside(root, range.endContainer, range.endOffset, 1)
+  const a = before && charRect(before, layer)
+  const b = after && charRect(after, layer)
+  if (!a || !b) return null
+  const height = Math.min(a.bottom - a.top, b.bottom - b.top)
+  const width = Math.min(a.right - a.left, b.right - b.left)
+  // Side by side (horizontal text): the gap runs between their left and right edges.
+  if (overlap(a.top, a.bottom, b.top, b.bottom) > height / 2) {
+    const left = Math.min(a.right, b.right)
+    const right = Math.max(a.left, b.left)
+    if (right <= left || right - left > height * GAP_MAX_LINE_HEIGHTS) return null
+    return { left, right, top: Math.min(a.top, b.top), bottom: Math.max(a.bottom, b.bottom) }
+  }
+  // One above the other (text running down the screen, on a page turned by 90°).
+  if (overlap(a.left, a.right, b.left, b.right) > width / 2) {
+    const top = Math.min(a.bottom, b.bottom)
+    const bottom = Math.max(a.top, b.top)
+    if (bottom <= top || bottom - top > width * GAP_MAX_LINE_HEIGHTS) return null
+    return { top, bottom, left: Math.min(a.left, b.left), right: Math.max(a.right, b.right) }
+  }
+  return null
 }
 
 /** The native selection, or any ranges (e.g. one built from caret positions). */
