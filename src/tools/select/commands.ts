@@ -7,6 +7,7 @@ import {
   Z_ORDER_LABELS, type ZOrder,
 } from '../../core/session/commands'
 import { isEditable, newId, type Annotation, type FreeTextAnnotation } from '../../core/session/model'
+import { relinkCopies, withLinkedMarkup } from '../../core/session/linked'
 import type { DocumentSession } from '../../core/session/session.svelte'
 import type { SessionToolState } from '../../core/session/toolState.svelte'
 import { toasts } from '../../ui/toasts.svelte'
@@ -52,20 +53,23 @@ function canRestack(t: SelectionTarget | null, how: ZOrder): t is SelectionTarge
 
 /**
  * Independent copies of `list` (new ids, not yet saved), shifted by
- * DUPLICATE_OFFSET so they do not hide their originals.
+ * DUPLICATE_OFFSET so they do not hide their originals. Markup duplicated
+ * with its text box is linked to the box's copy (see relinkCopies).
  */
 export function duplicatesOf(list: Annotation[], modifiedAt = new Date().toISOString()): Annotation[] {
-  return list.map((a) => ({
+  const copies = list.map((a) => ({
     ...annotationKinds.get(a.kind).translate(a, DUPLICATE_OFFSET, -DUPLICATE_OFFSET),
     id: newId(),
     sourceRef: null,
     modifiedAt,
   }))
+  return relinkCopies(list, copies)
 }
 
 /**
  * Registers the commands acting on the selection of the active session:
- * edit.delete (Delete, Backspace), edit.duplicate (Ctrl+D: the copies become
+ * edit.delete (Delete, Backspace; text boxes take their linked markup along,
+ * see withLinkedMarkup), edit.duplicate (Ctrl+D: the copies become
  * the selection), edit.flatten (burns the selection into the page on the
  * next save), the z-order commands (Z_ORDER_COMMANDS: Ctrl+[ / Ctrl+], with
  * Shift to the bottom / top; each off while it would move nothing),
@@ -87,7 +91,7 @@ export function registerSelectionCommands(
       run: () => {
         const t = active()
         if (!t) return
-        const list = selectedAnnotations(t)
+        const list = withLinkedMarkup(t.session.store, selectedAnnotations(t))
         t.state.selection = []
         if (list.length > 0) t.session.history.execute(deleteAnnotations(list))
       },

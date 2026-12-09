@@ -127,3 +127,19 @@ describe('textMarkupCommand: re-marking in another colour', () => {
     expect(store.get('old')).toEqual(old)
   })
 })
+
+describe('textMarkupCommand: markup on text boxes', () => {
+  it("neither merges with nor recolours page text's markup or another box's", () => {
+    const store = new AnnotationStore()
+    store.load([hl('page', [q(10, 50, 100, 110)]), hl('other', [q(10, 50, 100, 110)], { hostId: 'b2' })])
+    const fresh = [
+      hl('new', [q(10, 50, 100, 110)], { hostId: 'b1', modifiedAt: 'now' }),
+      hl('green', [q(10, 50, 100, 110)], { hostId: 'b1', color: green, modifiedAt: 'now' }),
+    ]
+    textMarkupCommand(store, [fresh[0]]).do(store)
+    textMarkupCommand(store, [fresh[1]]).do(store)
+    expect(ids(store.byPage(0))).toEqual(['page', 'other', 'green'])
+    expect(quadsOf(store, 'page')).toEqual([q(10, 50, 100, 110)])
+    expect(quadsOf(store, 'other')).toEqual([q(10, 50, 100, 110)])
+  })
+})

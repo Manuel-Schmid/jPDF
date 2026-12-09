@@ -5,7 +5,7 @@ import { KeybindingRegistry } from '../../../src/core/registry/keybindings'
 import type { PageFrame, TextEdit } from '../../../src/core/registry/tools'
 import type { ClipboardImage } from '../../../src/core/ipc/clipboard'
 import { History } from '../../../src/core/session/history.svelte'
-import type { Annotation, FreeTextAnnotation, ShapeAnnotation } from '../../../src/core/session/model'
+import type { Annotation, FreeTextAnnotation, HighlightAnnotation, ShapeAnnotation } from '../../../src/core/session/model'
 import type { DocumentSession } from '../../../src/core/session/session.svelte'
 import { AnnotationStore } from '../../../src/core/session/store.svelte'
 import { blankViewport } from '../../../src/core/viewer/pageSource'
@@ -341,5 +341,38 @@ describe('clipboard commands', () => {
     expect(t.cmds.has('edit.copy')).toBe(false)
     expect(t.cmds.has('edit.cut')).toBe(false)
     expect(t.cmds.has('edit.paste')).toBe(false)
+  })
+})
+
+describe('text boxes with linked markup', () => {
+  const linked: HighlightAnnotation = {
+    id: 'm', page: 1, sourceRef: null, modifiedAt: '', author: '', kind: 'highlight',
+    quads: [[10, 30, 40, 30, 10, 20, 40, 20]], color: [1, 1, 0], opacity: 0.4, hostId: 't',
+  }
+
+  it('Ctrl+X cuts the markup on a box with it (one undo step); pasting links the copies', async () => {
+    const t = setup()
+    t.store.add(linked)
+    t.state.selection = ['t']
+    t.keys.handle(key({ key: 'x' }))
+    await settle()
+    expect(t.store.get('t')).toBeUndefined()
+    expect(t.store.get('m')).toBeUndefined()
+    t.history.undo()
+    expect(t.store.get('t')).toBeDefined()
+    expect(t.store.get('m')).toBeDefined()
+    t.history.redo()
+    const before = t.store.all()
+    t.keys.handle(key({ key: 'v' }))
+    await settle()
+    const pasted = added(t.store, before)
+    const b = pasted.find((a) => a.kind === 'freetext')!
+    const m = pasted.find((a) => a.kind === 'highlight') as HighlightAnnotation
+    expect(m.hostId).toBe(b.id)
+  })
+
+  it('placePasted unlinks markup pasted without its box', () => {
+    const [c] = placePasted([linked], 0, [...PAGE], 0) as HighlightAnnotation[]
+    expect(c).not.toHaveProperty('hostId')
   })
 })

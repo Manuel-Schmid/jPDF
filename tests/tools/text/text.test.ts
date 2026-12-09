@@ -4,7 +4,7 @@ import { createTextHandler, textTool, type TextSettings } from '../../../src/too
 import { fittedWidth } from '../../../src/tools/text/editing'
 import type { PagePointerEvent, TextEdit, ToolContext } from '../../../src/core/registry/tools'
 import { History } from '../../../src/core/session/history.svelte'
-import type { FreeTextAnnotation, Point } from '../../../src/core/session/model'
+import type { FreeTextAnnotation, HighlightAnnotation, Point } from '../../../src/core/session/model'
 import { AnnotationStore } from '../../../src/core/session/store.svelte'
 import { settings as appSettings } from '../../../src/core/settings/settings.svelte'
 import {
@@ -446,3 +446,22 @@ describe('bold and italic text boxes', () => {
     expect(t.history.canUndo).toBe(false)
   })
 })
+
+describe('markup linked to a text box', () => {
+  it('clearing all its text deletes the markup on it too, one undo step; page text markup stays', () => {
+    const linked = { ...MARK, id: 'linked', page: 1, hostId: 'box' }
+    const page = { ...MARK, id: 'page', page: 1 }
+    const t = setup([box(), linked, page] as unknown as FreeTextAnnotation[])
+    t.click([150, 490])
+    t.edit()!.setText('')
+    t.edit()!.commit()
+    expect(t.store.all().map((a) => a.id)).toEqual(['page'])
+    t.history.undo()
+    expect(t.store.all().map((a) => a.id).sort()).toEqual(['box', 'linked', 'page'])
+  })
+})
+
+const MARK: HighlightAnnotation = {
+  id: 'm', page: 0, sourceRef: null, modifiedAt: '', author: '', kind: 'highlight',
+  quads: [[100, 500, 130, 500, 100, 490, 130, 490]], color: [1, 1, 0], opacity: 0.4,
+}

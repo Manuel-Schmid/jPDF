@@ -89,7 +89,9 @@ export type Ranges = Pick<Selection, 'rangeCount' | 'getRangeAt'>
  * One annotation per text layer (page) the selection touches, built by `make`
  * from that page's merged quads (and, for tools that look at the page under
  * the text, the layer element and the selected text's client rects). Pages
- * whose selected text yields no quad are skipped.
+ * whose selected text yields no quad are skipped. On a layer of text boxes
+ * (TextLayerPage.freeText) it is one annotation per box instead, linked to
+ * its box (`hostId`), so deleting the box can take its markup along.
  */
 export function markupFromSelection<T extends TextMarkupAnnotation>(
   sel: Ranges,
@@ -98,13 +100,26 @@ export function markupFromSelection<T extends TextMarkupAnnotation>(
 ): T[] {
   const out: T[] = []
   for (const [el, info] of layers) {
-    const rects: ScreenRect[] = []
-    for (let i = 0; i < sel.rangeCount; i++) {
-      const range = sel.getRangeAt(i)
-      if (range.intersectsNode(el)) rects.push(...selectedTextRects(range, el, info))
+    const parts: [Element, string | undefined][] = info.freeText
+      ? [...el.querySelectorAll('[data-box-id]')].map((box) => [box, box.getAttribute('data-box-id') || undefined])
+      : [[el, undefined]]
+    for (const [root, hostId] of parts) {
+      const rects: ScreenRect[] = []
+      for (let i = 0; i < sel.rangeCount; i++) {
+        const range = sel.getRangeAt(i)
+        if (range.intersectsNode(root)) rects.push(...selectedTextRects(range, root, info))
+      }
+      const quads = rectsToQuads(rects, info.toPdf)
+      if (quads.length === 0) continue
+      const m = make(info.page, quads, { layer: el, rects })
+      if (!hostId) {
+        out.push(m)
+        continue
+      }
+      // Ids made per page (previews, unmark cuts) repeat for a page's other boxes.
+      const id = out.some((o) => o.id === m.id) ? `${m.id}-${hostId}` : m.id
+      out.push({ ...m, id, hostId })
     }
-    const quads = rectsToQuads(rects, info.toPdf)
-    if (quads.length > 0) out.push(make(info.page, quads, { layer: el, rects }))
   }
   return out.sort((a, b) => a.page - b.page)
 }
@@ -403,8 +418,9 @@ export function cutMarkupCommands(
  * the new markup, so re-marking replaces the old colour instead of mixing
  * with it or stacking a second line. Then each is merged into the
  * overlapping markup of the same style on its page (quads joined per line,
- * the oldest surviving), else added. Other kinds are left alone. One undo
- * step for all of it.
+ * the oldest surviving), else added. Other kinds are left alone, and so is
+ * markup on other text (another text box, or the page text: hostId). One
+ * undo step for all of it.
  */
 export function textMarkupCommand<T extends TextMarkupAnnotation>(
   store: PageSource,
@@ -415,7 +431,9 @@ export function textMarkupCommand<T extends TextMarkupAnnotation>(
   const merges: Command[] = []
   for (const m of fresh) {
     const page = store.byPage(m.page).filter(isEditable)
-    const restyled = page.filter((a) => isTextMarkup(a) && a.kind === m.kind && !sameStyle(a, m)) as TextMarkupAnnotation[]
+    const restyled = page.filter(
+      (a) => isTextMarkup(a) && a.kind === m.kind && a.hostId === m.hostId && !sameStyle(a, m),
+    ) as TextMarkupAnnotation[]
     cuts.push(...cutMarkupCommands(restyled, m.quads, m.modifiedAt))
     // The cut only changes markup of another style, so the merge candidates are unaffected.
     const found = findMergeableTextMarkup(page, m)
