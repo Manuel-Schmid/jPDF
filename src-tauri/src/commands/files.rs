@@ -1,6 +1,6 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::Serialize;
@@ -12,7 +12,7 @@ use crate::pdf::dto::{AnnotationDto, DeleteRef, DocumentData, ExplanationDto, Pa
 use crate::pdf::export::without_annotations_from;
 use crate::pdf::load_document;
 use crate::pdf::merge::merge_loaded;
-use crate::pdf::writer::write_incremental_from;
+use crate::pdf::writer::{A4_HEIGHT, A4_WIDTH, blank_pdf, write_incremental_from};
 
 /// Windows ERROR_SHARING_VIOLATION: file is open in another process.
 const SHARING_VIOLATION: i32 = 32;
@@ -348,6 +348,77 @@ pub async fn path_exists(path: String) -> Result<bool, AppError> {
     blocking(move || Ok(path_exists_blocking(Path::new(&path)))).await
 }
 
+/// Temp PDFs created for untitled tabs, tracked so only our own temp files are
+/// removed when saved under a real name, closed, or when the app exits.
+#[derive(Default)]
+pub struct UntitledFiles(Mutex<HashSet<PathBuf>>);
+
+impl UntitledFiles {
+    pub fn track(&self, path: PathBuf) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).insert(path);
+    }
+
+    /// Deletes `path` if it is one of ours; whether it was.
+    pub fn remove(&self, path: &Path) -> bool {
+        let ours = self.0.lock().unwrap_or_else(|e| e.into_inner()).remove(path);
+        if ours {
+            let _ = std::fs::remove_file(path);
+        }
+        ours
+    }
+
+    pub fn remove_all(&self) {
+        let paths: Vec<PathBuf> = self.0.lock().unwrap_or_else(|e| e.into_inner()).drain().collect();
+        for p in paths {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
+const BLANK_PREFIX: &str = "juliepdf-new-";
+
+/// Writes a minimal one-page A4 blank PDF into `dir` under a fresh UUID name.
+pub fn create_blank_file_in(dir: &Path) -> Result<PathBuf, AppError> {
+    let bytes = blank_pdf(A4_WIDTH, A4_HEIGHT)?;
+    let path = dir.join(format!("{BLANK_PREFIX}{}.pdf", uuid::Uuid::new_v4()));
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(|e| write_error(&path, e))?;
+    file.write_all(&bytes).map_err(|e| write_error(&path, e))?;
+    Ok(path)
+}
+
+#[tauri::command]
+pub async fn create_blank_pdf(state: State<'_, UntitledFiles>) -> Result<String, AppError> {
+    let path = blocking(|| create_blank_file_in(&std::env::temp_dir())).await?;
+    state.track(path.clone());
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// Whether `path` is named like a blank PDF `create_blank_file_in(dir)` writes
+/// (`juliepdf-new-<uuid>.pdf` directly in `dir`).
+fn is_blank_file_in(path: &Path, dir: &Path) -> bool {
+    path.parent() == Some(dir)
+        && path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.strip_prefix(BLANK_PREFIX)?.strip_suffix(".pdf"))
+            .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+}
+
+/// Removes an untitled tab's temp PDF: one this run tracks, or one a crashed
+/// run left behind (restored or dropped from crash recovery), which nothing
+/// tracks any more. Any other file is left alone.
+#[tauri::command]
+pub fn remove_blank_pdf(path: String, state: State<'_, UntitledFiles>) {
+    let path = Path::new(&path);
+    if !state.remove(path) && is_blank_file_in(path, &std::env::temp_dir()) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 #[tauri::command]
 pub fn get_launch_files(state: State<LaunchFiles>) -> Vec<String> {
     state.take()
@@ -449,5 +520,42 @@ mod tests {
             tauri::Url::parse("https://example.com/a.pdf").unwrap(),
         ];
         assert_eq!(pdf_paths(&urls), vec![pdf.to_string_lossy().into_owned()]);
+    }
+
+    #[test]
+    fn untitled_files_tracks_and_removes_only_its_own_temp_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let temp_a = create_blank_file_in(dir.path()).unwrap();
+        let temp_b = create_blank_file_in(dir.path()).unwrap();
+        let foreign = dir.path().join("user.pdf");
+        std::fs::write(&foreign, b"%PDF-1.4").unwrap();
+
+        let tracked = UntitledFiles::default();
+        tracked.track(temp_a.clone());
+        tracked.track(temp_b.clone());
+
+        assert!(temp_a.exists() && temp_b.exists());
+        tracked.remove(&foreign);
+        assert!(foreign.exists(), "untracked files must not be deleted");
+
+        tracked.remove(&temp_a);
+        assert!(!temp_a.exists());
+        assert!(temp_b.exists());
+
+        tracked.remove_all();
+        assert!(!temp_b.exists());
+    }
+
+    #[test]
+    fn only_blank_pdf_names_in_the_temp_dir_count_as_left_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let blank = create_blank_file_in(dir.path()).unwrap();
+        assert!(is_blank_file_in(&blank, dir.path()));
+        let other = tempfile::tempdir().unwrap();
+        assert!(!is_blank_file_in(&blank, other.path()), "only directly in the temp dir");
+        assert!(!is_blank_file_in(&dir.path().join("user.pdf"), dir.path()));
+        assert!(!is_blank_file_in(&dir.path().join("juliepdf-new-notes.pdf"), dir.path()));
+        let uuid_named = format!("juliepdf-new-{}.txt", uuid::Uuid::new_v4());
+        assert!(!is_blank_file_in(&dir.path().join(uuid_named), dir.path()));
     }
 }

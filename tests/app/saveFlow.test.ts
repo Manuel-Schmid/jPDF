@@ -34,20 +34,22 @@ function ink(id: string, sourceRef: string | null = null, author = 'JuliePDF'): 
 
 let sessionCount = 0
 
-function fakeSession(path = 'C:\\docs\\a.pdf', loaded: InkAnnotation[] = []) {
+function fakeSession(path = 'C:\\docs\\a.pdf', loaded: InkAnnotation[] = [], untitled?: { title: string }) {
   const store = new AnnotationStore()
   store.load(loaded)
   const history = new History(store)
   const s = {
     id: `session-${++sessionCount}`,
     path,
-    fileName: path.split('\\').pop()!,
+    fileName: untitled?.title ?? path.split('\\').pop()!,
+    untitled: !!untitled,
     store,
     history,
     get dirty() {
       return history.isDirty
     },
     setPath: vi.fn((p: string) => {
+      s.untitled = false
       s.path = p
       s.fileName = p.split('\\').pop()!
     }),
@@ -729,5 +731,48 @@ describe('saveSession with flattened annotations', () => {
     expect(await saving).toBe(true)
     expect(s.store.all().map((a) => [a.id, a.flattened])).toEqual([['b', true]])
     expect(s.dirty).toBe(true)
+  })
+})
+
+describe('untitled sessions in saveFlow', () => {
+  it('saveChanges on an untitled session runs Save As defaulting to <title>.pdf', async () => {
+    const s = fakeSession('C:\\temp\\juliepdf-new-1.pdf', [], { title: 'Untitled' })
+    h.saveDialog.mockResolvedValue('C:\\docs\\notes.pdf')
+    h.savePdf.mockResolvedValue({ refs: {} })
+    expect(await saveChanges(s)).toBe(true)
+    expect(h.saveDialog).toHaveBeenCalledWith(expect.objectContaining({ defaultPath: 'Untitled.pdf' }))
+    expect(h.savePdf.mock.calls[0][0]).toBe('C:\\temp\\juliepdf-new-1.pdf')
+    expect(h.savePdf.mock.calls[0][1]).toBe('C:\\docs\\notes.pdf')
+    expect(s.untitled).toBe(false)
+    expect(s.fileName).toBe('notes.pdf')
+  })
+
+  it('confirmAndClose closes an untouched untitled tab silently, and uses Save As when edited', async () => {
+    const untouched = fakeSession('C:\\temp\\blank1.pdf', [], { title: 'Untitled' })
+    expect(await confirmAndClose(untouched)).toBe(true)
+    expect(h.askToSave).not.toHaveBeenCalled()
+
+    const edited = fakeSession('C:\\temp\\blank2.pdf', [], { title: 'Untitled 2' })
+    edited.history.execute(addAnnotations([ink('a')]))
+    h.askToSave.mockResolvedValueOnce('save')
+    h.saveDialog.mockResolvedValueOnce('C:\\docs\\sketch.pdf')
+    h.savePdf.mockResolvedValueOnce({ refs: { a: '10R' } })
+    expect(await confirmAndClose(edited)).toBe(true)
+    expect(h.askToSave).toHaveBeenCalledWith('Untitled 2')
+    expect(h.saveDialog).toHaveBeenCalledWith(expect.objectContaining({ defaultPath: 'Untitled 2.pdf' }))
+    expect(edited.dirty).toBe(false)
+  })
+
+  it("refuses to save onto an untitled tab's temp file, its own or another tab's", async () => {
+    const s = fakeSession('C:\\temp\\juliepdf-new-1.pdf', [ink('a')], { title: 'Untitled' })
+    const other = fakeSession('C:\\temp\\juliepdf-new-2.pdf', [], { title: 'Untitled 2' })
+    tabs.sessions = [s, other]
+    for (const picked of ['c:\\TEMP\\juliepdf-new-1.pdf', 'C:\\temp\\juliepdf-new-2.pdf']) {
+      h.saveDialog.mockResolvedValueOnce(picked)
+      expect(await saveSessionAs(s)).toBe(false)
+    }
+    expect(h.savePdf).not.toHaveBeenCalled()
+    expect(toasts.items.map((t) => t.kind)).toEqual(['error', 'error'])
+    expect(s.untitled).toBe(true)
   })
 })

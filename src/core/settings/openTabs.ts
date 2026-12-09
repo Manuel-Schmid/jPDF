@@ -61,6 +61,8 @@ export interface TabToSave {
   currentView(): DocumentView | null
   /** The view a tab not shown yet will open at. */
   initialView: DocumentView | null
+  /** A new PDF never saved: it has no file to reopen, so it is left out. */
+  untitled?: boolean
 }
 
 /**
@@ -79,10 +81,14 @@ export function tabsToSave(
 ): OpenTabs | null {
   if (!updatingTo && existing?.afterUpdate) return existing
   if (!updatingTo && !restoreOnStart) return null
-  if (tabs.length === 0) return null
+  const kept = tabs.filter((t) => !t.untitled)
+  if (kept.length === 0) return null
+  // An untitled active tab: the nearest kept tab before it (else after it) is active.
+  const at = tabs.findIndex((t) => t.id === activeId)
+  const before = tabs.slice(0, at + 1).filter((t) => !t.untitled).length
   const out: OpenTabs = {
-    tabs: tabs.map((t) => ({ path: t.path, view: t.currentView() ?? t.initialView })),
-    active: Math.max(0, tabs.findIndex((t) => t.id === activeId)),
+    tabs: kept.map((t) => ({ path: t.path, view: t.currentView() ?? t.initialView })),
+    active: Math.max(0, before - 1),
   }
   if (updatingTo) out.afterUpdate = updatingTo
   return out

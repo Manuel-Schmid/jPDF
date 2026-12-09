@@ -31,10 +31,13 @@
   let view = $state<BuilderView>('pages')
   /** The Export menu is showing: Escape closes it, not the builder. */
   let exportOpen = $state(false)
-  /** The merge list, created on first use and kept while switching views (the open document comes first). */
+  /**
+   * The merge list, created on first use and kept while switching views (the
+   * open document comes first, unless it is a new PDF that has no file yet).
+   */
   let mergeFiles = $state.raw<MergeFiles | null>(null)
   function showView(v: BuilderView) {
-    if (v === 'merge') mergeFiles ??= new MergeFiles([session.path])
+    if (v === 'merge') mergeFiles ??= new MergeFiles(session.untitled ? [] : [session.path])
     view = v
   }
   onMount(() => () => mergeFiles?.dispose())

@@ -1,5 +1,5 @@
 import { SvelteSet } from 'svelte/reactivity'
-import { openPdf, readDocument, type DocumentData } from '../ipc/api'
+import { openPdf, readDocument, removeBlankPdf, type DocumentData } from '../ipc/api'
 import {
   anchorShift, centredScroll, clampPinchPan, clampScale, computeLayout, contentWidth, fitPageScale, fitWidthScale, flipTransform, initialScale,
   pageAt, pageFullyVisible, pageLeft, zoomAround, PAGE_GAP, type Layout,
@@ -114,6 +114,9 @@ export class DocumentSession {
   /** Where the document is saved; changes on Save As. */
   path: string = $state('')
   fileName: string = $state('')
+  /** True for a new empty document backed by a temp file until saved to a user path. */
+  untitled = $state(false)
+  private tempPath: string | null = null
   #doc: PdfDoc = $state.raw(null as unknown as PdfDoc)
   /** The pdf.js document; replaced when a save that changed pages reloads the file. */
   get doc(): PdfDoc {
@@ -238,8 +241,16 @@ export class DocumentSession {
     first: PageSize,
     annotations: Annotation[],
     explanations: (Explanation | null)[] | null = [],
+    untitled?: { title: string },
   ) {
-    this.setPath(path)
+    if (untitled) {
+      this.untitled = true
+      this.tempPath = path
+      this.path = path
+      this.fileName = untitled.title
+    } else {
+      this.setPath(path)
+    }
     this.#doc = doc
     // Before the first render: pdf.js must not draw what the overlay draws.
     this.suppress(annotations.flatMap((a) => (a.sourceRef ? [a.sourceRef] : [])))
@@ -256,13 +267,14 @@ export class DocumentSession {
    * Opens a PDF with its JuliePDF-managed annotations. Resolves as soon as
    * page 1's size is known (fast first page).
    */
-  static async open(path: string): Promise<DocumentSession> {
+  static async open(path: string, options?: { untitled?: boolean; title?: string }): Promise<DocumentSession> {
     const [bytes, read] = await Promise.all([openPdf(path), readManaged(path)])
     const doc = await loadPdf(bytes)
     warnIfUnread(read)
     try {
       const annotations = await withFreeTextLines(doc, read.annotations)
-      return new DocumentSession(path, doc, await pageSizeOf(doc, 1), annotations, read.explanations)
+      const untitled = options?.untitled ? { title: options.title ?? 'Untitled' } : undefined
+      return new DocumentSession(path, doc, await pageSizeOf(doc, 1), annotations, read.explanations, untitled)
     } catch (e) {
       await doc.destroy()
       throw e
@@ -382,6 +394,12 @@ export class DocumentSession {
   }
 
   setPath(path: string): void {
+    const oldTemp = this.tempPath
+    if (oldTemp && oldTemp.toLowerCase() !== path.toLowerCase()) {
+      this.tempPath = null
+      void removeBlankPdf(oldTemp).catch(() => {})
+    }
+    this.untitled = false
     this.path = path
     this.fileName = fileNameOf(path)
   }
@@ -812,6 +830,11 @@ export class DocumentSession {
 
   dispose(): Promise<void> {
     this.disposed = true
+    if (this.tempPath) {
+      const temp = this.tempPath
+      this.tempPath = null
+      void removeBlankPdf(temp).catch(() => {})
+    }
     renderCache.evictPrefix(`${this.id}:`)
     thumbnailCache.evictPrefix(`${this.id}:`)
     return this.doc.destroy()

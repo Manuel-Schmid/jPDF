@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   doc: null as unknown,
   annotations: [] as unknown[] | Error,
   explanations: [] as unknown[] | undefined,
+  removeBlankPdf: vi.fn(async () => {}),
 }))
 vi.mock('../../../src/core/ipc/api', () => ({
   openPdf: vi.fn(async () => new ArrayBuffer(8)),
@@ -11,6 +12,7 @@ vi.mock('../../../src/core/ipc/api', () => ({
     if (mocks.annotations instanceof Error) throw mocks.annotations
     return { annotations: mocks.annotations, explanations: mocks.explanations ?? [] }
   }),
+  removeBlankPdf: mocks.removeBlankPdf,
 }))
 vi.mock('../../../src/core/viewer/pdfEngine', () => ({ loadPdf: async () => mocks.doc }))
 
@@ -807,5 +809,24 @@ describe('explanation fields keep the view in place', () => {
     s.explanationsHidden = false
     s.history.undo()
     expect(offset()).toBe(100)
+  })
+})
+
+describe('untitled sessions', () => {
+  it('cleans up the temp file when setPath saves to a real path or dispose closes it', async () => {
+    mocks.removeBlankPdf.mockClear()
+    const a = await DocumentSession.open('C:/temp/juliepdf-new-1.pdf', { untitled: true, title: 'Untitled 2' })
+    expect(a.untitled).toBe(true)
+    expect(a.fileName).toBe('Untitled 2')
+    a.setPath('C:/docs/saved.pdf')
+    expect(a.untitled).toBe(false)
+    expect(a.fileName).toBe('saved.pdf')
+    expect(mocks.removeBlankPdf).toHaveBeenCalledExactlyOnceWith('C:/temp/juliepdf-new-1.pdf')
+    await a.dispose()
+    expect(mocks.removeBlankPdf).toHaveBeenCalledTimes(1)
+
+    const b = await DocumentSession.open('C:/temp/juliepdf-new-2.pdf', { untitled: true })
+    await b.dispose()
+    expect(mocks.removeBlankPdf).toHaveBeenLastCalledWith('C:/temp/juliepdf-new-2.pdf')
   })
 })

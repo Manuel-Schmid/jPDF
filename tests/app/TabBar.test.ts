@@ -10,6 +10,7 @@ import { fullscreen } from '../../src/app/fullscreen.svelte'
 import TabBar from '../../src/app/TabBar.svelte'
 import { recentMenu, registerRecentFilesCommand } from '../../src/app/recentMenu.svelte'
 import { tabs } from '../../src/app/tabs.svelte'
+import { commands } from '../../src/core/registry/commands'
 import { keybindings } from '../../src/core/registry/keybindings'
 import type { DocumentSession } from '../../src/core/session/session.svelte'
 import { settings } from '../../src/core/settings/settings.svelte'
@@ -123,5 +124,18 @@ describe('TabBar recent files', () => {
     expect(document.activeElement).toBe(second)
     await fireEvent.keyDown(second, { key: 'ArrowDown' })
     expect(document.activeElement).toBe(first)
+  })
+
+  it('offers New PDF at the top of the menu, executes file.new and closes the menu', async () => {
+    const run = vi.fn()
+    const unreg = commands.register({ id: 'file.new', title: 'New PDF', run })
+    try {
+      const { getByRole, menu } = await openMenu()
+      await fireEvent.click(getByRole('button', { name: /New PDF/ }))
+      expect(run).toHaveBeenCalledOnce()
+      expect(menu()).toBeNull()
+    } finally {
+      unreg()
+    }
   })
 })

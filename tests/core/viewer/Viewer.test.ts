@@ -12,6 +12,7 @@ vi.mock('../../../src/core/viewer/Overlay.svelte', async (importOriginal) => ({
 vi.mock('../../../src/core/ipc/api', () => ({
   openPdf: async () => new ArrayBuffer(8),
   readDocument: async () => ({ annotations: [], explanations: [] }),
+  removeBlankPdf: async () => {},
   loadSettings: async () => null,
   saveSettings: async () => {},
 }))

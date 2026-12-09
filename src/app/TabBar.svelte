@@ -95,7 +95,7 @@
         role="tab"
         tabindex="0"
         aria-selected={s.id === tabs.activeId}
-        title={s.path}
+        title={s.untitled ? s.fileName : s.path}
         onclick={() => (tabs.activeId = s.id)}
         onkeydown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') tabs.activeId = s.id

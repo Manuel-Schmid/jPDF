@@ -79,6 +79,18 @@ describe('tabsToSave', () => {
     expect(tabsToSave(tabs, 's1', true, undefined, pending)).toBe(pending)
     expect(tabsToSave(tabs, 's1', false, undefined, saved(['x.pdf']))).toBeNull()
   })
+
+  it('leaves out untitled tabs; an untitled active tab hands over to the nearest kept tab before it, else after it', () => {
+    const u = (id: string) => ({ ...tab(id, `C:\\temp\\${id}.pdf`, null), untitled: true })
+    const mixed = [u('u1'), tab('s1', 'a.pdf', null), u('u2'), tab('s2', 'b.pdf', null), u('u3')]
+    const paths = (o: OpenTabs | null) => o?.tabs.map((t) => t.path)
+    expect(paths(tabsToSave(mixed, 's2', true, undefined, null))).toEqual(['a.pdf', 'b.pdf'])
+    expect(tabsToSave(mixed, 's2', true, undefined, null)?.active).toBe(1)
+    expect(tabsToSave(mixed, 'u2', true, undefined, null)?.active).toBe(0)
+    expect(tabsToSave(mixed, 'u3', true, undefined, null)?.active).toBe(1)
+    expect(tabsToSave(mixed, 'u1', true, undefined, null)?.active).toBe(0)
+    expect(tabsToSave([u('u1')], 'u1', true, '1.5.0', null)).toBeNull()
+  })
 })
 
 describe('insertIndex', () => {

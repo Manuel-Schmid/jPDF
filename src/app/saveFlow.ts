@@ -186,6 +186,7 @@ async function reloadSaved(
  * error toast is shown and the session stays dirty).
  */
 export function saveSession(s: DocumentSession, targetPath?: string): Promise<boolean> {
+  if (!targetPath && s.untitled) return saveSessionAs(s)
   // An open text box is part of what the user sees: save it too.
   s.commitPendingEdit()
   const prev = inFlight.get(s)
@@ -211,7 +212,10 @@ export function saveSession(s: DocumentSession, targetPath?: string): Promise<bo
 export async function saveSessionAs(s: DocumentSession): Promise<boolean> {
   s.commitPendingEdit()
   if (refuseBroken(s)) return false
-  const picked = await saveDialog({ defaultPath: s.path, filters: PDF_FILTER })
+  const picked = await saveDialog({
+    defaultPath: s.untitled ? `${s.fileName}.pdf` : s.path,
+    filters: PDF_FILTER,
+  })
   if (!picked) return false
   let target = picked
   if (!target.toLowerCase().endsWith('.pdf')) {
@@ -221,6 +225,12 @@ export async function saveSessionAs(s: DocumentSession): Promise<boolean> {
       toasts.show(`Could not save: ${name} already exists. Choose it in the dialog to replace it.`, 'error')
       return false
     }
+  }
+  // An untitled tab's temp file is deleted when that tab closes or the app
+  // exits: saving there would lose the save.
+  if ([s, ...tabs.sessions].some((x) => x.untitled && samePath(target, x.path))) {
+    toasts.show('Could not save: that is a temporary file. Choose another name or folder.', 'error')
+    return false
   }
   const other = tabs.findByPath(target)
   if (other && other.id !== s.id) {
@@ -244,7 +254,7 @@ export async function confirmAndClose(s: DocumentSession): Promise<boolean> {
   if (choice === 'cancel') return false
   if (choice === 'discard') return true
   // A save that succeeds may still leave edits made meanwhile unsaved.
-  return (await saveSession(s)) && !s.dirty
+  return (await (s.untitled ? saveSessionAs(s) : saveSession(s))) && !s.dirty
 }
 
 /** confirmAndClose for each session in turn; stops at the first one that may not close. */
@@ -255,11 +265,12 @@ export async function confirmCloseAll(sessions: readonly DocumentSession[]): Pro
 
 /**
  * Save as the user means it (Ctrl+S, the status bar, the tab menu): commits
- * an open edit, then writes only if that left anything unsaved. True when
- * nothing is left unsaved.
+ * an open edit, then writes only if that left anything unsaved (or for an
+ * untitled tab, asks where to save it). True when nothing is left unsaved.
  */
 export async function saveChanges(s: DocumentSession): Promise<boolean> {
   s.commitPendingEdit()
+  if (s.untitled) return saveSessionAs(s)
   return !s.dirty || (await saveSession(s))
 }
 

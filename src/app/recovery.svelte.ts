@@ -30,6 +30,8 @@ const BUSY_RETRY_MS = 1_000
 export interface RecoverySnapshot {
   version: 1
   path: string
+  /** Set for an untitled tab: the tab title to reopen a fresh blank PDF with on restore. */
+  untitled?: string
   /** When the snapshot was written (ISO). */
   savedAt: string
   /** The file the changes apply to, when it was last loaded or saved (null: unknown). */
@@ -55,6 +57,8 @@ export type RecoverableSession = Pick<
   DocumentSession, 'id' | 'path' | 'store' | 'history' | 'dirty' | 'broken' | 'pages' | 'explanations' | 'explanationsToSave'
 > & {
   doc: { numPages: number }
+  untitled?: boolean
+  fileName?: string
 }
 
 /** Image already written for a session: its PNG (same string = same image) and file key. */
@@ -71,7 +75,13 @@ export function buildSnapshot(
   newKey: () => string = () => crypto.randomUUID(),
   now = new Date(),
 ): { snapshot: RecoverySnapshot; newImages: Map<string, WrittenImage> } {
-  const base = { version: 1 as const, path: s.path, savedAt: now.toISOString(), file }
+  const base = {
+    version: 1 as const,
+    path: s.path,
+    ...(s.untitled ? { untitled: s.fileName || 'Untitled' } : {}),
+    savedAt: now.toISOString(),
+    file,
+  }
   const newImages = new Map<string, WrittenImage>()
   if (!isIdentity(s.pages, s.doc.numPages)) {
     return { snapshot: { ...base, pagesChanged: true, upserts: [], deletes: [], orders: [], images: {} }, newImages }
@@ -249,7 +259,8 @@ export class RecoveryWriter {
     const s = t.session
     // Broken: the session no longer matches its file; its changes cannot be applied to it.
     if (!s.dirty || s.broken) return this.remove(t)
-    if (t.file === undefined) t.file = await this.ipc.fileStamp(s.path).catch(() => null)
+    if (s.untitled) t.file = null
+    else if (t.file === undefined) t.file = await this.ipc.fileStamp(s.path).catch(() => null)
     const { snapshot, newImages } = buildSnapshot(s, t.file, t.images)
     const images: Record<string, string> = {}
     for (const { png, key } of newImages.values()) images[key] = png
@@ -298,6 +309,7 @@ export function parseSnapshot(value: unknown): RecoverySnapshot | null {
   const ok =
     v.version === 1 &&
     typeof v.path === 'string' &&
+    (v.untitled === undefined || (typeof v.untitled === 'string' && v.untitled.length > 0)) &&
     typeof v.pagesChanged === 'boolean' &&
     Array.isArray(v.upserts) &&
     Array.isArray(v.deletes) &&
@@ -395,8 +407,12 @@ export interface RestoreDeps {
   ask: typeof askToRestore
   /** Opens the file in a tab (or finds its open tab). */
   open: (path: string) => Promise<RecoverableSession>
+  /** Opens a fresh untitled tab with `title` (when restoring an unsaved new PDF). */
+  openUntitled?: (title: string) => Promise<RecoverableSession>
   /** Writes the restored tab's own snapshot at once (before the old one is deleted). */
   flush: (s: RecoverableSession) => Promise<void>
+  /** Deletes the blank temp file of a crashed run's untitled tab (once its snapshot is restored or dropped). */
+  removeTemp?: (path: string) => Promise<void>
 }
 
 function fileNameOf(path: string): string {
@@ -432,35 +448,45 @@ async function restoreOne(id: string, value: unknown, deps: RestoreDeps): Promis
     await deps.remove(id)
     return
   }
-  const name = fileNameOf(snap.path)
-  const now = await deps.stamp(snap.path).catch(() => null)
-  if (now === null) {
-    toasts.show(`Unsaved changes to ${name} could not be restored: the file was not found`, 'warning')
+  // An untitled tab's blank temp file outlived the crash: the snapshot was all that used it.
+  const done = async () => {
     await deps.remove(id)
-    return
+    if (snap.untitled) await deps.removeTemp?.(snap.path).catch(() => {})
+  }
+  const name = snap.untitled ?? fileNameOf(snap.path)
+  let exact = true
+  if (!snap.untitled) {
+    const now = await deps.stamp(snap.path).catch(() => null)
+    if (now === null) {
+      toasts.show(`Unsaved changes to ${name} could not be restored: the file was not found`, 'warning')
+      await done()
+      return
+    }
+    exact = sameStamp(snap.file, now)
   }
   if (snap.pagesChanged) {
     toasts.show(`Unsaved changes to ${name} could not be restored: they included page changes`, 'warning')
-    await deps.remove(id)
+    await done()
     return
   }
   if (snap.upserts.length === 0 && snap.deletes.length === 0 && snap.orders.length === 0) {
-    await deps.remove(id)
+    await done()
     return
   }
-  const exact = sameStamp(snap.file, now)
   const choice = await deps.ask(name, !exact)
   if (choice === 'later') return
   if (choice === 'discard') {
-    await deps.remove(id)
+    await done()
     return
   }
   const full = await withImages(id, snap, deps.readImage)
-  const s = await deps.open(snap.path)
+  const s = snap.untitled
+    ? await (deps.openUntitled?.(name) ?? Promise.reject(new Error('Cannot restore untitled session')))
+    : await deps.open(snap.path)
   const cmd = recoveryCommand(s, full, exact)
   if (cmd) {
     s.history.execute(cmd)
     await deps.flush(s)
   }
-  await deps.remove(id)
+  await done()
 }

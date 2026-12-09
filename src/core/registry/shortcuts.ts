@@ -70,6 +70,7 @@ export interface ShortcutEntry {
 export const SHORTCUTS: readonly ShortcutEntry[] = [
   // Files & tabs
   { id: 'file.open', group: 'files', label: 'Open a PDF', defaultChords: ['Ctrl+O'] },
+  { id: 'file.new', group: 'files', label: 'New empty PDF', defaultChords: ['Ctrl+N'] },
   { id: 'file.openRecent', group: 'files', label: 'Recent files', defaultChords: ['Ctrl+Shift+O'] },
   { id: 'file.save', group: 'files', label: 'Save into the PDF', defaultChords: ['Ctrl+S'] },
   { id: 'file.saveAs', group: 'files', label: 'Save as', defaultChords: ['Ctrl+Shift+S'] },

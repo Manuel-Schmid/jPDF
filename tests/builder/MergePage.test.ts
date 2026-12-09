@@ -21,7 +21,7 @@ vi.mock('../../src/core/ipc/api', async (orig) => ({
   mergePdfs: h.merge,
   pathExists: h.exists,
 }))
-vi.mock('../../src/app/tabs.svelte', () => ({ tabs: { findByPath: (p: string) => h.open.get(p) } }))
+vi.mock('../../src/app/tabs.svelte', () => ({ tabs: { sessions: [], findByPath: (p: string) => h.open.get(p) } }))
 vi.mock('../../src/app/saveFlow', () => ({ saveSession: h.saveSession }))
 
 import MergePage from '../../src/builder/merge/MergePage.svelte'

@@ -10,7 +10,7 @@
   import { chatDialog } from './ai/chatRequest.svelte'
   import RestorePrompt, { askToRestore } from './app/RestorePrompt.svelte'
   import { recovery, restoreRecovered, trackPointerDown } from './app/recovery.svelte'
-  import { deleteRecovery, fileStamp, listRecovery, readRecoveryImage } from './core/ipc/api'
+  import { createBlankPdf, deleteRecovery, fileStamp, listRecovery, readRecoveryImage, removeBlankPdf } from './core/ipc/api'
   import { registerPrintCommands } from './app/printFlow'
   import { confirmCloseAll, registerSaveCommands } from './app/saveFlow'
   import { commands } from './core/registry/commands'
@@ -516,6 +516,17 @@
         }).firstShown
       })
       .catch((e) => console.error('Could not reopen the last tabs', e))
+    const openUntitledTab = async (title?: string): Promise<DocumentSession> => {
+      const path = await createBlankPdf()
+      try {
+        const s = await DocumentSession.open(path, { untitled: true, title: title ?? tabs.nextUntitledTitle() })
+        tabs.add(s)
+        return s
+      } catch (e) {
+        void removeBlankPdf(path).catch(() => {})
+        throw e
+      }
+    }
     const disposeOpening = initFileOpening(async (path) => void (await openTab(path)), firstRestored)
     // Crash recovery: snapshots of dirty tabs (written off the drawing path),
     // and the snapshots a crashed run left, offered back.
@@ -533,6 +544,8 @@
         if (!s) throw new Error(`Could not open ${path}`)
         return s
       },
+      openUntitled: (title) => openUntitledTab(title),
+      removeTemp: removeBlankPdf,
       flush: (s) => recovery.flush(s),
     })
     // A few seconds in, off the startup path; not while developing (tauri dev).
@@ -542,7 +555,26 @@
     versionReady
       .then((v) => (appVersion = v))
       .catch(console.error)
+    let creatingBlank = false
+    const newPdf = async () => {
+      const empty = tabs.findEmptyUntitled()
+      if (empty) {
+        tabs.activeId = empty.id
+        return
+      }
+      if (creatingBlank) return
+      creatingBlank = true
+      try {
+        await openUntitledTab()
+      } catch (e) {
+        console.error('Failed to create a new PDF', e)
+        toasts.show('Could not create a new PDF', 'error')
+      } finally {
+        creatingBlank = false
+      }
+    }
     const disposeAppCommands = registerAppCommands({
+      newPdf: () => void newPdf(),
       open: pickAndOpen,
       settings: () => openSettings(),
       shortcuts: () => openSettings('shortcuts'),
@@ -662,6 +694,7 @@
     {:else}
       <EmptyState
         onOpen={pickAndOpen}
+        onNew={() => void commands.execute('file.new')}
         onMerge={openStartMerge}
         recent={settings.data.recent}
         onOpenRecent={(path) => void openRecentFile(path, (p) => settings.removeRecentFile(p))}

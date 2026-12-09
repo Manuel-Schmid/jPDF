@@ -132,4 +132,14 @@ describe('tabMenuItems', () => {
     item(tabMenuItems(t, ids[1], r), 'Reveal in Explorer').run()
     expect(r.reveal).toHaveBeenCalledExactlyOnceWith('C:\\docs\\b.pdf')
   })
+
+  it('enables Save and disables Reveal in Explorer for untitled tabs', () => {
+    const t = new TabsStore()
+    const u = { id: 'u1', path: 'C:\\temp\\new.pdf', untitled: true, hasChanges: false, dispose: vi.fn(async () => {}) } as unknown as DocumentSession
+    t.add(u)
+    const items = tabMenuItems(t, u.id, { folder: 'Explorer', reveal: vi.fn(), save: vi.fn(), saveAs: vi.fn() })
+    expect(item(items, 'Save').disabled).toBe(false)
+    expect(item(items, 'Save as…').disabled).toBe(false)
+    expect(item(items, 'Reveal in Explorer').disabled).toBe(true)
+  })
 })
