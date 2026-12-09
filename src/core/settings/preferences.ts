@@ -1,4 +1,5 @@
 import { SIDEBAR_WIDTH } from '../viewer/thumbnailList'
+import { TEXT_SIZE } from '../viewer/explanationLayout'
 import { DEFAULT_PEN_BUTTONS, PEN_BUTTON_ACTIONS } from '../../tools/rightClick'
 import type { RGB } from '../session/model'
 import { PEN_PRESETS } from '../../tools/pen/settings'
@@ -144,6 +145,8 @@ export const PREFERENCES = {
    * CLI's own sign-in.
    */
   aiClaudeToken: text(''),
+  /** Size (CSS px) of the text in every explanation field (the field's Bigger/Smaller text buttons, not the dialog). */
+  explanationTextSize: between(TEXT_SIZE.min, TEXT_SIZE.max, TEXT_SIZE.initial),
   /**
    * Preset colours of the pen, text boxes (text and background), underline,
    * strike-out, shapes and lines (Settings → Colours).

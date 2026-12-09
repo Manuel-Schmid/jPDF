@@ -3,6 +3,7 @@ import { fireEvent, render, within } from '@testing-library/svelte'
 import { tick } from 'svelte'
 import { describe, expect, it, vi } from 'vitest'
 import ExplanationField, { QUICK_INSTRUCTIONS, type FieldAi } from '../../../src/core/viewer/ExplanationField.svelte'
+import { TEXT_SIZE } from '../../../src/core/viewer/explanationLayout'
 import type { Explanation } from '../../../src/core/session/model'
 import type { DocumentSession } from '../../../src/core/session/session.svelte'
 
@@ -23,9 +24,14 @@ function fakeSession() {
 
 const ex: Explanation = { text: 'This slide shows mitosis.', model: 'gemini-x', createdAt: 't' }
 
-function mount(mode: 'open' | 'collapsed' | 'note', session = fakeSession(), ai: FieldAi | null = null) {
+function mount(
+  mode: 'open' | 'collapsed' | 'note',
+  session = fakeSession(),
+  ai: FieldAi | null = null,
+  extra: { zoom?: number; textSize?: number; ontextsize?: (dir: 1 | -1) => void } = {},
+) {
   const r = render(ExplanationField, {
-    props: { session, index: 2, mode, explanation: mode === 'note' ? null : ex, top: 100, left: 10, width: 400, ai },
+    props: { session, index: 2, mode, explanation: mode === 'note' ? null : ex, top: 100, left: 10, width: 400, ai, ...extra },
   })
   return { ...r, session }
 }
@@ -154,6 +160,59 @@ describe('ExplanationField', () => {
       expect(r.queryByRole('menu')).toBeNull()
       const other = mount('open', fakeSession(), fakeAi('other'))
       expect((other.getByRole('button', { name: 'Regenerate explanation' }) as HTMLButtonElement).disabled).toBe(true)
+    })
+  })
+
+  describe('text size', () => {
+    it('shows the text at the given size; the buttons make every field bigger or smaller', async () => {
+      const ontextsize = vi.fn()
+      const r = mount('open', fakeSession(), null, { textSize: 16, ontextsize })
+      expect((r.getByRole('textbox') as HTMLElement).style.fontSize).toBe('16px')
+      await fireEvent.click(r.getByRole('button', { name: 'Bigger text' }))
+      await fireEvent.click(r.getByRole('button', { name: 'Smaller text' }))
+      expect(ontextsize.mock.calls).toEqual([[1], [-1]])
+    })
+
+    it('disables a button at its limit', () => {
+      const big = within(mount('open', fakeSession(), null, { textSize: TEXT_SIZE.max, ontextsize: vi.fn() }).container)
+      expect((big.getByRole('button', { name: 'Bigger text' }) as HTMLButtonElement).disabled).toBe(true)
+      expect((big.getByRole('button', { name: 'Smaller text' }) as HTMLButtonElement).disabled).toBe(false)
+      const small = within(mount('open', fakeSession(), null, { textSize: TEXT_SIZE.min, ontextsize: vi.fn() }).container)
+      expect((small.getByRole('button', { name: 'Smaller text' }) as HTMLButtonElement).disabled).toBe(true)
+    })
+
+    it('has no text size buttons when collapsed', () => {
+      const r = mount('collapsed', fakeSession(), null, { ontextsize: vi.fn() })
+      expect(r.queryByRole('button', { name: 'Bigger text' })).toBeNull()
+    })
+  })
+
+  describe('zoom preview', () => {
+    const frameOf = (container: HTMLElement) => container.querySelector('.frame') as HTMLElement
+
+    it('without a preview the frame fills the field, unscaled', () => {
+      const { container } = mount('open', fakeSession(), null, { textSize: 15 })
+      expect(frameOf(container).style.transform).toBe('')
+      expect((container.querySelector('textarea') as HTMLElement).style.fontSize).toBe('15px')
+    })
+
+    it('scales the frame back by 1 / zoom, so the text keeps its size on screen while the box follows the page', () => {
+      for (const zoom of [2, 0.5]) {
+        const { container } = mount('open', fakeSession(), null, { zoom, textSize: 15 })
+        const field = container.querySelector('section') as HTMLElement
+        expect(field.style.width).toBe('400px')
+        const frame = frameOf(container)
+        expect(frame.style.transform).toBe(`scale(${1 / zoom})`)
+        expect(frame.style.width).toBe(`${zoom * 100}%`)
+        expect(frame.style.height).toBe(`${zoom * 100}%`)
+        // Same CSS size as without a preview: the counter-scale cancels the preview's scale.
+        expect((container.querySelector('textarea') as HTMLElement).style.fontSize).toBe('15px')
+      }
+    })
+
+    it('the "no text" note keeps its size too', () => {
+      const { container } = mount('note', fakeSession(), null, { zoom: 2 })
+      expect(frameOf(container).style.transform).toBe('scale(0.5)')
     })
   })
 })
