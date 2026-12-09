@@ -62,3 +62,15 @@ export function fieldBox(pageLeft: number, pageWidth: number, contentWidth: numb
   const left = Math.max(margin, Math.min(pageLeft + (pageWidth - width) / 2, contentWidth - margin - width))
   return { left, width }
 }
+
+/**
+ * Size (CSS px) of the explanation text, the same in every field and kept at
+ * every zoom level (Bigger/Smaller text buttons, saved in the preferences).
+ * The field heights stay fixed: longer text scrolls inside the field.
+ */
+export const TEXT_SIZE = { min: 10, max: 22, initial: 13 } as const
+
+/** The text size one step (1 px) bigger (`dir` 1) or smaller (-1), within TEXT_SIZE. */
+export function stepTextSize(size: number, dir: 1 | -1): number {
+  return Math.max(TEXT_SIZE.min, Math.min(TEXT_SIZE.max, Math.round(size) + dir))
+}

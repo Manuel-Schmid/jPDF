@@ -6,7 +6,7 @@
   import type { DocumentSession } from '../session/session.svelte'
   import { autoScrollArmed, autoScrollSpeed } from './autoScroll'
   import ExplanationField from './ExplanationField.svelte'
-  import { FIELD_GAP, fieldBox } from './explanationLayout'
+  import { FIELD_GAP, fieldBox, stepTextSize } from './explanationLayout'
   import { clampScale, contentWidth, pageLeft, PAGE_GAP, visibleRange } from './layout'
   import Overlay, { cancelTouchGestures, penNear, touchMovesSelection, trackPen } from './Overlay.svelte'
   import PageView from './PageView.svelte'
@@ -460,6 +460,11 @@
     else session.zoomTo(scale, zoomAnchor, { x: zoomAnchor.x + pan.x, y: zoomAnchor.y + pan.y })
   }
 
+  /** Bigger/Smaller text in an explanation field: one size for every field, saved. */
+  function onTextSize(dir: 1 | -1) {
+    settings.setPreference('explanationTextSize', stepTextSize(settings.data.preferences.explanationTextSize, dir))
+  }
+
   /** The preview's CSS transform (around preview.origin). */
   function previewTransform(p: NonNullable<typeof preview>): string {
     const scale = `scale(${p.scale / session.scale})`
@@ -613,6 +618,9 @@
             top={layout.tops[i] + layout.heights[i] + FIELD_GAP}
             left={box.left}
             width={box.width}
+            zoom={preview ? preview.scale / session.scale : 1}
+            textSize={settings.data.preferences.explanationTextSize}
+            ontextsize={onTextSize}
             ai={field === 'note' ? null : fieldAi(session, settings.data.preferences, i)}
           />
         {/if}
