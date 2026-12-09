@@ -21,6 +21,13 @@ describe('EmptyState', () => {
     expect(getByText('julie').className).toContain('logo-j')
   })
 
+  it('offers New PDF when onNew is given', async () => {
+    const onNew = vi.fn()
+    const { getByRole } = render(EmptyState, { props: { onOpen: vi.fn(), onNew } })
+    await fireEvent.click(getByRole('button', { name: 'New PDF' }))
+    expect(onNew).toHaveBeenCalledOnce()
+  })
+
   it('offers Merge PDFs when onMerge is given', async () => {
     const onMerge = vi.fn()
     const { getByRole } = render(EmptyState, { props: { onOpen: vi.fn(), onMerge } })

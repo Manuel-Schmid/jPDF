@@ -23,7 +23,7 @@ export async function exportCleanCopy(s: DocumentSession, open: (path: string) =
     toasts.show(`${s.fileName} cannot be exported: it no longer matches the file. Close and reopen it.`, 'error')
     return false
   }
-  const target = await pickNewPdf(cleanCopyName(s.path))
+  const target = await pickNewPdf(cleanCopyName(s.untitled ? `${s.fileName}.pdf` : s.path))
   if (!target) return false
   // Flattened annotations leave the session on save, so every one here is pending.
   const flattened = s.store.all().filter((a) => a.flattened)

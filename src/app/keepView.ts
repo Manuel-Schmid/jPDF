@@ -27,14 +27,14 @@ type ViewStore = Pick<SettingsStore, 'data' | 'rememberView' | 'viewFor'>
  * was opened with).
  */
 export function rememberView(store: ViewStore, s: DocumentSession): void {
-  if (store.data.preferences.reopenAt !== 'last') return
+  if (s.untitled || store.data.preferences.reopenAt !== 'last') return
   const view = s.currentView()
   if (view) store.rememberView({ path: s.path, ...view })
 }
 
 /** On open: makes the document's first display restore where it was left, if remembered. */
 export function restoreView(store: ViewStore, s: DocumentSession): void {
-  if (store.data.preferences.reopenAt !== 'last') return
+  if (s.untitled || store.data.preferences.reopenAt !== 'last') return
   const view = store.viewFor(s.path)
   if (view) s.initialView = { page: view.page, offset: view.offset, scale: view.scale }
 }

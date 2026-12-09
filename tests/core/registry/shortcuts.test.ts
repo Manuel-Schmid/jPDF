@@ -55,6 +55,7 @@ function registerAll(): RecordingKeys {
   const no = () => false
   registerAppCommands(
     {
+      newPdf: vi.fn(),
       open: vi.fn(),
       settings: vi.fn(),
       shortcuts: vi.fn(),

@@ -6,12 +6,14 @@
 
   let {
     onOpen,
+    onNew,
     onMerge,
     recent = [],
     onOpenRecent,
     onRemoveRecent,
   }: {
     onOpen: () => void
+    onNew?: () => void
     onMerge?: () => void
     /** Recently opened files, most recent first; the latest are listed below the buttons. */
     recent?: RecentFile[]
@@ -27,8 +29,15 @@
   <Logo size="lg" full />
   <button type="button" class="open" onclick={() => onOpen()}>Open PDF</button>
   <p class="hint">or drop a file here{openKeys ? ` · ${openKeys}` : ''}</p>
-  {#if onMerge}
-    <button type="button" class="link" onclick={() => onMerge()}>Merge PDFs…</button>
+  {#if onNew || onMerge}
+    <div class="links">
+      {#if onNew}
+        <button type="button" class="link" onclick={() => onNew()}>New PDF</button>
+      {/if}
+      {#if onMerge}
+        <button type="button" class="link" onclick={() => onMerge()}>Merge PDFs…</button>
+      {/if}
+    </div>
   {/if}
   {#if recent.length > 0 && onOpenRecent}
     <section class="recent" aria-labelledby="recent-heading">
@@ -63,6 +72,10 @@
   }
   .open:hover {
     filter: brightness(1.1);
+  }
+  .links {
+    display: flex;
+    gap: 16px;
   }
   .link {
     background: transparent;

@@ -232,4 +232,44 @@ describe('TabsStore', () => {
       expect(t.sessions).toHaveLength(3)
     })
   })
+
+  describe('untitled tabs', () => {
+    function untitled(fileName: string, hasChanges = false, path = `C:\\temp\\${fileName}.pdf`): DocumentSession {
+      return {
+        id: `u-${++n}`,
+        path,
+        fileName,
+        untitled: true,
+        hasChanges,
+        dispose: vi.fn(async () => {}),
+      } as unknown as DocumentSession
+    }
+
+    it('findByPath ignores untitled temp paths', () => {
+      const t = new TabsStore()
+      const u = untitled('Untitled', false, 'C:\\temp\\blank.pdf')
+      t.add(u)
+      expect(t.findByPath('C:\\temp\\blank.pdf')).toBeUndefined()
+    })
+
+    it('findEmptyUntitled finds only an untouched untitled tab', () => {
+      const t = new TabsStore()
+      const edited = untitled('Untitled', true)
+      t.add(edited)
+      expect(t.findEmptyUntitled()).toBeUndefined()
+      const blank = untitled('Untitled 2', false)
+      t.add(blank)
+      expect(t.findEmptyUntitled()?.id).toBe(blank.id)
+    })
+
+    it('nextUntitledTitle numbers untitled tabs starting at Untitled, then Untitled 2, 3, …', () => {
+      const t = new TabsStore()
+      expect(t.nextUntitledTitle()).toBe('Untitled')
+      const u1 = untitled('Untitled', true)
+      t.add(u1)
+      expect(t.nextUntitledTitle()).toBe('Untitled 2')
+      t.add(untitled('Untitled 2', true))
+      expect(t.nextUntitledTitle()).toBe('Untitled 3')
+    })
+  })
 })
