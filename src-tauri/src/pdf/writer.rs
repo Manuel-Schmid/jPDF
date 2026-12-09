@@ -55,6 +55,42 @@ struct Writer {
     flat: HashMap<ObjectId, Vec<ObjectId>>,
 }
 
+/// Standard A4 portrait page size in PDF points (72 dpi).
+pub const A4_WIDTH: f64 = 595.0;
+pub const A4_HEIGHT: f64 = 842.0;
+
+/// Builds a minimal valid one-page PDF with page dimensions `width × height` pt.
+pub fn blank_pdf(width: f64, height: f64) -> Result<Vec<u8>, AppError> {
+    let mut doc = Document::with_version("1.4");
+    let pages_id = doc.new_object_id();
+    let contents_id = doc.add_object(Stream::new(Dictionary::new(), Vec::new()));
+    let bbox = nums(&[0.0, 0.0, width, height]);
+    let page_id = doc.add_object(dictionary! {
+        "Type" => "Page",
+        "Parent" => pages_id,
+        "MediaBox" => bbox.clone(),
+        "CropBox" => bbox,
+        "Resources" => Dictionary::new(),
+        "Contents" => contents_id,
+    });
+    doc.objects.insert(
+        pages_id,
+        Object::Dictionary(dictionary! {
+            "Type" => "Pages",
+            "Kids" => vec![page_id.into()],
+            "Count" => 1,
+        }),
+    );
+    let catalog_id = doc.add_object(dictionary! {
+        "Type" => "Catalog",
+        "Pages" => pages_id,
+    });
+    doc.trailer.set("Root", catalog_id);
+    let mut out = Vec::new();
+    doc.save_to(&mut out).map_err(|e| AppError::Io(e.to_string()))?;
+    Ok(out)
+}
+
 /// Returns the new file bytes and `id → sourceRef` for every written annotation.
 pub fn write_incremental(
     original: &[u8],
@@ -1425,10 +1461,45 @@ fn compressed_stream(mut dict: Dictionary, content: &[u8]) -> Result<Stream, App
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pdf::reader::read_annotations;
 
     #[test]
     fn numbers_are_integers_when_whole() {
         assert_eq!(num(4.0), Object::Integer(4));
         assert_eq!(num(0.5), Object::Real(0.5));
+    }
+
+    #[test]
+    fn blank_pdf_is_valid_one_page_a4_and_supports_incremental_save() {
+        let bytes = blank_pdf(A4_WIDTH, A4_HEIGHT).unwrap();
+        let doc = load_document(&bytes).unwrap();
+        let pages = doc.get_pages();
+        assert_eq!(pages.len(), 1);
+        let page = doc.get_dictionary(pages[&1]).unwrap();
+        let media = page.get(b"MediaBox").unwrap().as_array().unwrap();
+        assert_eq!(media, &[Object::Integer(0), Object::Integer(0), Object::Integer(595), Object::Integer(842)]);
+
+        let ann = AnnotationDto::Ink {
+            common: Common {
+                id: "n1".into(),
+                page: 0,
+                source_ref: None,
+                modified_at: "2026-12-07T10:00:00Z".into(),
+                author: "JuliePDF".into(),
+                flattened: false,
+            },
+            strokes: vec![vec![[10.0, 20.0], [30.0, 40.0]]],
+            color: [0.0, 0.0, 0.0],
+            width: 2.0,
+            opacity: 1.0,
+            blend: Blend::Normal,
+            role: InkRole::Pen,
+            pressure: None,
+        };
+        let (saved, refs) = write_incremental(&bytes, &[ann], &[]).unwrap();
+        assert!(refs.contains_key("n1"));
+        let reloaded = load_document(&saved).unwrap();
+        assert_eq!(reloaded.get_pages().len(), 1);
+        assert_eq!(read_annotations(&saved).unwrap().len(), 1);
     }
 }

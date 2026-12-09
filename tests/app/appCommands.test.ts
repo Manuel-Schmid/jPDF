@@ -8,6 +8,7 @@ function setup(hasTab = true) {
   const cmds = new CommandRegistry()
   const keys = new KeybindingRegistry(cmds)
   const a: AppCommandActions = {
+    newPdf: vi.fn(),
     open: vi.fn(),
     settings: vi.fn(),
     shortcuts: vi.fn(),
@@ -29,10 +30,12 @@ describe('registerAppCommands', () => {
     expect(a.shortcuts).toHaveBeenCalledOnce()
   })
 
-  it('binds open, settings and the tab commands; tab commands need a tab', () => {
+  it('binds newPdf, open, settings and the tab commands; tab commands need a tab', () => {
     const { a, cmds, press } = setup(false)
+    press({ key: 'n', ctrlKey: true })
     press({ key: 'o', ctrlKey: true })
     press({ key: ',', ctrlKey: true })
+    expect(a.newPdf).toHaveBeenCalled()
     expect(a.open).toHaveBeenCalled()
     expect(a.settings).toHaveBeenCalled()
     expect(cmds.canExecute('tab.close')).toBe(false)

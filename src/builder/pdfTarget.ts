@@ -23,7 +23,9 @@ export async function pickNewPdf(defaultPath: string): Promise<string | null> {
       return null
     }
   }
-  if (tabs.findByPath(target)) {
+  // Or an untitled tab's temp file, which is deleted when that tab closes.
+  const key = target.toLowerCase()
+  if (tabs.findByPath(target) || tabs.sessions.some((s) => s.untitled && s.path.toLowerCase() === key)) {
     toasts.show('This file is open in a tab — close it first', 'error')
     return null
   }

@@ -2,19 +2,26 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
   saved: null as string | null,
+  defaultPath: null as string | null,
   open: new Set<string>(),
+  sessions: [] as { untitled: boolean; path: string }[],
   exists: vi.fn(async (_p: string) => false),
   exportPdf: vi.fn(async (..._args: unknown[]) => {}),
 }))
 
-vi.mock('@tauri-apps/plugin-dialog', () => ({ save: async () => h.saved }))
+vi.mock('@tauri-apps/plugin-dialog', () => ({
+  save: async (o: { defaultPath: string }) => {
+    h.defaultPath = o.defaultPath
+    return h.saved
+  },
+}))
 vi.mock('../../src/core/ipc/api', async (orig) => ({
   ...(await orig<typeof import('../../src/core/ipc/api')>()),
   exportWithoutAnnotations: h.exportPdf,
   pathExists: h.exists,
 }))
 vi.mock('../../src/app/tabs.svelte', () => ({
-  tabs: { findByPath: (p: string) => (h.open.has(p) ? {} : undefined) },
+  tabs: { sessions: h.sessions, findByPath: (p: string) => (h.open.has(p) ? {} : undefined) },
 }))
 
 import { cleanCopyName, exportCleanCopy } from '../../src/builder/export/exportFlow'
@@ -48,6 +55,7 @@ describe('exportFlow', () => {
   beforeEach(() => {
     h.saved = null
     h.open.clear()
+    h.sessions.splice(0)
     h.exists.mockReset().mockResolvedValue(false)
     h.exportPdf.mockReset().mockResolvedValue(undefined)
     toasts.items.splice(0)
@@ -102,6 +110,16 @@ describe('exportFlow', () => {
   it('refuses a broken session without asking for a target', async () => {
     h.saved = 'C:\\docs\\clean.pdf'
     expect(await exportCleanCopy(fakeSession({ broken: true }), vi.fn())).toBe(false)
+    expect(h.exportPdf).not.toHaveBeenCalled()
+    expect(toasts.items.at(-1)!.kind).toBe('error')
+  })
+
+  it("for a new PDF, suggests its title and refuses an untitled tab's temp file", async () => {
+    const s = Object.assign(fakeSession(), { path: 'C:\\temp\\juliepdf-new-1.pdf', fileName: 'Untitled 2', untitled: true })
+    h.sessions.push(s)
+    h.saved = 'c:\\TEMP\\juliepdf-new-1.pdf'
+    expect(await exportCleanCopy(s, vi.fn())).toBe(false)
+    expect(h.defaultPath).toBe('Untitled 2 (no annotations).pdf')
     expect(h.exportPdf).not.toHaveBeenCalled()
     expect(toasts.items.at(-1)!.kind).toBe('error')
   })

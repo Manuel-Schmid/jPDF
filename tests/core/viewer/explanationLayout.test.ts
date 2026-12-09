@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  FIELD_BODY, FIELD_GAP, FIELD_HEADER, FIELD_MIN_WIDTH, NOTE_HEIGHT, fieldBox, fieldExtra, fieldStates,
+  FIELD_BODY, FIELD_GAP, FIELD_HEADER, FIELD_MIN_WIDTH, NOTE_HEIGHT, TEXT_SIZE, fieldBox, fieldExtra, fieldStates, stepTextSize,
 } from '../../../src/core/viewer/explanationLayout'
 import { computeLayout, PAGE_GAP, visibleRange, zoomAround } from '../../../src/core/viewer/layout'
 import type { Explanation } from '../../../src/core/session/model'
@@ -72,5 +72,18 @@ describe('fieldBox', () => {
     expect(box.width).toBe(FIELD_MIN_WIDTH)
     expect(box.left).toBe(380 + 20 - FIELD_MIN_WIDTH / 2)
     expect(fieldBox(10, 40, 300, 16)).toEqual({ left: 16, width: 268 })
+  })
+})
+
+describe('stepTextSize', () => {
+  it('goes one pixel bigger or smaller and stops at the limits', () => {
+    expect(stepTextSize(TEXT_SIZE.initial, 1)).toBe(TEXT_SIZE.initial + 1)
+    expect(stepTextSize(TEXT_SIZE.initial, -1)).toBe(TEXT_SIZE.initial - 1)
+    expect(stepTextSize(TEXT_SIZE.max, 1)).toBe(TEXT_SIZE.max)
+    expect(stepTextSize(TEXT_SIZE.min, -1)).toBe(TEXT_SIZE.min)
+  })
+
+  it('rounds a fractional stored size onto the 1 px steps', () => {
+    expect(stepTextSize(13.4, 1)).toBe(14)
   })
 })

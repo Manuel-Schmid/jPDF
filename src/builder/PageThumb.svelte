@@ -4,6 +4,7 @@
   import type { PageEntry } from '../core/session/pages'
   import type { DocumentSession } from '../core/session/session.svelte'
   import { blankViewport, entryDoc, entryPage, sourceViewport } from '../core/viewer/pageSource'
+  import { gpuResets } from '../core/viewer/gpuReset.svelte'
   import { drawThumbnail, requestThumbnail, thumbnailPx } from '../core/viewer/thumbnails'
 
   let {
@@ -36,7 +37,8 @@
   } = $props()
 
   let el: HTMLButtonElement
-  let canvas: HTMLCanvasElement
+  /** State: a GPU reset replaces it ({#key} below). */
+  let canvas = $state<HTMLCanvasElement>()
   /** Near the viewport: only these tiles hold pixels. */
   let visible = $state(false)
   let drawn = $state(false)
@@ -50,12 +52,16 @@
   const h = $derived(Math.max(1, Math.round(pageSize.height * k)))
 
   $effect(() => {
+    // After a GPU reset: draw again, into the new canvas (the {#key} below).
+    void gpuResets.count
     const shows = entry
     const pdf = entryDoc(session.doc, shows)
     if (!visible || !pdf || shows.kind === 'blank') {
       // Off screen (or an empty page): give the pixels back.
-      canvas.width = 0
-      canvas.height = 0
+      if (canvas) {
+        canvas.width = 0
+        canvas.height = 0
+      }
       drawn = false
       return
     }
@@ -72,11 +78,12 @@
         return req.promise
       })
       .then((src) => {
-        if (cancelled) return
+        const c = canvas
+        if (cancelled || !c) return
         // Canvas pixels: the cached render's own size, turned (no resampling to the tile size).
-        canvas.width = quarter ? src.height : src.width
-        canvas.height = quarter ? src.width : src.height
-        drawThumbnail(canvas, src, rotate)
+        c.width = quarter ? src.height : src.width
+        c.height = quarter ? src.width : src.height
+        drawThumbnail(c, src, rotate)
         drawn = true
       })
       .catch((e: unknown) => {
@@ -126,7 +133,10 @@
 >
   <span class="box">
     <span class="page" class:loading={entry.kind !== 'blank' && !drawn} style:width="{w}px" style:height="{h}px">
-      <canvas bind:this={canvas}></canvas>
+      <!-- A new canvas after a GPU reset: the old one may never get its context back. -->
+      {#key gpuResets.count}
+        <canvas bind:this={canvas}></canvas>
+      {/key}
       {#if annotations.length > 0 && vp}
         <svg class="annotations" viewBox="0 0 {vp.width} {vp.height}" preserveAspectRatio="none" width="100%" height="100%">
           {#each annotations as a (a.id)}
