@@ -8,10 +8,12 @@ const AI = { aiEnabled: false, aiCli: 'claude', aiChatName: '', aiChatAttach: tr
 const COLOURS = { penPalette: PEN_PRESETS, markerPalette: MARKER_PRESETS, markerLook: 'highlighter' }
 const PEN = { penSideButton: 'lasso', penEraserButton: 'eraser' }
 const KEYS = { shortcutOverrides: {} }
+/** One text size for every explanation field. */
+const EXPLAIN = { explanationTextSize: 13 }
 
 describe('preferences', () => {
   it('defaults: dark theme, toolbar on the right, reopen where left off, original page colours, thumbnails closed, update checks on, drawWithFinger off', () => {
-    expect(defaultPreferences()).toEqual({ theme: 'dark', toolbarPosition: 'right', reopenAt: 'last', restoreTabs: false, pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, ...PEN, ...AI, ...COLOURS, ...KEYS })
+    expect(defaultPreferences()).toEqual({ theme: 'dark', toolbarPosition: 'right', reopenAt: 'last', restoreTabs: false, pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, ...PEN, ...AI, ...COLOURS, ...KEYS, ...EXPLAIN })
   })
 
   it('every default is a value its preference accepts', () => {
@@ -19,21 +21,21 @@ describe('preferences', () => {
   })
 
   it('reads every valid theme and drops unknown keys', () => {
-    for (const theme of THEMES) expect(readPreferences({ theme, other: 1 })).toEqual({ theme, toolbarPosition: 'right', reopenAt: 'last', restoreTabs: false, pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, ...PEN, ...AI, ...COLOURS, ...KEYS })
+    for (const theme of THEMES) expect(readPreferences({ theme, other: 1 })).toEqual({ theme, toolbarPosition: 'right', reopenAt: 'last', restoreTabs: false, pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, ...PEN, ...AI, ...COLOURS, ...KEYS, ...EXPLAIN })
   })
 
   it('falls back per field for missing or invalid values', () => {
     for (const stored of [undefined, null, 7, 'light', [], {}, { theme: 'Light' }, { theme: null }]) {
-      expect(readPreferences(stored)).toEqual({ theme: 'dark', toolbarPosition: 'right', reopenAt: 'last', restoreTabs: false, pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, ...PEN, ...AI, ...COLOURS, ...KEYS })
+      expect(readPreferences(stored)).toEqual({ theme: 'dark', toolbarPosition: 'right', reopenAt: 'last', restoreTabs: false, pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, ...PEN, ...AI, ...COLOURS, ...KEYS, ...EXPLAIN })
     }
   })
 
   it('reads every toolbar position; an unknown one falls back to right', () => {
     for (const toolbarPosition of TOOLBAR_POSITIONS) {
-      expect(readPreferences({ toolbarPosition, reopenAt: 'last', restoreTabs: false, pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, ...AI, ...COLOURS, ...KEYS })).toEqual({ theme: 'dark', toolbarPosition, reopenAt: 'last', restoreTabs: false, pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, ...PEN, ...AI, ...COLOURS, ...KEYS })
+      expect(readPreferences({ toolbarPosition, reopenAt: 'last', restoreTabs: false, pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, ...AI, ...COLOURS, ...KEYS, ...EXPLAIN })).toEqual({ theme: 'dark', toolbarPosition, reopenAt: 'last', restoreTabs: false, pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, ...PEN, ...AI, ...COLOURS, ...KEYS, ...EXPLAIN })
     }
     for (const toolbarPosition of ['Top', 'center', 1, null]) {
-      expect(readPreferences({ theme: 'light', toolbarPosition, reopenAt: 'last', restoreTabs: false, pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, ...AI, ...COLOURS, ...KEYS })).toEqual({ theme: 'light', toolbarPosition: 'right', reopenAt: 'last', restoreTabs: false, pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, ...PEN, ...AI, ...COLOURS, ...KEYS })
+      expect(readPreferences({ theme: 'light', toolbarPosition, reopenAt: 'last', restoreTabs: false, pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, ...AI, ...COLOURS, ...KEYS, ...EXPLAIN })).toEqual({ theme: 'light', toolbarPosition: 'right', reopenAt: 'last', restoreTabs: false, pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, ...PEN, ...AI, ...COLOURS, ...KEYS, ...EXPLAIN })
     }
   })
 })
@@ -49,7 +51,7 @@ describe('thumbnails preference', () => {
 describe('checkUpdates preference', () => {
   it('is on by default; only a boolean is kept', () => {
     expect(readPreferences({ checkUpdates: false }).checkUpdates).toBe(false)
-    expect(readPreferences({ checkUpdates: true, ...AI, ...COLOURS, ...KEYS }).checkUpdates).toBe(true)
+    expect(readPreferences({ checkUpdates: true, ...AI, ...COLOURS, ...KEYS, ...EXPLAIN }).checkUpdates).toBe(true)
     for (const checkUpdates of ['false', 0, null, {}]) expect(readPreferences({ checkUpdates }).checkUpdates).toBe(true)
   })
 })
@@ -145,6 +147,13 @@ describe('shortcutOverrides preference', () => {
   it('drops a malformed map as a whole', () => {
     for (const bad of [[], 'x', { a: 'Ctrl+K' }, { a: [1] }, { a: ['Ctrl+'] }, { a: ['x'.repeat(50)] }]) {
       expect(readPreferences({ shortcutOverrides: bad }).shortcutOverrides, JSON.stringify(bad)).toEqual({})
+    }
+  })
+
+  it('keeps an explanation text size within its limits; anything else falls back to the default', () => {
+    expect(readPreferences({ explanationTextSize: 18 }).explanationTextSize).toBe(18)
+    for (const explanationTextSize of [9, 23, '14', null, NaN]) {
+      expect(readPreferences({ explanationTextSize }).explanationTextSize).toBe(13)
     }
   })
 })
