@@ -288,3 +288,16 @@ describe('unmarkCommand', () => {
     expect((store.get('a') as TextLineAnnotation).quads).toEqual([quad(0, 110, 100, 110)])
   })
 })
+
+describe('unmarkCommand on text boxes', () => {
+  it("cuts only the markup of the text it was dragged over (a box's, or the page's)", () => {
+    const store = new AnnotationStore()
+    const page = underline('page', [quad(0, 130, 100, 110)])
+    const linked = { ...underline('linked', [quad(0, 130, 100, 110)]), hostId: 'box' }
+    store.load([page, linked])
+    unmarkCommand(store, 'underline', [{ page: 0, quads: [quad(0, 130, 100, 110)], hostId: 'box' }], 'now')!.do(store)
+    expect(store.byPage(0).map((a) => a.id)).toEqual(['page'])
+    unmarkCommand(store, 'underline', [{ page: 0, quads: [quad(0, 130, 100, 110)] }], 'now')!.do(store)
+    expect(store.byPage(0)).toEqual([])
+  })
+})

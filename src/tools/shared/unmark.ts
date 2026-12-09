@@ -69,17 +69,21 @@ const isKind = (a: Annotation, kind: TextMarkupKind): a is TextMarkupAnnotation 
 /**
  * Cuts `cuts` (quads per page) out of the `kind` markup on those pages: an
  * annotation keeps what lies outside them (possibly in more pieces) or, with
- * nothing left, is deleted. One undo step; null when nothing changes.
+ * nothing left, is deleted. A cut in a text box (`hostId`) only cuts that
+ * box's markup; one in page text only the page text's. One undo step; null
+ * when nothing changes.
  */
 export function unmarkCommand(
   store: PageSource,
   kind: TextMarkupKind,
-  cuts: { page: number; quads: Quad[] }[],
+  cuts: { page: number; quads: Quad[]; hostId?: string }[],
   modifiedAt = new Date().toISOString(),
 ): Command | null {
   const parts: Command[] = []
-  for (const { page, quads: cut } of cuts) {
-    const marked = store.byPage(page).filter((a): a is TextMarkupAnnotation => isEditable(a) && isKind(a, kind))
+  for (const { page, quads: cut, hostId } of cuts) {
+    const marked = store
+      .byPage(page)
+      .filter((a): a is TextMarkupAnnotation => isEditable(a) && isKind(a, kind) && a.hostId === hostId)
     parts.push(...cutMarkupCommands(marked, cut, modifiedAt))
   }
   if (parts.length === 0) return null

@@ -14,6 +14,8 @@
    * work on it as on the page's own text. Stacked above the overlay; only
    * the boxes take pointer input, so a press in a box marks its text (also
    * over page text) and one anywhere else goes on to the overlay as before.
+   * Each box names its annotation (`data-box-id`), so markup made on its
+   * text is linked to it (hostId; see markupFromSelection).
    */
   let {
     page,
@@ -55,6 +57,7 @@
       {#each boxes as b (b.id)}
         <div
           class="box"
+          data-box-id={b.id}
           style:left="{b.left}px"
           style:top="{b.top}px"
           style:width="{b.width}px"

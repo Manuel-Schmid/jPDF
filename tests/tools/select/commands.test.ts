@@ -402,3 +402,29 @@ describe('text style commands', () => {
     expect(toggledStyle([tb('a', { bold: true })], 'bold').map((a) => a.bold)).toEqual([false])
   })
 })
+
+describe('text boxes with linked markup', () => {
+  const tbox: FreeTextAnnotation = {
+    id: 'tb', page: 0, sourceRef: null, modifiedAt: '', author: '', kind: 'freetext',
+    rect: [0, 0, 50, 20], text: 'Hi', lines: ['Hi'], fontSize: 12, textColor: [0, 0, 0], background: null, align: 'left',
+  }
+  const linked: HighlightAnnotation = { ...hl, id: 'linked', hostId: 'tb' }
+
+  it('edit.delete deletes the markup on a deleted box, not the page text markup; one undo restores all', async () => {
+    const t = setup()
+    t.store.load([hl, tbox, linked])
+    t.state.selection = ['tb']
+    t.cmds.execute('edit.delete')
+    await Promise.resolve()
+    expect(t.store.all().map((a) => a.id)).toEqual(['h'])
+    t.history.undo()
+    expect(t.store.byPage(0).map((a) => a.id)).toEqual(['h', 'tb', 'linked'])
+  })
+
+  it('duplicatesOf links markup duplicated with its box to the copy, and unlinks markup duplicated alone', () => {
+    const [b, m] = duplicatesOf([tbox, linked], 'now') as [FreeTextAnnotation, HighlightAnnotation]
+    expect(m.hostId).toBe(b.id)
+    const [alone] = duplicatesOf([linked], 'now') as HighlightAnnotation[]
+    expect(alone).not.toHaveProperty('hostId')
+  })
+})

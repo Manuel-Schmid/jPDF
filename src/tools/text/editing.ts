@@ -1,5 +1,6 @@
 import type { TextEdit, ToolContext } from '../../core/registry/tools'
 import { addAnnotations, deleteAnnotations, updateAnnotation } from '../../core/session/commands'
+import { withLinkedMarkup } from '../../core/session/linked'
 import type { FreeTextAnnotation, Point, Rect } from '../../core/session/model'
 import { reanchorShift } from '../../core/geometry/rotation'
 import {
@@ -158,7 +159,8 @@ export function createTextEditing(ctx: ToolContext): TextEditing {
     const current = ctx.session.store.get(o.draft.id)
     if (current?.kind !== 'freetext') return
     if (blank) {
-      ctx.execute(deleteAnnotations([current]))
+      // Its markup goes with it: there is no text left to mark.
+      ctx.execute(deleteAnnotations(withLinkedMarkup(ctx.session.store, [current])))
       return
     }
     // Bold or italic toggled while editing (Ctrl+B / Ctrl+I) lands in the same step as the text.

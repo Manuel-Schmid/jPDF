@@ -15,14 +15,16 @@ interface Base { id: string; page: number; sourceRef: string | null; modifiedAt:
  * `blend`: how the stripe blends with the page. Absent = multiply (bright
  * paper: crisp text, bright stripe). 'normal' for marks made on a dark
  * background, where multiply would vanish (see tools/marker/background.ts).
+ * `hostId`: id of the text box (`FreeTextAnnotation`) the mark was made on;
+ * absent for marks on the PDF page's own text.
  */
-export interface HighlightAnnotation extends Base { kind: 'highlight'; quads: Quad[]; color: RGB; opacity: number; blend?: 'normal' | 'multiply' }
+export interface HighlightAnnotation extends Base { kind: 'highlight'; quads: Quad[]; color: RGB; opacity: number; blend?: 'normal' | 'multiply'; hostId?: string }
 /**
  * Underlined or struck-through text: `quads` are the text's line boxes (as for
  * highlights); the line is drawn inside each quad (see geometry/textLines.ts).
- * Saved as /Underline or /StrikeOut.
+ * Saved as /Underline or /StrikeOut. `hostId`: id of the host text box, if any.
  */
-export interface TextLineAnnotation extends Base { kind: 'underline' | 'strikeout'; quads: Quad[]; color: RGB }
+export interface TextLineAnnotation extends Base { kind: 'underline' | 'strikeout'; quads: Quad[]; color: RGB; hostId?: string }
 /** Annotations made from selected text (their quads are the text's line boxes). */
 export type TextMarkupAnnotation = HighlightAnnotation | TextLineAnnotation
 /**

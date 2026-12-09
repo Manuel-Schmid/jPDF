@@ -166,6 +166,9 @@ pub enum AnnotationDto {
         /// Normal for marks made on dark backgrounds, where multiply vanishes.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         blend: Option<Blend>,
+        /// Id of the host freetext annotation when marking text inside a text box.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        host_id: Option<String>,
     },
     /// Underlined text: `quads` are the text's line boxes, the line is drawn inside them.
     Underline {
@@ -173,6 +176,9 @@ pub enum AnnotationDto {
         common: Common,
         quads: Vec<[f64; 8]>,
         color: [f64; 3],
+        /// Id of the host freetext annotation when underlining text inside a text box.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        host_id: Option<String>,
     },
     /// Struck-through text, as `Underline`.
     Strikeout {
@@ -180,6 +186,9 @@ pub enum AnnotationDto {
         common: Common,
         quads: Vec<[f64; 8]>,
         color: [f64; 3],
+        /// Id of the host freetext annotation when striking through text inside a text box.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        host_id: Option<String>,
     },
     Ink {
         #[serde(flatten)]
@@ -340,6 +349,18 @@ mod tests {
         let src = r#"{"kind":"highlight","id":"h","page":1,"sourceRef":null,"modifiedAt":"t","author":"J","quads":[[0,10,10,10,0,0,10,0]],"color":[1,1,0],"opacity":0.4}"#;
         let (dto, out, orig) = roundtrip(src);
         assert!(matches!(dto, AnnotationDto::Highlight { blend: None, .. }));
+        assert_eq!(out, orig);
+    }
+
+    #[test]
+    fn dto_text_markup_host_id() {
+        let src = r#"{"kind":"underline","id":"u","page":0,"sourceRef":null,"modifiedAt":"t","author":"J","quads":[[0,10,10,10,0,0,10,0]],"color":[1,0,0],"hostId":"box"}"#;
+        let (dto, out, orig) = roundtrip(src);
+        assert!(matches!(dto, AnnotationDto::Underline { host_id: Some(ref h), .. } if h == "box"));
+        assert_eq!(out, orig);
+        let h = r#"{"kind":"highlight","id":"h","page":1,"sourceRef":null,"modifiedAt":"t","author":"J","quads":[[0,10,10,10,0,0,10,0]],"color":[1,1,0],"opacity":0.4,"hostId":"box"}"#;
+        let (dto, out, orig) = roundtrip(h);
+        assert!(matches!(dto, AnnotationDto::Highlight { host_id: Some(ref h), .. } if h == "box"));
         assert_eq!(out, orig);
     }
 

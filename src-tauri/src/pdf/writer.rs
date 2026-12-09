@@ -911,6 +911,7 @@ fn build_annotation(
             color,
             opacity,
             blend,
+            host_id,
             ..
         } => {
             check_finite(quads.iter().flatten().chain(color).chain([opacity]))?;
@@ -923,6 +924,11 @@ fn build_annotation(
             if normal {
                 private.set("blend", blend_name(Blend::Normal));
             }
+            if let Some(host) = host_id
+                && !host.is_empty()
+            {
+                private.set("hostId", text_string(host));
+            }
             let d = dictionary! {
                 "Subtype" => "Highlight",
                 "C" => nums(color),
@@ -932,7 +938,8 @@ fn build_annotation(
             };
             Ok(Some((d, ap)))
         }
-        AnnotationDto::Underline { quads, color, .. } | AnnotationDto::Strikeout { quads, color, .. } => {
+        AnnotationDto::Underline { quads, color, host_id, .. }
+        | AnnotationDto::Strikeout { quads, color, host_id, .. } => {
             check_finite(quads.iter().flatten().chain(color))?;
             if quads.is_empty() {
                 return Ok(None);
@@ -941,12 +948,18 @@ fn build_annotation(
                 AnnotationDto::Underline { .. } => (TextLine::Underline, "Underline"),
                 _ => (TextLine::StrikeOut, "StrikeOut"),
             };
+            let mut private = dictionary! { "v" => 1 };
+            if let Some(host) = host_id
+                && !host.is_empty()
+            {
+                private.set("hostId", text_string(host));
+            }
             let d = dictionary! {
                 "Subtype" => subtype,
                 "C" => nums(color),
                 "CA" => 1,
                 "QuadPoints" => nums(&quads.concat()),
-                "JuliePDF" => dictionary! { "v" => 1 },
+                "JuliePDF" => private,
             };
             Ok(Some((d, text_line_appearance(quads, kind, *color))))
         }
