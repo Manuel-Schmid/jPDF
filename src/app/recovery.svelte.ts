@@ -2,10 +2,12 @@ import {
   deleteRecovery, fileStamp, listRecovery, readRecoveryImage, writeRecovery, type FileStamp, type RecoveredSnapshot,
 } from '../core/ipc/api'
 import { addAnnotations, compositeCommand, deleteAnnotations, updateAnnotation } from '../core/session/commands'
-import { setExplanations } from '../core/session/explanations'
+import { normalizeRotation } from '../core/geometry/textLayout'
+import { annotationKinds } from '../core/registry/annotationKinds'
+import { explanationSlots, setExplanations, type PageExplanations } from '../core/session/explanations'
 import type { Command } from '../core/session/history.svelte'
 import type { Annotation, Explanation } from '../core/session/model'
-import { isIdentity } from '../core/session/pages'
+import { isIdentity, type PageEntry } from '../core/session/pages'
 import type { DocumentSession } from '../core/session/session.svelte'
 import type { DeletedRef, PageOrder } from '../core/session/store.svelte'
 import { toasts } from '../ui/toasts.svelte'
@@ -37,10 +39,15 @@ export interface RecoverySnapshot {
   /** The file the changes apply to, when it was last loaded or saved (null: unknown). */
   file: FileStamp | null
   /**
-   * Unsaved page operations: annotation pages then index the shown pages,
-   * not the file's, so nothing in the snapshot can be restored.
+   * Unsaved page operations: annotation pages then index the shown pages
+   * (`pages`), not the file's, so the page list must be restored first.
    */
   pagesChanged: boolean
+  /**
+   * The shown pages when `pagesChanged`. Absent in snapshots of older
+   * versions, which could not restore page changes at all.
+   */
+  pages?: PageEntry[]
   upserts: Annotation[]
   deletes: DeletedRef[]
   orders: PageOrder[]
@@ -83,9 +90,9 @@ export function buildSnapshot(
     file,
   }
   const newImages = new Map<string, WrittenImage>()
-  if (!isIdentity(s.pages, s.doc.numPages)) {
-    return { snapshot: { ...base, pagesChanged: true, upserts: [], deletes: [], orders: [], images: {} }, newImages }
-  }
+  // Page operations remap the annotations they move (they count as changed),
+  // so with the page list the annotation changes below restore them too.
+  const pagesChanged = !isIdentity(s.pages, s.doc.numPages)
   const images: Record<string, string> = {}
   const upserts = s.store.changedSince().map((a) => {
     if (a.kind !== 'image') return a
@@ -99,7 +106,8 @@ export function buildSnapshot(
   const explanations = s.explanationsToSave()
   const snapshot: RecoverySnapshot = {
     ...base,
-    pagesChanged: false,
+    pagesChanged,
+    ...(pagesChanged ? { pages: s.pages.map((p) => ({ ...p })) } : {}),
     upserts,
     deletes: s.store.deletedRefs(),
     orders: s.store.pageOrders(),
@@ -316,8 +324,27 @@ export function parseSnapshot(value: unknown): RecoverySnapshot | null {
     Array.isArray(v.orders) &&
     typeof v.images === 'object' &&
     v.images !== null &&
-    (v.explanations === undefined || Array.isArray(v.explanations))
+    (v.explanations === undefined || Array.isArray(v.explanations)) &&
+    (v.pages === undefined || (Array.isArray(v.pages) && v.pages.every(isPageEntry)))
   return ok ? (v as RecoverySnapshot) : null
+}
+
+const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
+
+/** Whether `p` is a page entry as buildSnapshot writes them. */
+function isPageEntry(p: unknown): p is PageEntry {
+  if (typeof p !== 'object' || p === null) return false
+  const e = p as Record<string, unknown>
+  if (!isNum(e.rotate)) return false
+  if (e.kind === 'source') return isNum(e.source)
+  if (e.kind === 'blank') return isNum(e.width) && isNum(e.height)
+  return (
+    e.kind === 'foreign' &&
+    isNum(e.fileRotate) &&
+    Array.isArray(e.box) &&
+    e.box.length === 4 &&
+    e.box.every(isNum)
+  )
 }
 
 function sameStamp(a: FileStamp | null, b: FileStamp | null): boolean {
@@ -337,8 +364,12 @@ export function recoveryCommand(s: RecoverableSession, snap: RecoverySnapshot, e
   const byRef = new Map<string, string>()
   if (exact) for (const a of store.all()) if (a.sourceRef) byRef.set(a.sourceRef, a.id)
   const idOf = (id: string, ref: string | null) => (ref && byRef.get(ref)) || id
-  const pageCount = s.pages.length
   const parts: Command[] = []
+
+  // Page changes first: the annotation changes index the restored pages.
+  const restored = snap.pagesChanged ? restoredPages(s, snap, exact) : null
+  if (restored) parts.push(restored.command)
+  const pageCount = restored ? restored.pages.length : s.pages.length
 
   const gone = snap.deletes.flatMap((d) => store.get(idOf(d.id, d.sourceRef)) ?? [])
   if (gone.length) parts.push(deleteAnnotations(gone))
@@ -346,7 +377,9 @@ export function recoveryCommand(s: RecoverableSession, snap: RecoverySnapshot, e
   const added: Annotation[] = []
   for (const a of snap.upserts) {
     if (a.page < 0 || a.page >= pageCount) continue
-    const next = { ...a, id: idOf(a.id, a.sourceRef) }
+    const shift = restored?.shifts.get(a.page)
+    const moved = shift ? annotationKinds.get(a.kind).translate(a, shift[0], shift[1]) : a
+    const next = { ...moved, id: idOf(a.id, a.sourceRef) }
     const current = store.get(next.id)
     if (current) parts.push(updateAnnotation(current, next))
     else added.push(next)
@@ -371,8 +404,9 @@ export function recoveryCommand(s: RecoverableSession, snap: RecoverySnapshot, e
       })
     }
   }
-  // Explanations only when the page list still matches the snapshot's.
-  if (snap.explanations && snap.explanations.length === pageCount) {
+  // Explanations only when the page list still matches the snapshot's
+  // (restored pages bring their explanations themselves).
+  if (!restored && snap.explanations && snap.explanations.length === pageCount) {
     const changes = new Map<number, Explanation | null>()
     snap.explanations.forEach((e, i) => {
       if (JSON.stringify(e ?? null) !== JSON.stringify(s.explanations[i] ?? null)) changes.set(i, e ?? null)
@@ -380,6 +414,70 @@ export function recoveryCommand(s: RecoverableSession, snap: RecoverySnapshot, e
     if (changes.size) parts.push(setExplanations(s, changes, 'Restore explanations'))
   }
   return parts.length ? compositeCommand('Restore unsaved changes', parts) : null
+}
+
+/**
+ * Whether the page list of `snap` can be put back: it indexes the file's
+ * pages as they were, so only onto the same file (`exact`), and only from
+ * snapshots that have it (older versions wrote none).
+ */
+export function canRestorePages(snap: RecoverySnapshot, exact: boolean): boolean {
+  return !snap.pagesChanged || (exact && !!snap.pages && snap.pages.length > 0)
+}
+
+/** How many pages of `snap` were pasted from other files (they come back empty). */
+export function foreignPageCount(snap: RecoverySnapshot): number {
+  return snap.pagesChanged ? (snap.pages ?? []).filter((p) => p.kind === 'foreign').length : 0
+}
+
+/**
+ * The page list of `snap` as an undo step on `s` (with the explanation slots
+ * that go with it). Pages pasted from another file come back as empty pages
+ * of their size: the pasted file was only kept in memory (see pageSources).
+ * Their annotations then move by `shifts` (page index → offset), from the
+ * page's own box to the empty page's box at the origin. Throws when the
+ * snapshot does not fit the file (see canRestorePages).
+ */
+function restoredPages(
+  s: RecoverableSession,
+  snap: RecoverySnapshot,
+  exact: boolean,
+): { command: Command; pages: PageEntry[]; shifts: Map<number, [number, number]> } {
+  const numPages = s.doc.numPages
+  if (!canRestorePages(snap, exact) || !snap.pages) throw new Error('The page changes cannot be restored')
+  const shifts = new Map<number, [number, number]>()
+  const pages = snap.pages.map((p, i): PageEntry => {
+    if (p.kind === 'source') {
+      if (!Number.isInteger(p.source) || p.source < 0 || p.source >= numPages) {
+        throw new Error(`Page ${p.source + 1} is not in the file`)
+      }
+      return { kind: 'source', source: p.source, rotate: p.rotate }
+    }
+    if (p.kind === 'blank') return { kind: 'blank', width: p.width, height: p.height, rotate: p.rotate }
+    const [x1, y1, x2, y2] = p.box
+    if (x1 !== 0 || y1 !== 0) shifts.set(i, [-x1, -y1])
+    return { kind: 'blank', width: x2 - x1, height: y2 - y1, rotate: normalizeRotation(p.fileRotate + p.rotate) }
+  })
+  const fileSlots = s.explanations
+  const explanations: PageExplanations =
+    snap.explanations && snap.explanations.length === pages.length
+      ? explanationSlots(snap.explanations, pages.length)
+      : pages.map((p) => (p.kind === 'source' ? (fileSlots[p.source] ?? null) : null))
+  let before: { pages: PageEntry[]; explanations: PageExplanations } | null = null
+  const command: Command = {
+    label: 'Restore pages',
+    do: () => {
+      before = { pages: s.pages, explanations: s.explanations }
+      s.pages = pages
+      s.explanations = explanations
+    },
+    undo: () => {
+      if (!before) return
+      s.pages = before.pages
+      s.explanations = before.explanations
+    },
+  }
+  return { command, pages, shifts }
 }
 
 /** Puts the images (stored next to the snapshot) back into its image annotations; drops those whose image is lost. */
@@ -464,12 +562,15 @@ async function restoreOne(id: string, value: unknown, deps: RestoreDeps): Promis
     }
     exact = sameStamp(snap.file, now)
   }
-  if (snap.pagesChanged) {
-    toasts.show(`Unsaved changes to ${name} could not be restored: they included page changes`, 'warning')
+  // Page changes index the file's pages as they were: only onto the same
+  // file (an untitled tab reopens as the same blank page, so it always is).
+  if (!canRestorePages(snap, exact)) {
+    const why = snap.pages ? 'the file changed since, and they included page changes' : 'they included page changes'
+    toasts.show(`Unsaved changes to ${name} could not be restored: ${why}`, 'warning')
     await done()
     return
   }
-  if (snap.upserts.length === 0 && snap.deletes.length === 0 && snap.orders.length === 0) {
+  if (!snap.pagesChanged && snap.upserts.length === 0 && snap.deletes.length === 0 && snap.orders.length === 0) {
     await done()
     return
   }
@@ -487,6 +588,14 @@ async function restoreOne(id: string, value: unknown, deps: RestoreDeps): Promis
   if (cmd) {
     s.history.execute(cmd)
     await deps.flush(s)
+  }
+  const emptied = foreignPageCount(full)
+  if (cmd && emptied > 0) {
+    const what =
+      emptied === 1
+        ? 'a page pasted from another file is empty again: only the annotations on it'
+        : `${emptied} pages pasted from other files are empty again: only the annotations on them`
+    toasts.show(`In ${name}, ${what} could be restored`, 'warning')
   }
   await done()
 }

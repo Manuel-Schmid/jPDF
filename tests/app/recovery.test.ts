@@ -7,6 +7,9 @@ import {
 } from '../../src/app/recovery.svelte'
 import { addAnnotations, deleteAnnotations, reorderAnnotations, updateAnnotation } from '../../src/core/session/commands'
 import { History } from '../../src/core/session/history.svelte'
+import { deletePage, insertBlankPage, rotatePage } from '../../src/core/session/pageCommands'
+// The annotation kinds (moving annotations onto a restored empty page).
+import '../../src/annotations'
 import type { Explanation, ImageAnnotation, InkAnnotation } from '../../src/core/session/model'
 import { identityPages, type PageEntry } from '../../src/core/session/pages'
 import { AnnotationStore } from '../../src/core/session/store.svelte'
@@ -133,18 +136,34 @@ describe('buildSnapshot', () => {
     expect(second.snapshot.images).toEqual({ img: 'key-1' })
   })
 
-  it('records unsaved page operations instead of changes that no longer fit the file', () => {
-    const s = fakeSession()
+  it('records unsaved page operations with the page list, and the changes against the shown pages', () => {
+    const s = fakeSession([ink('a', '10R', 1)])
     s.history.execute(addAnnotations([ink('new')]))
-    s.pages = identityPages(2)
+    s.history.execute(insertBlankPage(s, 0, { width: 100, height: 200, rotate: 0 }))
     const { snapshot } = buildSnapshot(s, STAMP, new Map())
-    expect(snapshot).toMatchObject({ pagesChanged: true, upserts: [], deletes: [], orders: [] })
+    expect(snapshot).toMatchObject({
+      pagesChanged: true,
+      pages: [
+        { kind: 'source', source: 0, rotate: 0 },
+        { kind: 'blank', width: 100, height: 200, rotate: 0 },
+        { kind: 'source', source: 1, rotate: 0 },
+        { kind: 'source', source: 2, rotate: 0 },
+      ],
+      // The file annotation moved with its page: it is a change too.
+      upserts: [ink('new'), ink('a', '10R', 2)],
+    })
+    expect(parseSnapshot(JSON.parse(JSON.stringify(snapshot)))).toEqual(snapshot)
   })
 
   it('parseSnapshot rejects other shapes and versions', () => {
     expect(parseSnapshot(null)).toBeNull()
     expect(parseSnapshot({ version: 2, path: 'a' })).toBeNull()
     expect(parseSnapshot({ version: 1, path: 'a', pagesChanged: false, upserts: [], deletes: [] })).toBeNull()
+    const base = { version: 1, path: 'a', pagesChanged: true, upserts: [], deletes: [], orders: [], images: {} }
+    expect(parseSnapshot({ ...base, pages: 'nope' })).toBeNull()
+    expect(parseSnapshot({ ...base, pages: [{ kind: 'source', rotate: 0 }] })).toBeNull()
+    expect(parseSnapshot({ ...base, pages: [{ kind: 'mystery', rotate: 0 }] })).toBeNull()
+    expect(parseSnapshot({ ...base, pages: [{ kind: 'blank', width: 1, height: 2, rotate: 0 }] })).not.toBeNull()
   })
 })
 
@@ -363,6 +382,71 @@ describe('recoveryCommand', () => {
   })
 })
 
+describe('recovery of page changes', () => {
+  /** The file's three annotations, one per page, with new ids as on every load. */
+  const loaded = (prefix: string) => [ink(`${prefix}-a`, '10R', 0), ink(`${prefix}-b`, '11R', 1), ink(`${prefix}-c`, '12R', 2)]
+  const pagesOf = (s: RecoverableSession) => Object.fromEntries(s.store.all().map((a) => [a.id, a.page]))
+
+  it('puts back the page list and the annotations on it, as one undo step', () => {
+    // Before the crash: an empty page after page 1, the last page deleted, page 1 turned, a stroke on the new page.
+    const before = fakeSession(loaded('old'))
+    before.history.execute(insertBlankPage(before, 0, { width: 100, height: 200, rotate: 0 }))
+    before.history.execute(deletePage(before, 3)!)
+    before.history.execute(rotatePage(before, 0, 90, 0))
+    before.history.execute(addAnnotations([ink('new', null, 1)]))
+    const snap = parseSnapshot(JSON.parse(JSON.stringify(buildSnapshot(before, STAMP, new Map()).snapshot)))!
+
+    const s = fakeSession(loaded('fresh'))
+    s.history.execute(recoveryCommand(s, snap, true)!)
+    expect(s.pages).toEqual(before.pages)
+    expect(pagesOf(s)).toEqual({ 'fresh-a': 0, new: 1, 'fresh-b': 2 })
+    expect(s.store.deletedRefs()).toEqual([{ id: 'fresh-c', sourceRef: '12R' }])
+    expect(s.explanations).toHaveLength(3)
+    expect(s.dirty).toBe(true)
+
+    s.history.undo()
+    expect(s.pages).toEqual(identityPages(3))
+    expect(pagesOf(s)).toEqual({ 'fresh-a': 0, 'fresh-b': 1, 'fresh-c': 2 })
+    expect(s.explanations).toHaveLength(3)
+    expect(s.dirty).toBe(false)
+  })
+
+  it('keeps explanations with their pages', () => {
+    const ex = (text: string): Explanation => ({ text, model: null, createdAt: 't' })
+    const s = fakeSession([], 'C:\\docs\\a.pdf', 2)
+    s.explanations = [ex('first'), ex('second')]
+    const pages: PageEntry[] = [{ kind: 'source', source: 1, rotate: 0 }, { kind: 'blank', width: 1, height: 1, rotate: 0 }]
+    // Without slots in the snapshot: taken from the file's pages.
+    s.history.execute(recoveryCommand(s, snapshotOf({ pagesChanged: true, pages }), true)!)
+    expect(s.explanations.map((e) => e?.text ?? null)).toEqual(['second', null])
+    s.history.undo()
+    // With slots: the snapshot's.
+    s.history.execute(recoveryCommand(s, snapshotOf({ pagesChanged: true, pages, explanations: [null, ex('new')] }), true)!)
+    expect(s.explanations.map((e) => e?.text ?? null)).toEqual([null, 'new'])
+  })
+
+  it('brings pages pasted from another file back as empty pages of their size, annotations moved onto them', () => {
+    const s = fakeSession([], 'C:\\docs\\a.pdf', 1)
+    const pasted: PageEntry = {
+      kind: 'foreign', file: 'gone', source: 0, rotate: 0, fileRotate: 90, width: 200, height: 100, box: [10, 20, 110, 220],
+    }
+    const stroke = { ...ink('on-pasted', null, 1), strokes: [[[10, 20], [20, 30]]] } as InkAnnotation
+    const snap = snapshotOf({ pagesChanged: true, pages: [{ kind: 'source', source: 0, rotate: 0 }, pasted], upserts: [stroke] })
+    s.history.execute(recoveryCommand(s, snap, true)!)
+    expect(s.pages[1]).toEqual({ kind: 'blank', width: 100, height: 200, rotate: 90 })
+    expect((s.store.get('on-pasted') as InkAnnotation).strokes).toEqual([[[0, 0], [10, 10]]])
+  })
+
+  it('refuses a page list that does not fit the file or a changed file', () => {
+    const s = fakeSession([], 'C:\\docs\\a.pdf', 2)
+    const far = snapshotOf({ pagesChanged: true, pages: [{ kind: 'source', source: 5, rotate: 0 }] })
+    expect(() => recoveryCommand(s, far, true)).toThrow()
+    const ok = snapshotOf({ pagesChanged: true, pages: [{ kind: 'source', source: 1, rotate: 0 }] })
+    expect(() => recoveryCommand(s, ok, false)).toThrow()
+    expect(s.pages).toEqual(identityPages(2))
+  })
+})
+
 describe('recovery of explanations', () => {
   const ex = (text: string): Explanation => ({ text, model: null, createdAt: 't' })
 
@@ -460,11 +544,48 @@ describe('restoreRecovered', () => {
     expect(missing.d.remove).toHaveBeenCalledWith('snap-1')
     expect(toasts.items.at(-1)?.message).toContain('a.pdf could not be restored: the file was not found')
 
-    const pages = deps({ list: vi.fn(async () => [{ id: 'snap-1', snapshot: snapshotOf({ pagesChanged: true }) }]) })
-    await restoreRecovered(pages.d)
-    expect(pages.d.ask).not.toHaveBeenCalled()
-    expect(pages.d.remove).toHaveBeenCalledWith('snap-1')
-    expect(toasts.items.at(-1)?.message).toContain('page changes')
+    // Written by an older version: no page list.
+    const old = deps({ list: vi.fn(async () => [{ id: 'snap-1', snapshot: snapshotOf({ pagesChanged: true }) }]) })
+    await restoreRecovered(old.d)
+    expect(old.d.ask).not.toHaveBeenCalled()
+    expect(old.d.remove).toHaveBeenCalledWith('snap-1')
+    expect(toasts.items.at(-1)?.message).toContain('could not be restored: they included page changes')
+
+    // The file changed since: its pages may not be the ones the list refers to.
+    const changed = deps({
+      list: vi.fn(async () => [{ id: 'snap-1', snapshot: snapshotOf({ pagesChanged: true, pages: identityPages(1) }) }]),
+      stamp: vi.fn(async () => ({ size: 1, modified: 2 })),
+    })
+    await restoreRecovered(changed.d)
+    expect(changed.d.ask).not.toHaveBeenCalled()
+    expect(changed.d.remove).toHaveBeenCalledWith('snap-1')
+    expect(toasts.items.at(-1)?.message).toContain('the file changed since, and they included page changes')
+  })
+
+  it('restores page changes onto the unchanged file, even with no annotation changes', async () => {
+    const pages: PageEntry[] = [{ kind: 'source', source: 0, rotate: 0 }, { kind: 'blank', width: 10, height: 20, rotate: 0 }]
+    const { d, session } = deps({
+      list: vi.fn(async () => [{ id: 'snap-1', snapshot: snapshotOf({ pagesChanged: true, pages }) }]),
+    })
+    await restoreRecovered(d)
+    expect(d.ask).toHaveBeenCalledWith('a.pdf', false)
+    expect(session.pages).toEqual(pages)
+    expect(session.dirty).toBe(true)
+    expect(d.remove).toHaveBeenCalledWith('snap-1')
+  })
+
+  it('says when pages pasted from other files come back empty', async () => {
+    const pasted: PageEntry = {
+      kind: 'foreign', file: 'gone', source: 0, rotate: 0, fileRotate: 0, width: 10, height: 20, box: [0, 0, 10, 20],
+    }
+    const { d, session } = deps({
+      list: vi.fn(async () => [{ id: 'snap-1', snapshot: snapshotOf({ pagesChanged: true, pages: [...identityPages(3), pasted] }) }]),
+    })
+    await restoreRecovered(d)
+    expect(session.pages[3]).toEqual({ kind: 'blank', width: 10, height: 20, rotate: 0 })
+    expect(toasts.items.at(-1)?.message).toBe(
+      'In a.pdf, a page pasted from another file is empty again: only the annotations on it could be restored',
+    )
   })
 
   it('deletes unreadable snapshots and goes on with the next', async () => {
@@ -500,6 +621,36 @@ describe('restoreRecovered', () => {
     expect(untitledSession.dirty).toBe(true)
     expect(d.flush).toHaveBeenCalledWith(untitledSession)
     expect(d.remove).toHaveBeenCalledWith('snap-untitled')
+  })
+
+  it('restores page changes of an untitled tab onto its fresh blank page', async () => {
+    const untitledSession = fakeSession([], 'C:\\temp\\fresh-blank.pdf', 1)
+    const removeTemp = vi.fn(async () => {})
+    const pages: PageEntry[] = [
+      { kind: 'source', source: 0, rotate: 90 },
+      { kind: 'blank', width: 595, height: 842, rotate: 0 },
+    ]
+    const { d } = deps({
+      list: vi.fn(async () => [
+        {
+          id: 'snap-untitled',
+          snapshot: snapshotOf({
+            path: 'C:\\temp\\gone.pdf', untitled: 'Untitled', file: null, pagesChanged: true, pages,
+            upserts: [ink('on-added', null, 1)],
+          }),
+        },
+      ]),
+      openUntitled: vi.fn(async () => untitledSession),
+      removeTemp,
+    })
+    await restoreRecovered(d)
+    expect(d.stamp).not.toHaveBeenCalled()
+    expect(d.ask).toHaveBeenCalledWith('Untitled', false)
+    expect(untitledSession.pages).toEqual(pages)
+    expect(untitledSession.store.get('on-added')?.page).toBe(1)
+    expect(untitledSession.dirty).toBe(true)
+    expect(d.remove).toHaveBeenCalledWith('snap-untitled')
+    expect(removeTemp).toHaveBeenCalledWith('C:\\temp\\gone.pdf')
   })
 
   it("deletes the crashed run's temp file of an untitled snapshot once restored or discarded, never a real file", async () => {
