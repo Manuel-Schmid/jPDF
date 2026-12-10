@@ -7,12 +7,13 @@
   import type { TextAlign } from '../../core/session/model'
   import { settings } from '../../core/settings/settings.svelte'
   import type { TextStyle } from '../select/styleTypes'
-  import { DEFAULT_BACKGROUND, FONT_SIZE_MAX, FONT_SIZE_MIN } from './settings'
+  import { DEFAULT_BACKGROUND, FONT_SIZE_MAX, FONT_SIZE_MIN, steppedFontSize } from './settings'
 
   // Text box style controls: the text tool's options and a selected box's
   // Style card. `onchange` reports each step of a drag (slider, custom
   // colour), `oncommit` the final value; both with only the changed fields.
-  // Bold and italic are two toggles (both may be on) beside the font size.
+  // Beside the font size: A− / A+ (one point smaller or bigger, one commit
+  // each) and the bold and italic toggles (both may be on).
   // Alignment, used less often, comes last in its own section.
   let {
     value,
@@ -38,7 +39,7 @@
   onchange={(textColor) => onchange({ textColor })}
   oncommit={(textColor) => oncommit({ textColor })}
 />
-<!-- Bold and italic sit beside the size slider: small toggles, no section of their own. -->
+<!-- The size steps, bold and italic sit beside the size slider: small buttons, no section of their own. -->
 <div class="size-row">
   <div class="size">
     <Slider
@@ -54,6 +55,24 @@
     />
   </div>
   <div class="font-style" role="group" aria-label="Font style">
+    <button
+      type="button"
+      class="step"
+      aria-label="Smaller font"
+      title={withShortcut('Smaller font (1 pt)', 'text.smaller')}
+      disabled={value.fontSize <= FONT_SIZE_MIN}
+      onclick={() => oncommit({ fontSize: steppedFontSize(value.fontSize, -1) })}
+      ><span class="small-a">A</span><span class="sign">−</span></button
+    >
+    <button
+      type="button"
+      class="step"
+      aria-label="Bigger font"
+      title={withShortcut('Bigger font (1 pt)', 'text.bigger')}
+      disabled={value.fontSize >= FONT_SIZE_MAX}
+      onclick={() => oncommit({ fontSize: steppedFontSize(value.fontSize, 1) })}
+      ><span class="big-a">A</span><span class="sign">+</span></button
+    >
     <button
       type="button"
       class="bold"
@@ -149,6 +168,26 @@
   button:focus-visible {
     outline: none;
     box-shadow: 0 0 0 2px var(--focus-ring);
+  }
+  button:disabled {
+    opacity: 0.4;
+    cursor: default;
+    background: var(--bg-deep);
+    color: var(--text);
+  }
+  .step {
+    display: inline-flex;
+    align-items: baseline;
+    justify-content: center;
+    padding-top: 2px;
+  }
+  /* Two sizes of A say which way each goes; nothing below the app's 12px minimum. */
+  .small-a,
+  .sign {
+    font-size: 12px;
+  }
+  .big-a {
+    font-size: 15px;
   }
   .bold {
     font-weight: bold;

@@ -2,7 +2,7 @@
 import { fireEvent, render, within } from '@testing-library/svelte'
 import { describe, expect, it, vi } from 'vitest'
 import Options from '../../../src/tools/text/Options.svelte'
-import { FONT_SIZE_MAX, FONT_SIZE_MIN, type TextSettings } from '../../../src/tools/text/settings'
+import { FONT_SIZE_MAX, FONT_SIZE_MIN, steppedFontSize, type TextSettings } from '../../../src/tools/text/settings'
 
 const settings: TextSettings = { textColor: [0, 0, 0], fontSize: 12, background: null }
 
@@ -69,5 +69,31 @@ describe('text font style options', () => {
     expect(update).toHaveBeenLastCalledWith({ bold: false })
     await fireEvent.click(r.getByRole('button', { name: 'Italic' }))
     expect(update).toHaveBeenLastCalledWith({ italic: true })
+  })
+})
+
+describe('font size steps', () => {
+  it('steppedFontSize goes to the next whole point, within the range', () => {
+    expect(steppedFontSize(12, 1)).toBe(13)
+    expect(steppedFontSize(12, -1)).toBe(11)
+    expect(steppedFontSize(12.5, 1)).toBe(13)
+    expect(steppedFontSize(12.5, -1)).toBe(12)
+    expect(steppedFontSize(FONT_SIZE_MIN, -1)).toBe(FONT_SIZE_MIN)
+    expect(steppedFontSize(FONT_SIZE_MAX, 1)).toBe(FONT_SIZE_MAX)
+  })
+
+  it('A− / A+ make the tool font size one point smaller or bigger', async () => {
+    const update = vi.fn()
+    const r = render(Options, { props: { settings, update } })
+    await fireEvent.click(r.getByRole('button', { name: 'Bigger font' }))
+    expect(update).toHaveBeenLastCalledWith({ fontSize: 13 })
+    await fireEvent.click(r.getByRole('button', { name: 'Smaller font' }))
+    expect(update).toHaveBeenLastCalledWith({ fontSize: 11 })
+  })
+
+  it('the button at a limit is off', () => {
+    const r = render(Options, { props: { settings: { ...settings, fontSize: FONT_SIZE_MIN }, update: vi.fn() } })
+    expect((r.getByRole('button', { name: 'Smaller font' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((r.getByRole('button', { name: 'Bigger font' }) as HTMLButtonElement).disabled).toBe(false)
   })
 })

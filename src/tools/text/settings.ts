@@ -4,6 +4,15 @@ import type { RGB, TextAlign } from '../../core/session/model'
 export const FONT_SIZE_MIN = 6
 export const FONT_SIZE_MAX = 72
 
+/**
+ * The font size one step smaller (-1) or bigger (+1): the next whole point
+ * (12.5 goes to 12 or 13), within FONT_SIZE_MIN..FONT_SIZE_MAX.
+ */
+export function steppedFontSize(size: number, direction: -1 | 1): number {
+  const next = direction > 0 ? Math.floor(size) + 1 : Math.ceil(size) - 1
+  return Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, next))
+}
+
 export interface TextSettings {
   textColor: RGB
   fontSize: number
