@@ -3,7 +3,8 @@ import type { PagePointerEvent, ToolContext, ToolDefinition, ToolHandler } from 
 import { annotationKinds } from '../../core/registry/annotationKinds'
 import { hitAnnotations } from '../../core/geometry/hit'
 import { frameOrigin, minBoxWidth, normalizeRotation } from '../../core/geometry/textLayout'
-import { updateAnnotation } from '../../core/session/commands'
+import { updateAnnotation, updateAnnotations } from '../../core/session/commands'
+import { shiftedMarkup, withLinkedMarkup, withMovedMarkup, withUnlinkedMarkup } from '../../core/session/linked'
 import type { Annotation, Point, Rect } from '../../core/session/model'
 import { isEditable } from '../../core/session/model'
 import { createTextEditing, resizeFreeText } from '../text/editing'
@@ -45,6 +46,8 @@ interface Press {
   result: Annotation | null
   /** A move that may carry the target to other pages (all kinds but text markup). */
   cross: CrossPageDrag | null
+  /** A moved text box's linked markup (see withLinkedMarkup), looked up once when the drag starts; previewed moving with it. */
+  linked: Annotation[]
 }
 
 const now = () => new Date().toISOString()
@@ -187,6 +190,7 @@ export function createSelectHandler(
 
   function end(): void {
     if (press?.cross) ctx.crossDrag?.set(null)
+    if (press?.linked.length) ctx.pagePreviews?.set([])
     press = null
     rotation.frame = null
     ctx.preview.set(null)
@@ -355,6 +359,7 @@ export function createSelectHandler(
         moved: false,
         result: null,
         cross: null,
+        linked: [],
       }
       if (t.handle) ctx.cursor.set(grabCursor(t.handle, t.frame?.angle))
     },
@@ -391,7 +396,8 @@ export function createSelectHandler(
         const [x, y] = screenOf(e)
         if (Math.hypot(x - pr.startScreen[0], y - pr.startScreen[1]) <= DRAG_THRESHOLD_PX) return
         pr.moved = true
-        ctx.hidden.set([pr.target.id])
+        if (!pr.handle) pr.linked = withLinkedMarkup(ctx.session.store, [pr.target]).slice(1)
+        ctx.hidden.set([pr.target.id, ...pr.linked.map((a) => a.id)])
         if (!pr.handle) ctx.cursor.set('move')
         if (!pr.handle && !onText(pr.target)) {
           // Anchored at the press, so the threshold travel is not lost.
@@ -404,7 +410,9 @@ export function createSelectHandler(
         : pr.handle ? resized(pr, pr.handle, e)
         : pr.cross ? movedAcross(pr as Press & { cross: CrossPageDrag }, e)
         : moved(pr, e)
-      ctx.preview.set(pr.result)
+      if (pr.linked.length === 0) return ctx.preview.set(pr.result)
+      // With its markup: all on the page previews (the single preview's page shows no others).
+      ctx.pagePreviews?.set([pr.result, ...shiftedMarkup(pr.linked, pr.target, pr.result)])
     },
 
     onPointerUp(e) {
@@ -432,7 +440,12 @@ export function createSelectHandler(
         lastClick = null
         if (!pr.result) return
         const before = ctx.session.store.get(pr.target.id)
-        if (before) ctx.execute(updateAnnotation(before, pr.result))
+        if (!before) return
+        // A move takes the box's markup along; a resize or turn re-lays out its text, so it lets go of it.
+        const change = [{ before, after: pr.result }]
+        const changes = pr.handle ? withUnlinkedMarkup(ctx.session.store, change) : withMovedMarkup(ctx.session.store, change)
+        const label = pr.handle === 'rotate' ? 'Rotate annotation' : pr.handle ? 'Resize annotation' : 'Move annotation'
+        ctx.execute(changes.length === 1 ? updateAnnotation(before, changes[0].after) : updateAnnotations(label, changes))
         return
       }
       const current = ctx.session.store.get(pr.target.id)

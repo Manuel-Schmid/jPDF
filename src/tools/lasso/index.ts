@@ -3,6 +3,7 @@ import { annotationKinds } from '../../core/registry/annotationKinds'
 import type { PagePointerEvent, ToolContext, ToolDefinition, ToolHandler } from '../../core/registry/tools'
 import { hitAnnotations } from '../../core/geometry/hit'
 import { updateAnnotations } from '../../core/session/commands'
+import { withLinkedMarkup, withMovedMarkup, withUnlinkedMarkup } from '../../core/session/linked'
 import { isEditable, type Annotation, type Point } from '../../core/session/model'
 import {
   frameCentre, grabAt, HANDLE_TOLERANCE_PX, inRect, isRotatable, ROTATE_CURSOR, screenPage, toPdfRect, toScreenRect, type ScreenFrame,
@@ -36,7 +37,7 @@ interface Move {
   vp: PageViewport
   startPdf: Point
   startScreen: Point
-  /** The annotations moved together, as they were at the press. */
+  /** The annotations moved together, as they were at the press, with the text boxes' linked markup. */
   targets: Annotation[]
   moved: boolean
   result: Annotation[] | null
@@ -148,7 +149,8 @@ export function createLassoHandler(ctx: ToolContext): ToolHandler {
       vp: e.vp,
       startPdf: e.pdf,
       startScreen: screenOf(e),
-      targets,
+      // The boxes' markup moves with them (and is previewed doing so).
+      targets: withLinkedMarkup(ctx.session.store, targets),
       moved: false,
       result: null,
     }
@@ -181,8 +183,11 @@ export function createLassoHandler(ctx: ToolContext): ToolHandler {
       const before = ctx.session.store.get(after.id)
       return before ? [{ before, after }] : []
     })
-    const label = g.kind === 'turn' ? 'Rotate annotations' : 'Move annotations'
-    if (changes.length > 0) ctx.execute(updateAnnotations(label, changes))
+    if (changes.length === 0) return
+    // A turn re-lays out the boxes' text: their markup lets go of it (see withUnlinkedMarkup).
+    const store = ctx.session.store
+    if (g.kind === 'turn') ctx.execute(updateAnnotations('Rotate annotations', withUnlinkedMarkup(store, changes)))
+    else ctx.execute(updateAnnotations('Move annotations', withMovedMarkup(store, changes)))
   }
 
   return {

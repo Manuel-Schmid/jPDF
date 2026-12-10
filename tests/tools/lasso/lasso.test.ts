@@ -4,7 +4,7 @@ import '../../../src/annotations'
 import { createLassoHandler, lassoTool } from '../../../src/tools/lasso'
 import type { LassoPath, PagePointerEvent, ToolContext } from '../../../src/core/registry/tools'
 import { History } from '../../../src/core/session/history.svelte'
-import type { Annotation, Point, ShapeAnnotation } from '../../../src/core/session/model'
+import type { Annotation, FreeTextAnnotation, HighlightAnnotation, Point, ShapeAnnotation } from '../../../src/core/session/model'
 import { AnnotationStore } from '../../../src/core/session/store.svelte'
 
 // Page 200 x 100 pt at scale 2: screen = (2x, 2(100 - y)).
@@ -288,5 +288,70 @@ describe('lasso group rotation', () => {
     t.state.selection = ['a', 'h']
     t.h.onHover!(ev(at(80, 182)))
     expect(t.state.cursor).toBeNull()
+  })
+})
+
+describe('lasso tool: markup on a text box', () => {
+  const box: FreeTextAnnotation = {
+    id: 'x', page: 0, sourceRef: null, modifiedAt: 't', author: 'A', kind: 'freetext',
+    rect: [20, 20, 60, 30], text: 'hi', lines: ['hi'], fontSize: 10, textColor: [0, 0, 0], background: null,
+  }
+  const mark: HighlightAnnotation = {
+    id: 'm', page: 0, sourceRef: null, modifiedAt: 't', author: 'A', kind: 'highlight',
+    quads: [[22, 28, 40, 28, 22, 22, 40, 22]], color: [1, 1, 0], opacity: 0.4, hostId: 'x',
+  }
+  const quadsOf = (store: AnnotationStore, id: string) => (store.get(id) as HighlightAnnotation).quads
+  /** The pdf point at screen (`x`, `y`). */
+  const at = (x: number, y: number): Point => [x / 2, 100 - y / 2]
+
+  it('moves with its box, previewed live, as one undo step', () => {
+    const t = setup([box, mark])
+    t.state.selection = ['x']
+    t.h.onPointerDown!(ev([50, 25]))
+    t.h.onPointerMove!(ev([60, 30]))
+    expect(t.state.hidden).toEqual(['x', 'm'])
+    expect(t.state.previews.map((a) => a.id)).toEqual(['x', 'm'])
+    t.h.onPointerUp!(ev([60, 30]))
+    expect((t.store.get('x') as FreeTextAnnotation).rect).toEqual([30, 25, 70, 35])
+    expect(quadsOf(t.store, 'm')).toEqual([[32, 33, 50, 33, 32, 27, 50, 27]])
+    expect(t.store.get('m')).toMatchObject({ hostId: 'x' })
+    t.history.undo()
+    expect(quadsOf(t.store, 'm')).toEqual(mark.quads)
+    expect(t.history.canUndo).toBe(false)
+  })
+
+  it('moves once when lassoed with its box', () => {
+    const t = setup([box, mark])
+    t.state.selection = ['x', 'm']
+    t.h.onPointerDown!(ev([50, 25]))
+    t.h.onPointerMove!(ev([60, 30]))
+    expect(t.state.previews.map((a) => a.id)).toEqual(['x', 'm'])
+    t.h.onPointerUp!(ev([60, 30]))
+    expect(quadsOf(t.store, 'm')[0][0]).toBe(32)
+  })
+
+  it('is unlinked when moved without its box', () => {
+    const t = setup([box, mark])
+    // The box is on top: select the mark on its own.
+    t.state.selection = ['m']
+    t.h.onPointerDown!(ev([30, 25]))
+    t.h.onPointerMove!(ev([30, 15]))
+    t.h.onPointerUp!(ev([30, 15]))
+    expect(t.store.get('m')).not.toHaveProperty('hostId')
+    expect((t.store.get('x') as FreeTextAnnotation).rect).toEqual(box.rect)
+  })
+
+  it('is unlinked, where it is, when its box is turned', () => {
+    const t = setup([box, mark])
+    t.state.selection = ['x']
+    // Box [20, 20, 60, 30]: the rotate handle below it at screen (80, 182), centre (80, 150).
+    t.h.onPointerDown!(ev(at(80, 182)))
+    t.h.onPointerMove!(ev(at(40, 150)))
+    t.h.onPointerUp!(ev(at(40, 150)))
+    expect((t.store.get('x') as FreeTextAnnotation).rotation).toBeCloseTo(-90)
+    expect(t.store.get('m')).not.toHaveProperty('hostId')
+    expect(quadsOf(t.store, 'm')).toEqual(mark.quads)
+    t.history.undo()
+    expect(t.store.get('m')).toMatchObject({ hostId: 'x' })
   })
 })
