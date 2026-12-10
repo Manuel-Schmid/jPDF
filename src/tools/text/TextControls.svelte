@@ -175,11 +175,16 @@
     background: var(--bg-deep);
     color: var(--text);
   }
+  /* A and sign centred as one group, both ways; the sign sits at the A's middle. */
   .step {
     display: inline-flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: center;
-    padding-top: 2px;
+    gap: 1px;
+  }
+  .step span {
+    display: block;
+    line-height: 1;
   }
   /* Two sizes of A say which way each goes; nothing below the app's 12px minimum. */
   .small-a,
