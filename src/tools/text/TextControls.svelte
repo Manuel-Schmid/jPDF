@@ -62,7 +62,7 @@
       title={withShortcut('Smaller font (1 pt)', 'text.smaller')}
       disabled={value.fontSize <= FONT_SIZE_MIN}
       onclick={() => oncommit({ fontSize: steppedFontSize(value.fontSize, -1) })}
-      ><span class="small-a">A</span><span class="sign">−</span></button
+      ><span>A</span><span class="sign">−</span></button
     >
     <button
       type="button"
@@ -71,7 +71,7 @@
       title={withShortcut('Bigger font (1 pt)', 'text.bigger')}
       disabled={value.fontSize >= FONT_SIZE_MAX}
       onclick={() => oncommit({ fontSize: steppedFontSize(value.fontSize, 1) })}
-      ><span class="big-a">A</span><span class="sign">+</span></button
+      ><span>A</span><span class="sign">+</span></button
     >
     <button
       type="button"
@@ -186,13 +186,9 @@
     display: block;
     line-height: 1;
   }
-  /* Two sizes of A say which way each goes; nothing below the app's 12px minimum. */
-  .small-a,
+  /* The A as big as the B and I beside it; the sign a little smaller (the app's 12px minimum). */
   .sign {
     font-size: 12px;
-  }
-  .big-a {
-    font-size: 15px;
   }
   .bold {
     font-weight: bold;
