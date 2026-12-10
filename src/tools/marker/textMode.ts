@@ -10,8 +10,9 @@ import type { MarkerSettings } from './settings'
 import { highlightsCommand } from './merging'
 import { canvasOf, markStyle, patchFor, rectSamples, sampleDark } from './background'
 
-export const FALLBACK_HINT = 'markerFallback'
-export const FALLBACK_MESSAGE = 'No selectable text on this page — using freehand marker'
+export const NO_TEXT_MESSAGE = 'No text on this page to highlight. Use freehand mode or turn on SmartMark.'
+/** The no-text hint shows at most once in this long (ms), so repeated presses don't pile up toasts. */
+export const NO_TEXT_HINT_MS = 5000
 
 /**
  * Commits the native text selection as highlights when a pointer is released
@@ -89,13 +90,15 @@ export function listenForTextSelection(ctx: ToolContext, settings: () => MarkerS
   )
 }
 
+/** When the no-text hint was last shown (Date.now ms); shared by all marker instances. */
+let noTextHintAt = -Infinity
+
 /**
- * Text mode on a page without text (no text layer there): tells the user
- * once ever that freehand is used instead. Blank space on a page with text
- * draws freehand silently.
+ * Text mode without SmartMark on a page without text (no text layer there):
+ * the press draws nothing, so say why, at most once every NO_TEXT_HINT_MS.
  */
-export function noteFreehandFallback(): void {
-  if (appSettings.data.hints[FALLBACK_HINT]) return
-  toasts.show(FALLBACK_MESSAGE)
-  appSettings.setHint(FALLBACK_HINT)
+export function noteNoText(now = Date.now()): void {
+  if (now - noTextHintAt < NO_TEXT_HINT_MS) return
+  noTextHintAt = now
+  toasts.show(NO_TEXT_MESSAGE)
 }
