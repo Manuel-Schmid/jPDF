@@ -2,6 +2,7 @@ import type { Command } from '../../core/session/history.svelte'
 import type { Annotation, HighlightAnnotation, Quad, RGB, TextMarkupAnnotation } from '../../core/session/model'
 import { isEditable } from '../../core/session/model'
 import { compositeCommand } from '../../core/session/commands'
+import { cutQuads, isTextMarkup, sameStyle } from '../../core/geometry/merge'
 import type { ToolContext } from '../../core/registry/tools'
 import { textLayers } from '../../core/viewer/textLayers'
 import { cutMarkupCommands, markupFromSelection } from './textMarkup'
@@ -90,6 +91,67 @@ export function unmarkCommand(
   }
   if (parts.length === 0) return null
   return parts.length === 1 ? parts[0] : compositeCommand('Unmark text', parts)
+}
+
+/**
+ * Same-style markup quads per page and text (hostId) for one pen drag
+ * (see coveredBySameStyle): filled on the drag's first frames, dropped when
+ * it ends, so the per-frame check does not filter the page's markup again.
+ */
+export type CoverCache = Map<string, Quad[]>
+
+/** Editable markup on `m`'s page that looks like `m` (kind, colour, opacity, blend, same text). */
+function sameStyleMarkup(store: PageSource, m: TextMarkupAnnotation): TextMarkupAnnotation[] {
+  return store.byPage(m.page).filter((a): a is TextMarkupAnnotation => isEditable(a) && isTextMarkup(a) && sameStyle(a, m))
+}
+
+/**
+ * Whether all of `fresh` (new markup, one per page or text box) lies on
+ * text already marked in the same style: nothing of it is left once that
+ * markup's quads are cut out (slivers under CUT_MIN_WIDTH_PT do not count).
+ * False for an empty list. With `cache`, each page's quads are looked up
+ * once per drag.
+ */
+export function coveredBySameStyle(store: PageSource, fresh: readonly TextMarkupAnnotation[], cache?: CoverCache): boolean {
+  if (fresh.length === 0) return false
+  return fresh.every((m) => {
+    const key = `${m.page}:${m.hostId ?? ''}`
+    let quads = cache?.get(key)
+    if (!quads) {
+      quads = sameStyleMarkup(store, m).flatMap((a) => a.quads)
+      cache?.set(key, quads)
+    }
+    return quads.length > 0 && cutQuads(m.quads, quads).length === 0
+  })
+}
+
+/**
+ * Pen re-marking: a pen marks text over markup of the same style, all of it
+ * already marked, to unmark it (a pen has no right-button drag). Cuts
+ * `fresh`'s quads out of that markup like an unmark drag (pieces left on
+ * both sides become separate annotations); one undo step. Null when some of
+ * `fresh` is on unmarked text: then it marks (and extends) as usual.
+ */
+export function penRemarkCommand(store: PageSource, fresh: readonly TextMarkupAnnotation[]): Command | null {
+  if (!coveredBySameStyle(store, fresh)) return null
+  const parts = fresh.flatMap((m) => cutMarkupCommands(sameStyleMarkup(store, m), m.quads, m.modifiedAt))
+  if (parts.length === 0) return null
+  return parts.length === 1 ? parts[0] : compositeCommand('Unmark text', parts)
+}
+
+/** `fresh` drawn as the unmark tint (the preview of a pen re-marking that unmarks). */
+export function unmarkPreview(fresh: readonly TextMarkupAnnotation[]): HighlightAnnotation[] {
+  return fresh.map((m) => ({
+    id: m.id,
+    page: m.page,
+    sourceRef: null,
+    modifiedAt: m.modifiedAt,
+    author: m.author,
+    kind: 'highlight',
+    quads: m.quads,
+    color: UNMARK_COLOR,
+    opacity: UNMARK_OPACITY,
+  }))
 }
 
 /** Swallows the next context menu (the one the right-button release brings), for a moment. */

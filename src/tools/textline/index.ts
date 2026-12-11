@@ -6,7 +6,7 @@ import { settings as appSettings } from '../../core/settings/settings.svelte'
 import { previewId } from '../../core/viewer/annotationView.svelte'
 import { toasts } from '../../ui/toasts.svelte'
 import { listenForTextSelection, markupFromSelection, textMarkupCommand, type Ranges } from '../shared/textMarkup'
-import { listenForUnmark } from '../shared/unmark'
+import { coveredBySameStyle, listenForUnmark, penRemarkCommand, unmarkPreview, type CoverCache } from '../shared/unmark'
 import Options from './Options.svelte'
 import StrikeoutIcon from './StrikeoutIcon.svelte'
 import UnderlineIcon from './UnderlineIcon.svelte'
@@ -24,7 +24,8 @@ type Kind = TextLineAnnotation['kind']
  * dragged out the lines themselves are previewed (the selection is not
  * drawn); on release they become one annotation per page, merged into
  * touching ones of the same kind and colour. A right-button drag unmarks
- * instead (see unmark.ts). Pages without text only get a one-time hint.
+ * instead (see unmark.ts), and so does a pen drag over text already all
+ * marked with this kind and colour (previewed in the unmark tint). Pages without text only get a one-time hint.
  */
 export function createTextLineHandler(kind: Kind, ctx: ToolContext, settings: () => TextLineSettings): ToolHandler {
   function build(sel: Ranges, id: (page: number) => string): TextLineAnnotation[] {
@@ -41,14 +42,26 @@ export function createTextLineHandler(kind: Kind, ctx: ToolContext, settings: ()
       color,
     }))
   }
+  /** The pen drag's same-style lines per page (see coveredBySameStyle); null between drags. */
+  let cover: CoverCache | null = null
   const stop = listenForTextSelection(
-    (sel) => {
+    (sel, pointerType) => {
       const lines = build(sel, () => newId())
       if (lines.length === 0) return false
-      ctx.execute(textMarkupCommand(ctx.session.store, lines))
+      const store = ctx.session.store
+      ctx.execute((pointerType === 'pen' && penRemarkCommand(store, lines)) || textMarkupCommand(store, lines))
       return true
     },
-    (sel) => ctx.pagePreviews?.set(sel ? build(sel, previewId) : []),
+    (sel, pointerType) => {
+      if (!sel) {
+        cover = null
+        ctx.pagePreviews?.set([])
+        return
+      }
+      const lines = build(sel, previewId)
+      const unmarks = pointerType === 'pen' && coveredBySameStyle(ctx.session.store, lines, (cover ??= new Map()))
+      ctx.pagePreviews?.set(unmarks ? unmarkPreview(lines) : lines)
+    },
   )
   // Right-button drag (or a pen button, see PenOnText): unmark this kind of line from the dragged-over text.
   const unmark = listenForUnmark(ctx, () => kind)

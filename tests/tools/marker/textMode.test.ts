@@ -477,3 +477,50 @@ describe('marker SmartMark (text mode): per press on a page with text', () => {
     expect(executed).toHaveLength(0)
   })
 })
+
+describe('marker text mode: pen re-marking with the same colour (#356)', () => {
+  function pointer(type: string, pointerType: string) {
+    const e = new MouseEvent(type, { button: 0, bubbles: true })
+    Object.defineProperty(e, 'pointerType', { value: pointerType })
+    Object.defineProperty(e, 'pointerId', { value: 7 })
+    return e
+  }
+  const highlight = (x1: number, x2: number): HighlightAnnotation => ({
+    id: 'old', page: 0, sourceRef: null, modifiedAt: 'old', author: 'A', kind: 'highlight',
+    quads: [[x1, 900, x2, 900, x1, 890, x2, 890]], color: textSettings.color, opacity: textSettings.opacity,
+  })
+
+  function run(pointerType: string) {
+    const a = layer(0, [
+      { text: 'one', rect: [10, 100, 30, 110] },
+      { text: 'two', rect: [40, 100, 60, 110] },
+    ])
+    const page = document.createElement('div')
+    page.append(fakeCanvas(() => 255).canvas, a.el)
+    document.body.append(page)
+    cleanup.push(a.unregister)
+    const store = new AnnotationStore()
+    store.add(highlight(10, 60))
+    const ctx = {
+      execute: (c: Command) => c.do(store),
+      pagePreviews: { set: () => {} },
+      preview: { set: () => {} },
+      session: { store },
+    } as unknown as ToolContext
+    const handler = createMarkerHandler(ctx, () => textSettings)
+    cleanup.push(() => handler.onDeactivate!())
+    const two = a.el.children[1]
+    two.dispatchEvent(pointer('pointerdown', pointerType))
+    select(two.firstChild!, 0, two.firstChild!, 3)
+    window.dispatchEvent(pointer('pointerup', pointerType))
+    return store.byPage(0) as HighlightAnnotation[]
+  }
+
+  it('a pen over text all highlighted in that colour and opacity unhighlights it', () => {
+    expect(run('pen').map((h) => h.quads)).toEqual([[[10, 900, 40, 900, 10, 890, 40, 890]]])
+  })
+
+  it('a mouse drag over it leaves the highlight as it is', () => {
+    expect(run('mouse').map((h) => h.quads)).toEqual([highlight(10, 60).quads])
+  })
+})

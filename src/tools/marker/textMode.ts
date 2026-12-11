@@ -8,6 +8,7 @@ import { previewId } from '../../core/viewer/annotationView.svelte'
 import { listenForTextSelection as onTextSelected, markupFromSelection, type Ranges } from '../shared/textMarkup'
 import type { MarkerSettings } from './settings'
 import { highlightsCommand } from './merging'
+import { coveredBySameStyle, penRemarkCommand, unmarkPreview, type CoverCache } from '../shared/unmark'
 import { canvasOf, markStyle, patchFor, rectSamples, sampleDark } from './background'
 
 /**
@@ -22,11 +23,15 @@ export const NO_TEXT_HINT_MS = 5000
  * Commits the native text selection as highlights when a pointer is released
  * while the marker is in text mode. While it is dragged out, the highlights
  * themselves are previewed (the selection is not drawn: it follows the text
- * layer's substitute font, not the page's letters). Returns the detach function.
+ * layer's substitute font, not the page's letters). A pen drag over text
+ * already all highlighted in the same style unmarks it instead (previewed in
+ * the unmark tint, see penRemarkCommand). Returns the detach function.
  */
 export function listenForTextSelection(ctx: ToolContext, settings: () => MarkerSettings): () => void {
   /** Whether each page is dark under the drag being previewed: read once per drag, not every frame. */
   const darkPages = new Map<number, boolean>()
+  /** The pen drag's same-style highlights per page (see coveredBySameStyle): read once per drag too. */
+  const cover: CoverCache = new Map()
 
   function build(
     sel: Ranges,
@@ -59,9 +64,10 @@ export function listenForTextSelection(ctx: ToolContext, settings: () => MarkerS
   const readDark = (layer: Element, rects: ScreenRect[]) =>
     sampleDark(canvasOf(layer.parentElement), rectSamples(rects), patchFor(rects)) === true
 
-  function preview(sel: Ranges | null) {
+  function preview(sel: Ranges | null, pointerType: string) {
     if (!sel) {
       darkPages.clear()
+      cover.clear()
       ctx.pagePreviews?.set([])
       return
     }
@@ -76,16 +82,18 @@ export function listenForTextSelection(ctx: ToolContext, settings: () => MarkerS
       }
       return dark
     })
-    ctx.pagePreviews?.set(list)
+    const unmarks = pointerType === 'pen' && coveredBySameStyle(ctx.session.store, list, cover)
+    ctx.pagePreviews?.set(unmarks ? unmarkPreview(list) : list)
   }
 
   return onTextSelected(
-    (sel) => {
+    (sel, pointerType) => {
       if (settings().mode !== 'text') return false
       const highlights = build(sel, () => newId(), (_, layer, rects) => readDark(layer, rects))
       if (highlights.length === 0) return false
+      const store = ctx.session.store
       // Overlapping highlights of one colour become one layer (no double darkening).
-      ctx.execute(highlightsCommand(ctx.session.store, highlights))
+      ctx.execute((pointerType === 'pen' && penRemarkCommand(store, highlights)) || highlightsCommand(store, highlights))
       return true
     },
     preview,
