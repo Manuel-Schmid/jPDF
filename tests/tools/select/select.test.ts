@@ -36,9 +36,10 @@ let clock = 0
 let currentVp = vp
 /** Client y of each page's top: pages are 200px tall and 16px apart (page left at client x 0). */
 const pageTop = (page: number) => page * 216
-function ev(pdf: Point, page = 0): PagePointerEvent {
+type Mods = Partial<Pick<PointerEvent, 'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey'>>
+function ev(pdf: Point, page = 0, mods: Mods = {}): PagePointerEvent {
   const [x, y] = currentVp.convertToViewportPoint(pdf[0], pdf[1])
-  const native = { timeStamp: clock, clientX: x, clientY: y + pageTop(page) } as PointerEvent
+  const native = { timeStamp: clock, clientX: x, clientY: y + pageTop(page), ...mods } as PointerEvent
   return { page, pdf, screen: [x, y], vp: currentVp, native, toPdf: () => pdf }
 }
 
@@ -100,7 +101,12 @@ function setup(loaded: Annotation[], pageCount = 1) {
     h.onPointerUp!(ev(to.at(-1) ?? from))
   }
   const click = (p: Point) => drag(p)
-  return { store, history, state, h, drag, click }
+  /** A stationary click with modifier keys held. */
+  const modClick = (p: Point, mods: Mods, page = 0) => {
+    h.onPointerDown!(ev(p, page, mods))
+    h.onPointerUp!(ev(p, page, mods))
+  }
+  return { store, history, state, h, drag, click, modClick }
 }
 
 describe('select tool', () => {
@@ -623,3 +629,101 @@ describe('select tool: markup on a text box', () => {
   })
 })
 
+
+describe('select tool: multi-select with modifier clicks', () => {
+  // Two boxes side by side, and one on the second page.
+  const two = () => [box('a', [10, 10, 40, 30]), box('b', [60, 10, 90, 30])]
+
+  it('Ctrl+click adds an annotation and takes it out again', () => {
+    const t = setup(two())
+    t.click([20, 20])
+    t.modClick([70, 20], { ctrlKey: true })
+    expect(t.state.selection).toEqual(['a', 'b'])
+    t.modClick([20, 20], { ctrlKey: true })
+    expect(t.state.selection).toEqual(['b'])
+  })
+
+  it('Alt+click toggles like Ctrl+click', () => {
+    const t = setup(two())
+    t.modClick([20, 20], { altKey: true })
+    t.modClick([70, 20], { altKey: true })
+    expect(t.state.selection).toEqual(['a', 'b'])
+    t.modClick([70, 20], { altKey: true })
+    expect(t.state.selection).toEqual(['a'])
+  })
+
+  it('Shift+click adds and never takes out', () => {
+    const t = setup(two())
+    t.click([20, 20])
+    t.modClick([70, 20], { shiftKey: true })
+    expect(t.state.selection).toEqual(['a', 'b'])
+    t.modClick([20, 20], { shiftKey: true })
+    expect(t.state.selection).toEqual(['a', 'b'])
+  })
+
+  it('a modifier click on blank space keeps the selection; a plain one clears it', () => {
+    const t = setup(two())
+    t.click([20, 20])
+    t.modClick([70, 20], { ctrlKey: true })
+    t.modClick([150, 80], { ctrlKey: true })
+    t.modClick([150, 80], { shiftKey: true })
+    expect(t.state.selection).toEqual(['a', 'b'])
+    t.click([150, 80])
+    expect(t.state.selection).toEqual([])
+  })
+
+  it('a modifier click on another page starts a new selection there', () => {
+    const t = setup([...two(), { ...box('c', [10, 10, 40, 30]), page: 1 }], 2)
+    t.click([20, 20])
+    t.modClick([70, 20], { ctrlKey: true })
+    t.modClick([20, 20], { ctrlKey: true }, 1)
+    expect(t.state.selection).toEqual(['c'])
+  })
+
+  it('shows several selected annotations as a group', () => {
+    const t = setup(two())
+    t.click([20, 20])
+    expect(t.h.groupSelection).toBe(false)
+    t.modClick([70, 20], { ctrlKey: true })
+    expect(t.h.groupSelection).toBe(true)
+  })
+
+  it('dragging a member moves the whole group as one undo step', () => {
+    const t = setup(two())
+    t.click([20, 20])
+    t.modClick([70, 20], { ctrlKey: true })
+    t.drag([70, 20], [75, 22], [80, 25])
+    expect(rectOf(t.store, 'a')).toEqual([20, 15, 50, 35])
+    expect(rectOf(t.store, 'b')).toEqual([70, 15, 100, 35])
+    expect(t.state.selection).toEqual(['a', 'b'])
+    t.history.undo()
+    expect(rectOf(t.store, 'a')).toEqual([10, 10, 40, 30])
+    expect(rectOf(t.store, 'b')).toEqual([60, 10, 90, 30])
+  })
+
+  it('dragging blank space inside the group box moves the group too', () => {
+    const t = setup(two())
+    t.click([20, 20])
+    t.modClick([70, 20], { ctrlKey: true })
+    t.drag([50, 20], [55, 20], [60, 20])
+    expect(rectOf(t.store, 'a')).toEqual([20, 10, 50, 30])
+    expect(rectOf(t.store, 'b')).toEqual([70, 10, 100, 30])
+  })
+
+  it('a click on a member without dragging selects just that one', () => {
+    const t = setup(two())
+    t.click([20, 20])
+    t.modClick([70, 20], { ctrlKey: true })
+    t.click([70, 20])
+    expect(t.state.selection).toEqual(['b'])
+    expect(t.history.canUndo).toBe(false)
+  })
+
+  it('a right-click on a member keeps the group for the menu', () => {
+    const t = setup(two())
+    t.click([20, 20])
+    t.modClick([70, 20], { ctrlKey: true })
+    expect(t.h.onContextMenu!(ev([70, 20]))).toBe(true)
+    expect(t.state.selection).toEqual(['a', 'b'])
+  })
+})
