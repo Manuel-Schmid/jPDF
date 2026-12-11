@@ -5,7 +5,9 @@ import { createSelectHandler, selectTool } from '../../../src/tools/select'
 import { annotationKinds } from '../../../src/core/registry/annotationKinds'
 import type { PagePointerEvent, TextEdit, ToolContext } from '../../../src/core/registry/tools'
 import { History } from '../../../src/core/session/history.svelte'
-import type { Annotation, FreeTextAnnotation, ImageAnnotation, InkAnnotation, Point, ShapeAnnotation } from '../../../src/core/session/model'
+import type {
+  Annotation, FreeTextAnnotation, HighlightAnnotation, ImageAnnotation, InkAnnotation, Point, ShapeAnnotation,
+} from '../../../src/core/session/model'
 import { ALL_HANDLES, handlesFor } from '../../../src/tools/select/handles'
 import { AnnotationStore } from '../../../src/core/session/store.svelte'
 import { boxHeight, layoutLines, minBoxWidth, pageBoxRect } from '../../../src/core/geometry/textLayout'
@@ -63,6 +65,7 @@ function setup(loaded: Annotation[], pageCount = 1) {
   const state = {
     selection: [] as string[],
     preview: null as Annotation | null,
+    pagePreviews: [] as readonly Annotation[],
     hidden: [] as string[],
     cursor: null as string | null,
     edit: null as TextEdit | null,
@@ -78,6 +81,7 @@ function setup(loaded: Annotation[], pageCount = 1) {
       set: (ids: string[]) => void (state.selection = ids),
     },
     preview: { set: (a: Annotation | null) => void (state.preview = a) },
+    pagePreviews: { set: (list: readonly Annotation[]) => void (state.pagePreviews = list) },
     hidden: {
       get ids() {
         return new Set(state.hidden)
@@ -506,3 +510,116 @@ describe('select tool rotation', () => {
     close((t.store.get('a') as FreeTextAnnotation).rect, [52, 40, 92, 60])
   })
 })
+
+describe('select tool: markup on a text box', () => {
+  // Box [10, 10, 100, 50]; its mark covers [20, 30, 60, 40], the page text's mark under it [20, 15, 60, 25].
+  const mark = (id: string, hostId?: string, y = 30): HighlightAnnotation => ({
+    ...base, id, kind: 'highlight', quads: [[20, y + 10, 60, y + 10, 20, y, 60, y]], color: [1, 1, 0], opacity: 0.4,
+    ...(hostId ? { hostId } : {}),
+  })
+  const quadsOf = (store: AnnotationStore, id: string) => (store.get(id) as HighlightAnnotation).quads
+  const loaded = () => [box('a', [10, 10, 100, 50]), mark('m', 'a'), mark('page', undefined, 15)]
+
+  it('moves with its box, previewed live, and one undo puts both back', () => {
+    currentVp = vp
+    const t = setup(loaded())
+    t.state.selection = ['a']
+    t.h.onPointerDown!(ev([80, 45]))
+    t.h.onPointerMove!(ev([85, 47]))
+    expect(t.state.hidden).toEqual(['a', 'm'])
+    expect(t.state.preview).toBeNull()
+    expect(t.state.pagePreviews.map((a) => a.id)).toEqual(['a', 'm'])
+    expect((t.state.pagePreviews[1] as HighlightAnnotation).quads).toEqual([[25, 42, 65, 42, 25, 32, 65, 32]])
+    t.h.onPointerUp!(ev([85, 47]))
+    expect(t.state.pagePreviews).toEqual([])
+    expect(quadsOf(t.store, 'm')).toEqual([[25, 42, 65, 42, 25, 32, 65, 32]])
+    expect(quadsOf(t.store, 'page')).toEqual(mark('page', undefined, 15).quads)
+    expect(rectOf(t.store, 'a')).toEqual([15, 12, 105, 52])
+    t.history.undo()
+    expect(rectOf(t.store, 'a')).toEqual([10, 10, 100, 50])
+    expect(quadsOf(t.store, 'm')).toEqual(mark('m').quads)
+    expect(t.history.canUndo).toBe(false)
+  })
+
+  it("stops with its box at the page edge", () => {
+    currentVp = vp
+    const t = setup(loaded())
+    t.state.selection = ['a']
+    // 200pt to the left: the box stops at x 0 (10pt).
+    t.drag([80, 45], [-120, 45])
+    expect(rectOf(t.store, 'a')[0]).toBe(0)
+    expect(quadsOf(t.store, 'm')[0][0]).toBe(10)
+  })
+
+  it('goes to the next page with its box, at the same place on it', () => {
+    currentVp = vp
+    const t = setup([box('a', [20, 10, 90, 30]), mark('m', 'a', 15)], 2)
+    t.state.selection = ['a']
+    t.drag([80, 20], [80, 15], [80, -0.5])
+    const a = t.store.get('a') as FreeTextAnnotation
+    expect(a.page).toBe(1)
+    const m = t.store.get('m') as HighlightAnnotation
+    expect(m.page).toBe(1)
+    expect(m.quads[0][0] - a.rect[0]).toBe(0)
+    expect(m.quads[0][5] - a.rect[1]).toBe(5)
+    t.history.undo()
+    expect(t.store.get('m')).toMatchObject({ page: 0, quads: mark('m', 'a', 15).quads })
+  })
+
+  it('is unlinked when moved on its own', () => {
+    currentVp = vp
+    const t = setup(loaded())
+    t.state.selection = ['m']
+    t.drag([40, 35], [40, 38])
+    expect(t.store.get('m')).not.toHaveProperty('hostId')
+    expect(rectOf(t.store, 'a')).toEqual([10, 10, 100, 50])
+  })
+
+  it("is unlinked, where it is, when its box is resized; undo links it again", () => {
+    currentVp = vp
+    const t = setup([box('a', [10, 10, 100, 50], 'the quick brown fox'), mark('m', 'a')])
+    t.state.selection = ['a']
+    // e handle: middle of the right edge.
+    t.drag([100, 30], [70, 30])
+    expect(rectOf(t.store, 'a')[2]).toBe(70)
+    expect(t.store.get('m')).not.toHaveProperty('hostId')
+    expect(quadsOf(t.store, 'm')).toEqual(mark('m').quads)
+    t.history.undo()
+    expect(t.store.get('m')).toMatchObject({ hostId: 'a' })
+  })
+
+  it('a press on its mark drags its selected box, mark and all', () => {
+    currentVp = vp
+    const t = setup(loaded())
+    t.state.selection = ['a']
+    t.drag([40, 35], [45, 37])
+    expect(rectOf(t.store, 'a')).toEqual([15, 12, 105, 52])
+    expect(quadsOf(t.store, 'm')).toEqual([[25, 42, 65, 42, 25, 32, 65, 32]])
+    expect(t.store.get('m')).toMatchObject({ hostId: 'a' })
+  })
+
+  it('is selected on its own by a click while its box is not selected', () => {
+    currentVp = vp
+    const t = setup(loaded())
+    t.h.onPointerDown!(ev([40, 35]))
+    t.h.onPointerUp!(ev([40, 35]))
+    expect(t.state.selection).toEqual(['m'])
+  })
+
+  it('stays linked when its box is resized back to where it was', () => {
+    currentVp = vp
+    // Fitted to its text, as resizing leaves it.
+    const fitted: FreeTextAnnotation['rect'] = [10, 50 - boxHeight(1, 10), 100, 50]
+    const t = setup([box('a', fitted), mark('m', 'a')])
+    t.state.selection = ['a']
+    // e handle: middle of the right edge.
+    t.h.onPointerDown!(ev([100, 45]))
+    t.h.onPointerMove!(ev([70, 45]))
+    expect((t.state.preview as FreeTextAnnotation).rect[2]).toBe(70)
+    t.h.onPointerMove!(ev([100, 45]))
+    t.h.onPointerUp!(ev([100, 45]))
+    expect(rectOf(t.store, 'a')).toEqual(fitted)
+    expect(t.store.get('m')).toMatchObject({ hostId: 'a' })
+  })
+})
+

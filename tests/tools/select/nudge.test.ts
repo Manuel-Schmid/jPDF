@@ -25,9 +25,9 @@ const hl: HighlightAnnotation = {
 
 const PAGE: Rect = [0, 0, 612, 792]
 
-function setup(rotations: number[] = [0, 0]) {
+function setup(rotations: number[] = [0, 0], loaded: Annotation[] = [box, hl]) {
   const store = new AnnotationStore()
-  store.load([box, hl])
+  store.load(loaded)
   const history = new History(store)
   const session = {
     store,
@@ -155,5 +155,40 @@ describe('nudge commands', () => {
     t.dispose()
     expect(t.cmds.has('edit.nudgeLeft')).toBe(false)
     expect(t.cmds.has('edit.nudgeDownFar')).toBe(false)
+  })
+})
+
+describe('nudging a text box with markup on its text', () => {
+  const mark: HighlightAnnotation = { ...hl, id: 'm', page: 0, quads: [[110, 118, 150, 118, 110, 108, 150, 108]], hostId: 'b' }
+  const quadsOf = (a: Annotation | null | undefined) => (a as HighlightAnnotation).quads
+
+  it('moves the markup with the box, in the same undo step', async () => {
+    const t = setup([0, 0], [box, mark, hl])
+    t.state.selection = ['b']
+    await t.press({ key: 'ArrowRight' })
+    await t.press({ key: 'ArrowRight' })
+    expect(rectOf(t.store.get('b'))[0]).toBe(100 + 2 * NUDGE_STEP)
+    expect(quadsOf(t.store.get('m'))[0][0]).toBe(110 + 2 * NUDGE_STEP)
+    expect(t.store.get('m')).toMatchObject({ hostId: 'b' })
+    expect(quadsOf(t.store.get('h'))).toEqual(hl.quads)
+    t.history.undo()
+    expect(quadsOf(t.store.get('m'))).toEqual(mark.quads)
+    expect(rectOf(t.store.get('b'))).toEqual(box.rect)
+    expect(t.history.canUndo).toBe(false)
+  })
+
+  it('moves markup selected with its box once', async () => {
+    const t = setup([0, 0], [box, mark])
+    t.state.selection = ['b', 'm']
+    await t.press({ key: 'ArrowDown', shiftKey: true })
+    expect(quadsOf(t.store.get('m'))[0][1]).toBe(118 - NUDGE_BIG_STEP)
+  })
+
+  it('unlinks markup nudged without its box', async () => {
+    const t = setup([0, 0], [box, mark])
+    t.state.selection = ['m']
+    await t.press({ key: 'ArrowLeft' })
+    expect(t.store.get('m')).not.toHaveProperty('hostId')
+    expect(rectOf(t.store.get('b'))).toEqual(box.rect)
   })
 })
