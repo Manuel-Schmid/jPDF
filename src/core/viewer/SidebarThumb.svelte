@@ -44,7 +44,7 @@
     renderBox: number
     /** The page the viewer shows. */
     current: boolean
-    /** Whether the page is bookmarked: its bookmark button then always shows, filled. */
+    /** Whether the page is bookmarked: its bookmark (beside the page number) then always shows, filled. */
     bookmarked?: boolean
     onopen: (i: number) => void
     /** Toggles the page's bookmark (without the bookmark button when not given). */
@@ -174,17 +174,17 @@
   <span class="label">{index + 1}</span>
 </button>
 {#if onbookmark}
-  <!-- In the preview's top-right corner (the preview is centred in the tile). -->
+  <!-- Right of the centred page number, in the label row: it never covers the page. -->
   <button
     type="button"
     class="mark"
-    style:left="calc(50% + {size.w / 2 - 26}px)"
+    style:left="calc(50% + {String(index + 1).length * 3.5 + 2}px)"
     aria-label={bookmarked ? `Remove bookmark from page ${index + 1}` : `Bookmark page ${index + 1}`}
     aria-pressed={bookmarked}
     title={bookmarked ? 'Remove bookmark' : 'Bookmark page'}
     onclick={() => onbookmark(index)}
   >
-    <Bookmark size={16} fill={bookmarked ? 'currentColor' : 'none'} />
+    <Bookmark size={14} fill={bookmarked ? 'currentColor' : 'none'} />
   </button>
 {/if}
 </div>
@@ -265,19 +265,19 @@
     color: var(--accent-text);
     font-weight: 600;
   }
-  /* Shown on hover or focus; always when bookmarked. */
+  /* Beside the page number (the label row's 20px); shown on hover or focus, always when bookmarked. */
   .mark {
     position: absolute;
-    top: 10px;
+    bottom: 0;
     display: grid;
     place-items: center;
-    width: 24px;
-    height: 24px;
+    width: 20px;
+    height: 20px;
     padding: 0;
-    background: var(--surface);
-    border: 1px solid var(--border);
+    background: transparent;
+    border: 0;
     border-radius: var(--radius-sm);
-    color: var(--text);
+    color: var(--text-muted);
     cursor: pointer;
     opacity: 0;
   }

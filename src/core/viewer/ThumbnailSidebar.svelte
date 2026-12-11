@@ -1,6 +1,9 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { isPrimaryPress } from '../platform'
+  import Bookmark from '@lucide/svelte/icons/bookmark'
+  import GalleryVertical from '@lucide/svelte/icons/gallery-vertical'
+  import TableOfContents from '@lucide/svelte/icons/table-of-contents'
   import { bookmarkedPages, hasAnyBookmark } from '../session/bookmarks'
   import { firstOccurrences } from '../session/pages'
   import type { DocumentSession } from '../session/session.svelte'
@@ -48,10 +51,11 @@
   /** Tiles mounted beyond each end of the view. */
   const OVERSCAN = 3
 
+  /** Icons with their name as tooltip: three tabs fit at any sidebar width. */
   const TABS = [
-    { id: 'pages', label: 'Pages' },
-    { id: 'contents', label: 'Contents' },
-    { id: 'bookmarks', label: 'Bookmarks' },
+    { id: 'pages', label: 'Pages', Icon: GalleryVertical },
+    { id: 'contents', label: 'Contents', Icon: TableOfContents },
+    { id: 'bookmarks', label: 'Bookmarks', Icon: Bookmark },
   ] as const
 
   // The sidebar is mounted anew for each document.
@@ -67,6 +71,7 @@
         (t.id === 'bookmarks' && (bookmarksTab || hasAnyBookmark(session.bookmarks))),
     ),
   )
+  const bookmarkCount = $derived(session.bookmarks.filter(Boolean).length)
   /** The pages the column lists (indices into session.pages): all, or the bookmarked ones. */
   const listed = $derived(
     bookmarksTab ? bookmarkedPages(session.bookmarks) : Array.from(session.pages, (_, i) => i),
@@ -230,7 +235,19 @@
   {#if tabs.length > 1}
     <div class="tabs" role="tablist" aria-label="Sidebar">
       {#each tabs as t (t.id)}
-        <button type="button" role="tab" aria-selected={view.tab === t.id} onclick={() => (view.tab = t.id)}>{t.label}</button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view.tab === t.id}
+          aria-label={t.label}
+          title={t.label}
+          onclick={() => (view.tab = t.id)}
+        >
+          <t.Icon size={16} />
+          {#if t.id === 'bookmarks' && bookmarkCount > 0}
+            <span class="count">{bookmarkCount}</span>
+          {/if}
+        </button>
       {/each}
     </div>
   {/if}
@@ -286,8 +303,13 @@
     border-bottom: 1px solid var(--border);
   }
   .tabs button {
-    flex: 1 1 auto;
-    height: 24px;
+    flex: 1 1 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-width: 0;
+    height: 26px;
     padding: 0 2px;
     background: transparent;
     border: 0;
@@ -297,6 +319,9 @@
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
+  }
+  .count {
+    font-variant-numeric: tabular-nums;
   }
   .tabs button:hover {
     background: var(--surface-hover);

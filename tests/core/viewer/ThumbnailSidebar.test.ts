@@ -241,7 +241,11 @@ describe('ThumbnailSidebar bookmarks', () => {
   it('has a Bookmarks tab with bookmarks, listing just those pages; clicking one goes there', async () => {
     const s = fakeSession(6, 1, [], [1, 4])
     const { getByRole, getAllByRole } = render(ThumbnailSidebar, { props: { session: s, side: 'left' } })
-    await fireEvent.click(getByRole('tab', { name: 'Bookmarks' }))
+    // An icon tab, named by its tooltip, with the number of bookmarks.
+    const tab = getByRole('tab', { name: 'Bookmarks' })
+    expect(tab.title).toBe('Bookmarks')
+    expect(tab.textContent?.trim()).toBe('2')
+    await fireEvent.click(tab)
     expect(getAllByRole('button', { name: /^Page \d+$/ }).map((b) => b.getAttribute('aria-label'))).toEqual([
       'Page 2',
       'Page 5',
