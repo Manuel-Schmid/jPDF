@@ -5,7 +5,7 @@ import type { ToolContext, ToolHandler } from '../../../src/core/registry/tools'
 import type { Annotation } from '../../../src/core/session/model'
 import type { DocumentSession } from '../../../src/core/session/session.svelte'
 import { AnnotationStore } from '../../../src/core/session/store.svelte'
-import { notePointerType } from '../../../src/core/viewer/pointerInput.svelte'
+import { notePointer } from '../../../src/core/viewer/pointerInput.svelte'
 import { ToolRouter } from '../../../src/core/viewer/toolRouting.svelte'
 import { ActiveTool } from '../../../src/toolbar/activeTool.svelte'
 import { fakeSetup, fakeTool } from '../../toolbar/fakeTools'
@@ -193,11 +193,11 @@ describe('ToolRouter', () => {
     const { router, registry } = setup()
     registry.get('pen').cursor = (_s: unknown, input?: string) => `cursor-${input}`
     expect(router.cursor).toBe('cursor-mouse')
-    notePointerType('pen')
+    notePointer({ type: 'pointermove', pointerType: 'pen', clientX: 0, clientY: 0 })
     expect(router.cursor).toBe('cursor-pen')
-    notePointerType('touch')
+    notePointer({ type: 'pointermove', pointerType: 'touch', clientX: 50, clientY: 50 })
     expect(router.cursor).toBe('cursor-pen')
-    notePointerType('mouse')
+    notePointer({ type: 'pointermove', pointerType: 'mouse', clientX: 50, clientY: 50 })
     expect(router.cursor).toBe('cursor-mouse')
   })
 

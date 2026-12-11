@@ -79,6 +79,17 @@ describe('Overlay: pointer kind', () => {
     document.body.dispatchEvent(new PointerEvent('pointermove', { ...mouse({ buttons: 0 }), bubbles: true }))
     expect(pointerInput.stylus).toBe(false)
   })
+
+  it('keeps the stylus when Windows sends mouse events where the pen lifted', () => {
+    mount({})
+    penHover('pointermove', { clientX: 20, clientY: 20 })
+    penHover('pointerout', { clientX: 20, clientY: 20 })
+    for (const type of ['pointerover', 'pointermove', 'pointerdown', 'pointerup'])
+      document.body.dispatchEvent(new PointerEvent(type, { ...mouse({ buttons: 0, clientX: 20, clientY: 20 }), bubbles: true }))
+    expect(pointerInput.stylus).toBe(true)
+    document.body.dispatchEvent(new PointerEvent('pointermove', { ...mouse({ buttons: 0, clientX: 60, clientY: 20 }), bubbles: true }))
+    expect(pointerInput.stylus).toBe(false)
+  })
 })
 
 describe('Overlay: pen eraser end', () => {
