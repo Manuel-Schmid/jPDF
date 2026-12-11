@@ -7,6 +7,7 @@ import { updateAnnotation, updateAnnotations } from '../../core/session/commands
 import type { Command } from '../../core/session/history.svelte'
 import type { Annotation, Point, Rect } from '../../core/session/model'
 import type { DocumentSession } from '../../core/session/session.svelte'
+import { hostOf, withMovedMarkup } from '../../core/session/linked'
 import { toasts } from '../../ui/toasts.svelte'
 import { clampShift } from './crossPage'
 import { selectedAnnotations, type SelectionTarget } from './commands'
@@ -103,14 +104,19 @@ export function registerNudgeCommands(
     // The selection as it is now: an earlier press (key repeat) may have moved it meanwhile.
     if (active()?.session !== session || !can(t)) return
     const now = new Date().toISOString()
-    const changes = selectedAnnotations(t).flatMap((before) => {
+    const selected = selectedAnnotations(t)
+    // Markup selected with its box moves with the box (withMovedMarkup), not on its own.
+    const boxes = new Set(selected.filter((a) => a.kind === 'freetext').map((a) => a.id))
+    const own = selected.filter((a) => !boxes.has(hostOf(a) ?? ''))
+    const moved = own.flatMap((before) => {
       const g = geometry.get(before.page)
       if (!g) return []
       const [dx, dy] = screenShift(right, down, g.rotation)
       const after = nudged(before, dx, dy, g.box)
       return after ? [{ before, after: { ...after, modifiedAt: now } }] : []
     })
-    if (changes.length === 0) return
+    if (moved.length === 0) return
+    const changes = withMovedMarkup(session.store, moved)
     const key = changes.map((c) => c.before.id).sort().join('\n')
     const time = clock()
     const cmd = commandFor(changes)
