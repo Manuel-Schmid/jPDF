@@ -18,7 +18,7 @@ use super::dto::{
     PageOrder, PageSources, PageSpec, ShapeKind, Stroke, TextAlign,
 };
 use super::import::{Importer, importer_for};
-use super::explanations::{self, PIECE_KEY};
+use super::explanations::{self, BOOKMARK_KEY, PIECE_KEY, PRIVATE_KEY};
 use super::fmt::fmt_num;
 use super::image::{decode_base64, decode_png};
 use super::symbols::{self, Glyphs};
@@ -135,11 +135,14 @@ pub fn write_incremental_with_explanations(
     orders: &[PageOrder],
     explanations: Option<&[Option<ExplanationDto>]>,
 ) -> Result<(Vec<u8>, HashMap<String, String>), AppError> {
-    write_incremental_from(original, upserts, deletes, pages, orders, explanations, &PageSources::new())
+    write_incremental_from(original, upserts, deletes, pages, orders, explanations, None, &PageSources::new())
 }
 
-/// Like `write_incremental_with_explanations`; the plan's foreign pages
+/// Like `write_incremental_with_explanations`, with the bookmark flags set
+/// the same way (`None`: left as they are); the plan's foreign pages
 /// (pasted from other documents) are imported from `sources`.
+// One argument per part of a save, as the save command sends them.
+#[allow(clippy::too_many_arguments)]
 pub fn write_incremental_from(
     original: &[u8],
     upserts: &[AnnotationDto],
@@ -147,6 +150,7 @@ pub fn write_incremental_from(
     pages: Option<&[PageSpec]>,
     orders: &[PageOrder],
     explanations: Option<&[Option<ExplanationDto>]>,
+    bookmarks: Option<&[bool]>,
     sources: &PageSources,
 ) -> Result<(Vec<u8>, HashMap<String, String>), AppError> {
     let doc = load_document(original)?;
@@ -154,8 +158,8 @@ pub fn write_incremental_from(
     if let Some(plan) = pages {
         w.apply_page_plan(plan, sources)?;
     }
-    if let Some(list) = explanations {
-        w.set_explanations(list)?;
+    if explanations.is_some() || bookmarks.is_some() {
+        w.set_page_data(explanations, bookmarks)?;
     }
     let mut refs = HashMap::new();
     for dto in upserts {
@@ -342,28 +346,41 @@ impl Writer {
         })
     }
 
-    /// Makes every saved page's explanation `list[i]`: pages whose stored
-    /// explanation already matches are left alone (an unchanged document
+    /// Makes every saved page's explanation `explanations[i]` and bookmark
+    /// flag `bookmarks[i]` (`None`: leave that part as it is). Pages whose
+    /// stored data already matches are left alone (an unchanged document
     /// gains no revised pages). A changed page gets its own inline
     /// `/PieceInfo` (a copy of the old one, so a dictionary shared with a
     /// duplicated page and other applications' entries stay untouched), with
-    /// JuliePDF's entry set or removed; an emptied `/PieceInfo` is dropped.
-    fn set_explanations(&mut self, list: &[Option<ExplanationDto>]) -> Result<(), AppError> {
-        if list.len() != self.pages.len() {
-            return Err(AppError::InvalidPdf(format!(
-                "{} explanations for {} pages",
-                list.len(),
-                self.pages.len()
-            )));
+    /// JuliePDF's entry updated; an emptied entry or `/PieceInfo` is dropped.
+    fn set_page_data(
+        &mut self,
+        explanations: Option<&[Option<ExplanationDto>]>,
+        bookmarks: Option<&[bool]>,
+    ) -> Result<(), AppError> {
+        let n = self.pages.len();
+        if let Some(list) = explanations
+            && list.len() != n
+        {
+            return Err(AppError::InvalidPdf(format!("{} explanations for {n} pages", list.len())));
         }
-        for (&page_id, want) in self.pages.clone().iter().zip(list) {
-            let current = {
+        if let Some(list) = bookmarks
+            && list.len() != n
+        {
+            return Err(AppError::InvalidPdf(format!("{} bookmarks for {n} pages", list.len())));
+        }
+        for (i, &page_id) in self.pages.clone().iter().enumerate() {
+            let (current, bookmarked) = {
                 let get = |id: ObjectId| self.object(id);
-                self.object(page_id)
-                    .and_then(|o| o.as_dict().ok())
-                    .and_then(|page| explanations::decode(&get, page))
+                let page = self.object(page_id).and_then(|o| o.as_dict().ok());
+                (
+                    page.and_then(|page| explanations::decode(&get, page)),
+                    page.is_some_and(|page| explanations::decode_bookmark(&get, page)),
+                )
             };
-            if current.as_ref() == want.as_ref() {
+            let explanation = explanations.map(|l| &l[i]).filter(|want| current.as_ref() != want.as_ref());
+            let bookmark = bookmarks.map(|l| l[i]).filter(|&want| want != bookmarked);
+            if explanation.is_none() && bookmark.is_none() {
                 continue;
             }
             self.inc
@@ -376,23 +393,37 @@ impl Writer {
                 .map_err(invalid)?
                 .clone();
             let mut piece = self.dict_of(page.get(b"PieceInfo").ok());
-            match want {
-                Some(e) => {
-                    let doc = &mut self.inc.new_document;
-                    let private = doc.add_object(compressed_stream(Dictionary::new(), &explanations::encode(e))?);
-                    let now = Object::String(pdf_date_now().into_bytes(), StringFormat::Literal);
-                    piece.set(PIECE_KEY, dictionary! { "LastModified" => now.clone(), "Private" => private });
-                    page.set("PieceInfo", piece);
-                    // Required on a page that has /PieceInfo (ISO 32000-1, Table 30).
-                    page.set("LastModified", now);
+            let mut data = self.dict_of(piece.get(PIECE_KEY).ok());
+            match explanation {
+                Some(Some(e)) => {
+                    let stream = compressed_stream(Dictionary::new(), &explanations::encode(e))?;
+                    data.set(PRIVATE_KEY, self.inc.new_document.add_object(stream));
                 }
-                None => {
-                    piece.remove(PIECE_KEY);
-                    if piece.is_empty() {
-                        page.remove(b"PieceInfo");
-                    } else {
-                        page.set("PieceInfo", piece);
-                    }
+                Some(None) => {
+                    data.remove(PRIVATE_KEY);
+                }
+                None => {}
+            }
+            match bookmark {
+                Some(true) => data.set(BOOKMARK_KEY, true),
+                Some(false) => {
+                    data.remove(BOOKMARK_KEY);
+                }
+                None => {}
+            }
+            if data.has(PRIVATE_KEY) || data.has(BOOKMARK_KEY) {
+                let now = Object::String(pdf_date_now().into_bytes(), StringFormat::Literal);
+                data.set("LastModified", now.clone());
+                piece.set(PIECE_KEY, data);
+                page.set("PieceInfo", piece);
+                // Required on a page that has /PieceInfo (ISO 32000-1, Table 30).
+                page.set("LastModified", now);
+            } else {
+                piece.remove(PIECE_KEY);
+                if piece.is_empty() {
+                    page.remove(b"PieceInfo");
+                } else {
+                    page.set("PieceInfo", piece);
                 }
             }
             self.inc.new_document.set_object(page_id, page);

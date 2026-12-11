@@ -87,13 +87,15 @@ pub struct ExplanationDto {
     pub created_at: String,
 }
 
-/// What the app reads from a file: its JuliePDF-managed annotations and one
-/// explanation slot per page (`None`: the page has none).
+/// What the app reads from a file: its JuliePDF-managed annotations, one
+/// explanation slot per page (`None`: the page has none) and one bookmark
+/// flag per page (see `pdf::explanations`).
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct DocumentData {
     pub annotations: Vec<AnnotationDto>,
     pub explanations: Vec<Option<ExplanationDto>>,
+    pub bookmarks: Vec<bool>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]

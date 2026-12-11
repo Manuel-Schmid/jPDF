@@ -54,6 +54,12 @@ function fakeSession(loaded: InkAnnotation[] = [], path = 'C:\\docs\\a.pdf', num
     explanationsToSave() {
       return s.toSave
     },
+    bookmarks: Array.from({ length: numPages }, () => false) as readonly boolean[],
+    /** What bookmarksToSave() returns (undefined: no bookmarks to keep). */
+    bookmarksToKeep: undefined as boolean[] | undefined,
+    bookmarksToSave() {
+      return s.bookmarksToKeep
+    },
   }
   return s as typeof s & RecoverableSession
 }
@@ -474,6 +480,45 @@ describe('recovery of explanations', () => {
     delete old.explanations
     expect(parseSnapshot(old)).not.toBeNull()
     expect(parseSnapshot({ ...old, explanations: 'nope' })).toBeNull()
+  })
+})
+
+describe('recovery of bookmarks', () => {
+  it('snapshots the flags only when there are bookmarks to keep', () => {
+    const s = fakeSession([], 'C:\\docs\\a.pdf', 2)
+    expect(buildSnapshot(s, null, new Map()).snapshot.bookmarks).toBeUndefined()
+    s.bookmarksToKeep = [false, true]
+    expect(buildSnapshot(s, null, new Map()).snapshot.bookmarks).toEqual([false, true])
+  })
+
+  it('restores the flags that differ as part of the undo step', () => {
+    const s = fakeSession([], 'C:\\docs\\a.pdf', 3)
+    s.bookmarks = [true, false, false]
+    s.history.execute(recoveryCommand(s, snapshotOf({ bookmarks: [true, true, false] }), true)!)
+    expect(s.bookmarks).toEqual([true, true, false])
+    s.history.undo()
+    expect(s.bookmarks).toEqual([true, false, false])
+  })
+
+  it('keeps bookmarks with restored pages: from the snapshot, or else from the file pages', () => {
+    const s = fakeSession([], 'C:\\docs\\a.pdf', 2)
+    s.bookmarks = [false, true]
+    const pages: PageEntry[] = [{ kind: 'source', source: 1, rotate: 0 }, { kind: 'blank', width: 1, height: 1, rotate: 0 }]
+    s.history.execute(recoveryCommand(s, snapshotOf({ pagesChanged: true, pages }), true)!)
+    expect(s.bookmarks).toEqual([true, false])
+    s.history.undo()
+    expect(s.bookmarks).toEqual([false, true])
+    s.history.execute(recoveryCommand(s, snapshotOf({ pagesChanged: true, pages, bookmarks: [false, true] }), true)!)
+    expect(s.bookmarks).toEqual([false, true])
+  })
+
+  it('skips bookmarks when the page count no longer matches, and reads snapshots without them', () => {
+    const s = fakeSession([], 'C:\\docs\\a.pdf', 3)
+    expect(recoveryCommand(s, snapshotOf({ bookmarks: [true] }), true)).toBeNull()
+    const old = { ...snapshotOf({}) } as Record<string, unknown>
+    delete old.bookmarks
+    expect(parseSnapshot(old)).not.toBeNull()
+    expect(parseSnapshot({ ...old, bookmarks: 'nope' })).toBeNull()
   })
 })
 

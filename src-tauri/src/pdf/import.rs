@@ -30,7 +30,7 @@ impl Importer {
     /// `root` with `/Rotate rotate`; returns its id. Like a duplicated page
     /// it has no annotations (the copied annotations are written onto it
     /// like any others), no structure or article references, and no
-    /// JuliePDF explanation of its own (the target's explanations are set
+    /// JuliePDF explanation or bookmark of its own (the target's are set
     /// separately).
     pub(crate) fn import_page(
         &mut self,
@@ -56,7 +56,7 @@ impl Importer {
         Ok(dest.add_object(dict))
     }
 
-    /// Removes the source's JuliePDF explanation from the page's `/PieceInfo`
+    /// Removes the source's JuliePDF page data (explanation, bookmark) from the page's `/PieceInfo`
     /// (inlined, so a dictionary shared with other pages stays as it is).
     fn drop_explanation(&self, page: &mut Dictionary) {
         let Ok(piece) = page.get_deref(b"PieceInfo", &self.src).and_then(Object::as_dict) else {

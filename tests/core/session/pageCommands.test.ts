@@ -338,3 +338,39 @@ describe('pastePages', () => {
     expect(new Set([...store.byPage(1), ...store.byPage(2)].map((a) => a.id)).size).toBe(2)
   })
 })
+
+describe('bookmarks follow their pages', () => {
+  const blank = { width: 10, height: 20, rotate: 0 }
+
+  it('through duplicate (the copy keeps it), insert, delete, paste and rotate; undo puts them back', () => {
+    const { host, history } = setup()
+    host.bookmarks = [true, false, true]
+    history.execute(duplicatePage(host, 0))
+    expect(host.bookmarks).toEqual([true, true, false, true])
+    history.execute(insertBlankPage(host, 1, blank))
+    expect(host.bookmarks).toEqual([true, true, false, false, true])
+    history.execute(deletePage(host, 0)!)
+    expect(host.bookmarks).toEqual([true, false, false, true])
+    history.execute(pastePages(host, -1, [{ entry: { kind: 'blank', ...blank }, annotations: [], explanation: null }])!)
+    expect(host.bookmarks).toEqual([false, true, false, false, true])
+    history.execute(rotatePage(host, 1, 90, 0))
+    expect(host.bookmarks).toEqual([false, true, false, false, true])
+    for (let k = 0; k < 5; k++) history.undo()
+    expect(host.bookmarks).toEqual([true, false, true])
+  })
+
+  it('through the multi-page commands', () => {
+    const { host, history } = setup()
+    host.bookmarks = [false, true, true]
+    history.execute(duplicatePages(host, [0, 1])!)
+    expect(host.bookmarks).toEqual([false, true, false, true, true])
+    history.execute(deletePages(host, [1, 4])!)
+    expect(host.bookmarks).toEqual([false, false, true])
+  })
+
+  it('leave a host without bookmarks alone', () => {
+    const { host, history } = setup()
+    history.execute(duplicatePage(host, 0))
+    expect(host.bookmarks).toBeUndefined()
+  })
+})

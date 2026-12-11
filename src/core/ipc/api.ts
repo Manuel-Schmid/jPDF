@@ -60,6 +60,8 @@ export function pageSourceBytes(file: string): Promise<ArrayBuffer> {
 export interface DocumentData {
   annotations: Annotation[]
   explanations: (Explanation | null)[]
+  /** One flag per page: whether it is bookmarked. */
+  bookmarks: boolean[]
 }
 
 export function readDocument(path: string): Promise<DocumentData> {
@@ -74,6 +76,7 @@ export function readDocument(path: string): Promise<DocumentData> {
  * z-orders to write into the `/Annots` of reordered pages (page indexes as
  * for annotations). With `explanations` (one slot per saved page) each
  * page's explanation is set or removed to match; without, they stay as they are.
+ * `bookmarks` (one flag per saved page) does the same for page bookmarks.
  */
 export function savePdf(
   sourcePath: string,
@@ -83,10 +86,11 @@ export function savePdf(
   pages?: PageSpec[],
   orders?: PageOrder[],
   explanations?: readonly (Explanation | null)[],
+  bookmarks?: readonly boolean[],
 ): Promise<{ refs: Record<string, string> }> {
   return invoke<{ refs: Record<string, string> }>('save_pdf', {
     sourcePath, targetPath, upserts, deletes, pages: pages ?? null, orders: orders ?? [],
-    explanations: explanations ?? null,
+    explanations: explanations ?? null, bookmarks: bookmarks ?? null,
   })
 }
 

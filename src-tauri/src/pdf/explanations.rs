@@ -1,14 +1,17 @@
-//! Page explanations, stored as JuliePDF page-piece data (ISO 32000-1 §14.5),
-//! the standard place for an application's private page data:
+//! Page explanations and page bookmarks, stored as JuliePDF page-piece data
+//! (ISO 32000-1 §14.5), the standard place for an application's private
+//! page data:
 //!
 //! ```text
-//! /PieceInfo << /JuliePDF << /LastModified (D:…) /Private <stream> >> >>
+//! /PieceInfo << /JuliePDF << /LastModified (D:…) /Private <stream> /Bookmark true >> >>
 //! ```
 //!
-//! `/Private` is a (Flate-compressed) stream of UTF-8 JSON, e.g.
-//! `{ "version": 1, "text": "…", "model": "gemini-…", "createdAt": "…" }`.
-//! Viewers ignore page-piece data: nothing is drawn and nothing shows in
-//! comment lists. Other applications' `/PieceInfo` entries are kept as they are.
+//! `/Private` is the explanation: a (Flate-compressed) stream of UTF-8 JSON,
+//! e.g. `{ "version": 1, "text": "…", "model": "gemini-…", "createdAt": "…" }`.
+//! `/Bookmark true` marks a page the user bookmarked (the sidebar's Bookmarks
+//! tab). Either may be there without the other. Viewers ignore page-piece
+//! data: nothing is drawn and nothing shows in comment lists. Other
+//! applications' `/PieceInfo` entries are kept as they are.
 use lopdf::{Dictionary, Document, Object, ObjectId};
 use serde::{Deserialize, Serialize};
 
@@ -16,6 +19,12 @@ use super::dto::ExplanationDto;
 
 /// Key of JuliePDF's data dictionary in a page's `/PieceInfo`.
 pub const PIECE_KEY: &[u8] = b"JuliePDF";
+
+/// Key of the explanation stream in JuliePDF's page data.
+pub const PRIVATE_KEY: &[u8] = b"Private";
+
+/// Key of the bookmark flag in JuliePDF's page data (`true` when bookmarked).
+pub const BOOKMARK_KEY: &[u8] = b"Bookmark";
 
 /// Version written into the JSON; readers accept any version that has `text`.
 const VERSION: u32 = 1;
@@ -61,10 +70,23 @@ fn resolve<'a>(get: &impl Fn(ObjectId) -> Option<&'a Object>, o: &'a Object) -> 
 /// indirect objects (the writer resolves them in the document as it will be
 /// saved). `None` when the page has none or it cannot be read.
 pub(crate) fn decode<'a>(get: &impl Fn(ObjectId) -> Option<&'a Object>, page: &'a Dictionary) -> Option<ExplanationDto> {
-    let piece = resolve(get, page.get(b"PieceInfo").ok()?)?.as_dict().ok()?;
-    let data = resolve(get, piece.get(PIECE_KEY).ok()?)?.as_dict().ok()?;
-    let stream = resolve(get, data.get(b"Private").ok()?)?.as_stream().ok()?;
+    let data = page_data(get, page)?;
+    let stream = resolve(get, data.get(PRIVATE_KEY).ok()?)?.as_stream().ok()?;
     parse(&stream.get_plain_content().ok()?)
+}
+
+/// JuliePDF's data dictionary of a page, if it has one.
+fn page_data<'a>(get: &impl Fn(ObjectId) -> Option<&'a Object>, page: &'a Dictionary) -> Option<&'a Dictionary> {
+    let piece = resolve(get, page.get(b"PieceInfo").ok()?)?.as_dict().ok()?;
+    resolve(get, piece.get(PIECE_KEY).ok()?)?.as_dict().ok()
+}
+
+/// Whether a page dictionary is bookmarked (`get` as in `decode`).
+pub(crate) fn decode_bookmark<'a>(get: &impl Fn(ObjectId) -> Option<&'a Object>, page: &'a Dictionary) -> bool {
+    page_data(get, page)
+        .and_then(|data| resolve(get, data.get(BOOKMARK_KEY).ok()?))
+        .and_then(|o| o.as_bool().ok())
+        .unwrap_or(false)
 }
 
 /// One slot per page, in page order: the page's explanation or `None`.
@@ -72,6 +94,14 @@ pub fn read_explanations(doc: &Document) -> Vec<Option<ExplanationDto>> {
     let get = |id: ObjectId| doc.objects.get(&id);
     doc.page_iter()
         .map(|id| doc.get_dictionary(id).ok().and_then(|page| decode(&get, page)))
+        .collect()
+}
+
+/// One flag per page, in page order: whether the page is bookmarked.
+pub fn read_bookmarks(doc: &Document) -> Vec<bool> {
+    let get = |id: ObjectId| doc.objects.get(&id);
+    doc.page_iter()
+        .map(|id| doc.get_dictionary(id).is_ok_and(|page| decode_bookmark(&get, page)))
         .collect()
 }
 
