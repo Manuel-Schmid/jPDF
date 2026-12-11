@@ -301,7 +301,7 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
     group: 'selection',
     label: 'Add to the selection',
     defaultChords: ['Shift+Click'],
-    context: 'Select tool (in the lasso tool it also removes)',
+    context: 'Select and lasso tools',
     fixed: true,
   },
 

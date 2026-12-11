@@ -112,7 +112,7 @@ describe('lasso tool', () => {
     expect(t.state.selection).toEqual(['a', 'b'])
   })
 
-  it('a click selects an annotation; Shift+click adds and removes', () => {
+  it('a click selects an annotation; Shift+click adds and never removes', () => {
     const t = setup([sq('a', 20, 20), sq('b', 50, 20)])
     t.h.onPointerDown!(ev([25, 25]))
     t.h.onPointerUp!(ev([25, 25]))
@@ -120,10 +120,10 @@ describe('lasso tool', () => {
     t.h.onPointerDown!(ev([55, 25], { shift: true }))
     expect(t.state.selection).toEqual(['a', 'b'])
     t.h.onPointerDown!(ev([25, 25], { shift: true }))
-    expect(t.state.selection).toEqual(['b'])
+    expect(t.state.selection).toEqual(['a', 'b'])
   })
 
-  it('Ctrl+click and Alt+click add and remove like Shift+click', () => {
+  it('Ctrl+click and Alt+click add and remove', () => {
     const t = setup([sq('a', 20, 20), sq('b', 50, 20)])
     t.h.onPointerDown!(ev([25, 25], { ctrl: true }))
     t.h.onPointerDown!(ev([55, 25], { alt: true }))

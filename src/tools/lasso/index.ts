@@ -13,7 +13,7 @@ import { dragTurn, turnAll } from '../select/rotate'
 import { LiveRotation } from '../select/rotating.svelte'
 import Icon from './Icon.svelte'
 import { groupBounds, lassoed } from './geometry'
-import { primaryModifier } from '../../core/platform'
+import { modifiedSelection, selectionModifier } from '../select/modifiers'
 
 /** Screen pixels around an annotation that still count as clicking it. */
 const HIT_TOLERANCE_PX = 4
@@ -71,7 +71,8 @@ function screenOf(e: PagePointerEvent): Point {
  * Lasso selection. Dragging on empty space draws a freehand lasso; on release
  * the annotations mostly inside it on that page become the selection (with
  * Shift, Ctrl (⌘ on macOS) or Alt: are added to it). A click on an annotation
- * selects it (with one of those keys: adds or removes it). Dragging any selected annotation, or inside the
+ * selects it; Ctrl or Alt+click adds it or takes it out, Shift+click adds it
+ * (see selectionModifier). Dragging any selected annotation, or inside the
  * selection's box, moves the whole selection together on its page, committed
  * as one undo step on release; the rotate handle under the box (see rotateHandlePoint) turns it
  * around the box's centre (Shift snaps to ROTATION_SNAP degrees), offered
@@ -213,17 +214,16 @@ export function createLassoHandler(ctx: ToolContext): ToolHandler & { cancel(): 
         ctx.cursor.set(ROTATE_CURSOR)
         return
       }
-      const shift = e.native.shiftKey || primaryModifier(e.native) || e.native.altKey
+      const how = selectionModifier(e)
       const sel = selectedOn(e.page)
       // A press grabs and drags at once: on a box's mark it takes the box (moving the mark
       // alone would unlink it), unless that mark is selected itself (e.g. lassoed on its own).
       const hits = hitAnnotations(editableOn(e.page), e.pdf, HIT_TOLERANCE_PX / e.vp.scale)
       const hit = grabbed(hits, () => !sel.some((a) => a.id === hits[0].id))
-      if (shift) {
+      if (how) {
         if (hit) {
-          // Toggle it; a selection on another page is replaced.
-          const ids = sel.map((a) => a.id)
-          ctx.selection.set(ids.includes(hit.id) ? ids.filter((id) => id !== hit.id) : [...ids, hit.id])
+          // A selection on another page is replaced.
+          ctx.selection.set(modifiedSelection(sel.map((a) => a.id), hit, how, () => hit.page))
         } else {
           startLasso(e, true)
         }
