@@ -7,22 +7,36 @@
   import type { TextAlign } from '../../core/session/model'
   import { settings } from '../../core/settings/settings.svelte'
   import type { TextStyle } from '../select/styleTypes'
-  import { DEFAULT_BACKGROUND, FONT_SIZE_MAX, FONT_SIZE_MIN } from './settings'
+  import TextSizeIcon from '../../ui/TextSizeIcon.svelte'
+  import { DEFAULT_BACKGROUND, FONT_SIZE_MAX, FONT_SIZE_MIN, steppedFontSize } from './settings'
 
   // Text box style controls: the text tool's options and a selected box's
   // Style card. `onchange` reports each step of a drag (slider, custom
   // colour), `oncommit` the final value; both with only the changed fields.
-  // Bold and italic are two toggles (both may be on) beside the font size.
+  // Beside the font size: smaller / bigger (an A with a caret, TextSizeIcon; one point, one commit
+  // each; `onstep` when the caller steps each box from its own size) and the
+  // bold and italic toggles (both may be on).
   // Alignment, used less often, comes last in its own section.
   let {
     value,
     onchange,
     oncommit,
+    onstep,
+    canStep = (direction) => steppedFontSize(value.fontSize, direction) !== value.fontSize,
   }: {
     value: TextStyle
     onchange(patch: Partial<TextStyle>): void
     oncommit(patch: Partial<TextStyle>): void
+    /** smaller / bigger (-1 / 1) clicked; without it, `value`'s size is stepped and committed. */
+    onstep?(direction: -1 | 1): void
+    /** Whether smaller / bigger (-1 / 1) changes anything (the button is off otherwise); by default `value`'s size. */
+    canStep?(direction: -1 | 1): boolean
   } = $props()
+
+  function step(direction: -1 | 1): void {
+    if (onstep) onstep(direction)
+    else oncommit({ fontSize: steppedFontSize(value.fontSize, direction) })
+  }
 
   const ALIGN_OPTIONS: { value: TextAlign; label: string }[] = [
     { value: 'left', label: 'Left' },
@@ -38,7 +52,7 @@
   onchange={(textColor) => onchange({ textColor })}
   oncommit={(textColor) => oncommit({ textColor })}
 />
-<!-- Bold and italic sit beside the size slider: small toggles, no section of their own. -->
+<!-- The size steps, bold and italic sit beside the size slider: small buttons, no section of their own. -->
 <div class="size-row">
   <div class="size">
     <Slider
@@ -54,6 +68,24 @@
     />
   </div>
   <div class="font-style" role="group" aria-label="Font style">
+    <button
+      type="button"
+      class="step"
+      aria-label="Smaller font"
+      title={withShortcut('Smaller font (1 pt)', 'text.smaller')}
+      disabled={!canStep(-1)}
+      onclick={() => step(-1)}
+      ><TextSizeIcon dir={-1} /></button
+    >
+    <button
+      type="button"
+      class="step"
+      aria-label="Bigger font"
+      title={withShortcut('Bigger font (1 pt)', 'text.bigger')}
+      disabled={!canStep(1)}
+      onclick={() => step(1)}
+      ><TextSizeIcon dir={1} /></button
+    >
     <button
       type="button"
       class="bold"
@@ -149,6 +181,18 @@
   button:focus-visible {
     outline: none;
     box-shadow: 0 0 0 2px var(--focus-ring);
+  }
+  button:disabled {
+    opacity: 0.4;
+    cursor: default;
+    background: var(--bg-deep);
+    color: var(--text);
+  }
+  /* The icon centred both ways (the same as the explanation fields' text size buttons). */
+  .step {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
   .bold {
     font-weight: bold;

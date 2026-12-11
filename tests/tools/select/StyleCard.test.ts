@@ -64,6 +64,26 @@ describe('StyleCard', () => {
     expect(r.onlive).toHaveBeenLastCalledWith([{ ...box, fontSize: 30, lines: ['h', 'i'] }])
   })
 
+  it('A− / A+ step each text box of a group from its own size, until the store has it', async () => {
+    const relayout = vi.fn((a: FreeTextAnnotation) => ({ ...a, lines: ['relaid'] }))
+    const boxes = [10, 14, 72].map((fontSize, i) => ({ ...box, id: `t${i}`, fontSize }))
+    const r = mount(boxes, { relayout })
+    await fireEvent.click(r.getByRole('button', { name: 'Bigger font' }))
+    expect(r.oncommit).toHaveBeenLastCalledWith(boxes.map((b, i) => ({ ...b, fontSize: [11, 15, 72][i] })))
+    expect(r.onlive).toHaveBeenLastCalledWith(boxes.map((b, i) => ({ ...b, fontSize: [11, 15, 72][i], lines: ['relaid'] })))
+    // A second click before the store has the first steps on from it.
+    await fireEvent.click(r.getByRole('button', { name: 'Bigger font' }))
+    expect(r.oncommit).toHaveBeenLastCalledWith(boxes.map((b, i) => ({ ...b, fontSize: [12, 16, 72][i] })))
+  })
+
+  it('A+ is off only when no text box of the group can grow', () => {
+    const big = (id: string, fontSize: number) => ({ ...box, id, fontSize })
+    const button = (r: ReturnType<typeof mount>) =>
+      within(r.container).getByRole('button', { name: 'Bigger font' }) as HTMLButtonElement
+    expect(button(mount([big('a', 72), big('b', 100)])).disabled).toBe(true)
+    expect(button(mount([big('c', 72), big('d', 20)])).disabled).toBe(false)
+  })
+
   it('edits a group: each element keeps the fields that were not changed', async () => {
     const a = pen('a', [1, 0, 0])
     const b = pen('b', [0, 0, 1])

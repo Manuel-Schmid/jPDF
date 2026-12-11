@@ -19,6 +19,7 @@
 
 <script lang="ts">
   import { onDestroy, tick } from 'svelte'
+  import TextSizeIcon from '../../ui/TextSizeIcon.svelte'
   import LoaderCircle from '@lucide/svelte/icons/loader-circle'
   import PencilLine from '@lucide/svelte/icons/pencil-line'
   import RotateCw from '@lucide/svelte/icons/rotate-cw'
@@ -155,14 +156,6 @@
   }
 </script>
 
-<!-- An "A" with a caret up (bigger) or down (smaller), drawn like the lucide icons. -->
-{#snippet textSizeIcon(dir: 1 | -1)}
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-    <path d="M2 21 8 5l6 16M4.5 15h7" />
-    <path d={dir === 1 ? 'm16 9 3-3 3 3' : 'm16 6 3 3 3-3'} />
-  </svg>
-{/snippet}
-
 {#if mode === 'note'}
   <div class="slot" style:top="{top}px" style:left="{left}px" style:width="{width}px" style:height="{NOTE_HEIGHT}px">
     <div class="frame note" style:transform={frame?.transform} style:width={frame?.width} style:height={frame?.height}>
@@ -209,15 +202,7 @@
       {/if}
       <span class="actions">
       {#if ontextsize && mode === 'open' && !asking}
-        <button
-          type="button"
-          aria-label="Bigger text"
-          title="Bigger text"
-          disabled={textSize >= TEXT_SIZE.max}
-          onclick={() => ontextsize(1)}
-        >
-          {@render textSizeIcon(1)}
-        </button>
+        <!-- Smaller left, bigger right, as beside the text boxes' font size. -->
         <button
           type="button"
           aria-label="Smaller text"
@@ -225,7 +210,16 @@
           disabled={textSize <= TEXT_SIZE.min}
           onclick={() => ontextsize(-1)}
         >
-          {@render textSizeIcon(-1)}
+          <TextSizeIcon dir={-1} />
+        </button>
+        <button
+          type="button"
+          aria-label="Bigger text"
+          title="Bigger text"
+          disabled={textSize >= TEXT_SIZE.max}
+          onclick={() => ontextsize(1)}
+        >
+          <TextSizeIcon dir={1} />
         </button>
       {/if}
       {#if ai}

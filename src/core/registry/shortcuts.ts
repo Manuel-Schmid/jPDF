@@ -270,6 +270,23 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
     defaultChords: ['Ctrl+I'],
     context: 'Text boxes selected',
   },
+  // As in Word. On Swiss/German keyboards "<" is a key of its own (">" with
+  // Shift), so there Ctrl+< makes the text smaller.
+  {
+    id: 'text.smaller',
+    group: 'selection',
+    label: 'Smaller font (1 pt)',
+    defaultChords: ['Ctrl+Shift+<'],
+    variants: ['Ctrl+<'],
+    context: 'Text boxes selected',
+  },
+  {
+    id: 'text.bigger',
+    group: 'selection',
+    label: 'Bigger font (1 pt)',
+    defaultChords: ['Ctrl+Shift+>'],
+    context: 'Text boxes selected',
+  },
 
   // Tools (the tool letters come from the toolbar, see the tab)
   {
