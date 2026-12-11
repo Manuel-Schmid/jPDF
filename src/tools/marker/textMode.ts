@@ -10,7 +10,11 @@ import type { MarkerSettings } from './settings'
 import { highlightsCommand } from './merging'
 import { canvasOf, markStyle, patchFor, rectSamples, sampleDark } from './background'
 
-export const NO_TEXT_MESSAGE = 'No text on this page to highlight. Use freehand mode or turn on SmartMark.'
+/**
+ * "Selectable": a page pasted from another file shows text but has no text
+ * layer (see TextLayer), so "no text" would be wrong there.
+ */
+export const NO_TEXT_MESSAGE = 'No selectable text on this page. Use freehand mode or turn on SmartMark.'
 /** The no-text hint shows at most once in this long (ms), so repeated presses don't pile up toasts. */
 export const NO_TEXT_HINT_MS = 5000
 
@@ -94,7 +98,7 @@ export function listenForTextSelection(ctx: ToolContext, settings: () => MarkerS
 let noTextHintAt = -Infinity
 
 /**
- * Text mode without SmartMark on a page without text (no text layer there):
+ * Text mode without SmartMark on a page without selectable text (no text layer there):
  * the press draws nothing, so say why, at most once every NO_TEXT_HINT_MS.
  */
 export function noteNoText(now = Date.now()): void {
