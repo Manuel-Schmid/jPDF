@@ -13,6 +13,7 @@ import { dragTurn, turnAll } from '../select/rotate'
 import { LiveRotation } from '../select/rotating.svelte'
 import Icon from './Icon.svelte'
 import { groupBounds, lassoed } from './geometry'
+import { primaryModifier } from '../../core/platform'
 
 /** Screen pixels around an annotation that still count as clicking it. */
 const HIT_TOLERANCE_PX = 4
@@ -27,7 +28,7 @@ interface Lasso {
   points: Point[]
   /** The last recorded point on screen (page px). */
   last: Point
-  /** Shift held: the catch is added to the selection instead of replacing it. */
+  /** Shift, Ctrl (⌘) or Alt held: the catch is added to the selection instead of replacing it. */
   additive: boolean
 }
 
@@ -69,8 +70,8 @@ function screenOf(e: PagePointerEvent): Point {
 /**
  * Lasso selection. Dragging on empty space draws a freehand lasso; on release
  * the annotations mostly inside it on that page become the selection (with
- * Shift: are added to it). A click on an annotation selects it (Shift+click
- * adds or removes it). Dragging any selected annotation, or inside the
+ * Shift, Ctrl (⌘ on macOS) or Alt: are added to it). A click on an annotation
+ * selects it (with one of those keys: adds or removes it). Dragging any selected annotation, or inside the
  * selection's box, moves the whole selection together on its page, committed
  * as one undo step on release; the rotate handle under the box (see rotateHandlePoint) turns it
  * around the box's centre (Shift snaps to ROTATION_SNAP degrees), offered
@@ -78,9 +79,11 @@ function screenOf(e: PagePointerEvent): Point {
  * the overlay shows the selection actions (duplicate, flatten, delete) next
  * to it, and a right-click on an annotation selects it (or keeps the group
  * it belongs to) for the context menu. Flattened annotations are page
- * content to be: never selected.
+ * content to be: never selected. `cancel` drops a gesture in progress
+ * (keeping the selection), for the select tool, which moves its group
+ * selections with this handler.
  */
-export function createLassoHandler(ctx: ToolContext): ToolHandler {
+export function createLassoHandler(ctx: ToolContext): ToolHandler & { cancel(): void } {
   let gesture: Gesture | null = null
   /** The group's box while it is turned (see ToolHandler.rotatingFrame). */
   const rotation = new LiveRotation()
@@ -210,7 +213,7 @@ export function createLassoHandler(ctx: ToolContext): ToolHandler {
         ctx.cursor.set(ROTATE_CURSOR)
         return
       }
-      const shift = e.native.shiftKey
+      const shift = e.native.shiftKey || primaryModifier(e.native) || e.native.altKey
       const sel = selectedOn(e.page)
       // A press grabs and drags at once: on a box's mark it takes the box (moving the mark
       // alone would unlink it), unless that mark is selected itself (e.g. lassoed on its own).
@@ -273,6 +276,10 @@ export function createLassoHandler(ctx: ToolContext): ToolHandler {
       // On the selection: the menu acts on the whole group; elsewhere on just this one.
       if (!selectedOn(e.page).some((a) => a.id === hit.id)) ctx.selection.set([hit.id])
       return true
+    },
+
+    cancel() {
+      if (gesture) end()
     },
 
     onPointerCancel() {

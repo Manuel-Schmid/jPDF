@@ -10,7 +10,7 @@ import { isEditable } from '../../core/session/model'
 import { createTextEditing, resizeFreeText } from '../text/editing'
 import {
   frameCentre, grabAt, grabCursor, HANDLE_PILL, HANDLE_TOLERANCE_PX, handlesFor, inRect, intoFrame, isRotatable, keepAspect, screenPage,
-  resizeRect, selectionFrame, toPdfRect, turnAngle, unturnedBounds, type Grab, type Handle, type ScreenFrame,
+  resizeRect, selectionFrame, toPdfRect, toScreenRect, turnAngle, unturnedBounds, type Grab, type Handle, type ScreenFrame,
 } from './handles'
 import { reanchorShift } from '../../core/geometry/rotation'
 import { dragTurn, turnAll } from './rotate'
@@ -20,6 +20,9 @@ import { clampShift, dragAcrossPages, type CrossPageDrag, type PageFrame } from 
 import { createTextLookup, type TextLookup } from '../../core/viewer/textBoxes'
 import { createLinkLookup, type LinkLookup, type PageLink } from '../../core/viewer/links'
 import { followLink } from '../../core/viewer/followLink'
+import { primaryModifier } from '../../core/platform'
+import { createLassoHandler } from '../lasso'
+import { groupBounds } from '../lasso/geometry'
 
 /** Screen pixels around an annotation that still count as clicking it. */
 const HIT_TOLERANCE_PX = 4
@@ -56,6 +59,28 @@ const now = () => new Date().toISOString()
 const onText = (a: Annotation) => a.kind === 'highlight' || a.kind === 'underline' || a.kind === 'strikeout'
 
 const clientOf = (e: PagePointerEvent): Point => [e.native.clientX, e.native.clientY]
+
+/**
+ * What a modifier click does to the selection, as in file managers and
+ * design apps: Ctrl (⌘ on macOS) or Alt adds the annotation or takes it out
+ * again, Shift only adds. Null without a modifier. (A Ctrl-click on macOS is
+ * a right-click and never gets here, see isPrimaryPress.)
+ */
+export function selectionModifier(e: PagePointerEvent): 'toggle' | 'add' | null {
+  const n = e.native
+  if (primaryModifier(n) || n.altKey) return 'toggle'
+  return n.shiftKey ? 'add' : null
+}
+
+/**
+ * The selection after a modifier click (see selectionModifier) on annotation
+ * `a`. The selection lies on one page: one elsewhere is replaced.
+ */
+export function modifiedSelection(ids: readonly string[], a: Annotation, how: 'toggle' | 'add', pageOf: (id: string) => number | undefined): string[] {
+  const kept = ids.filter((id) => pageOf(id) === a.page)
+  if (!kept.includes(a.id)) return [...kept, a.id]
+  return how === 'toggle' ? kept.filter((id) => id !== a.id) : kept
+}
 
 function screenOf(e: PagePointerEvent): Point {
   const [x, y] = e.vp.convertToViewportPoint(e.pdf[0], e.pdf[1])
@@ -133,6 +158,14 @@ function sessionLinks(ctx: ToolContext): SelectLinks {
  * is followed by a stationary click where no annotation is in the way; a
  * drag there pans as on blank space. Other tools never follow links, so
  * drawing over one still draws.
+ *
+ * Ctrl+click (⌘ on macOS) or Alt+click adds an annotation to the selection
+ * or takes it out, Shift+click adds it (see selectionModifier); with a
+ * modifier, a press on blank space keeps the selection. Several selected
+ * annotations are a group, handled as the lasso tool does (its handler is
+ * reused): a drag on a member or inside their box moves them all, the box's
+ * rotate handle turns them, and a click on a member without dragging selects
+ * just that one.
  */
 export function createSelectHandler(
   ctx: ToolContext,
@@ -153,6 +186,14 @@ export function createSelectHandler(
   let pending: { target: Annotation; client: Point; screen: Point } | null = null
   /** The selection box while rotating (see ToolHandler.rotatingFrame). */
   const rotation = new LiveRotation()
+  /** Moves and turns a group selection (several annotations) as the lasso tool does. */
+  const group = createLassoHandler(ctx)
+  /**
+   * A press passed to `group`: `member` is the selected annotation pressed
+   * (none on the rotate handle or between members), selected alone when the
+   * press is released without dragging.
+   */
+  let groupPress: { member: Annotation | null; screen: Point; moved: boolean } | null = null
 
   /** Whether a press at `e` belongs to the text layer (over text, or not yet known). */
   const overText = (e: PagePointerEvent) => textAt(e.page, e.pdf, TEXT_TOLERANCE_PX / e.vp.scale) !== false
@@ -167,10 +208,55 @@ export function createSelectHandler(
     ctx.cursor.set('grab')
   }
 
+  /** The selected annotation if it is the only one and on `page` (a group is handled by groupGrab). */
   function selectedOn(page: number): Annotation | null {
-    const id = ctx.selection.ids[0]
-    const a = id === undefined ? undefined : ctx.session.store.get(id)
+    const ids = ctx.selection.ids
+    const a = ids.length === 1 ? ctx.session.store.get(ids[0]) : undefined
     return a && a.page === page ? a : null
+  }
+
+  /** The selected annotations on `page` while the selection is a group (more than one). */
+  function groupOn(page: number): Annotation[] {
+    if (ctx.selection.ids.length < 2) return []
+    const ids = new Set(ctx.selection.ids)
+    return ctx.session.store.byPage(page).filter((a) => isEditable(a) && ids.has(a.id))
+  }
+
+  /**
+   * What a press at `e` grabs of a group selection, as the lasso's press
+   * would: its box's rotate handle, a member (a box's mark gives way to the
+   * box, see grabbed), or blank space inside the box. Null elsewhere, and on
+   * an annotation that is not in the group.
+   */
+  function groupGrab(e: PagePointerEvent): { kind: 'rotate' | 'member' | 'box'; member: Annotation | null } | null {
+    const sel = groupOn(e.page)
+    const box = groupBounds(sel)
+    if (!box) return null
+    const rect = toScreenRect(box, e.vp)
+    const p = screenOf(e)
+    if (sel.every(isRotatable) && grabAt({ rect, angle: 0 }, p, HANDLE_TOLERANCE_PX, [], true, 0, screenPage(e.vp)) === 'rotate') {
+      return { kind: 'rotate', member: null }
+    }
+    const hits = hitsAt(e)
+    const hit = grabbed(hits, () => !sel.some((a) => a.id === hits[0].id))
+    if (hit) return sel.some((a) => a.id === hit.id) ? { kind: 'member', member: hit } : null
+    return inRect(rect, p) ? { kind: 'box', member: null } : null
+  }
+
+  /** Adds `a` to the selection or takes it out (see modifiedSelection). */
+  function modifySelection(a: Annotation, how: 'toggle' | 'add'): void {
+    ctx.selection.set(modifiedSelection(ctx.selection.ids, a, how, (id) => ctx.session.store.get(id)?.page))
+  }
+
+  /** What a modifier click at `e` adds or takes out: the topmost annotation (a selected box rather than its mark). */
+  function modifierTarget(e: PagePointerEvent): Annotation | undefined {
+    const ids = ctx.selection.ids
+    return grabbed(hitsAt(e), (box) => ids.includes(box.id))
+  }
+
+  function endGroup(): void {
+    groupPress = null
+    group.cancel()
   }
 
   /** What a press at `e` grabs: a handle of the selection, an annotation, or nothing. */
@@ -298,18 +384,32 @@ export function createSelectHandler(
   }
 
   return {
-    rotatingFrame: () => rotation.frame,
+    // Read reactively by the overlay: several selected annotations show as a group.
+    get groupSelection() {
+      return ctx.selection.ids.length > 1
+    },
 
-    passThroughAt: (e) => targetAt(e) === null && overText(e) && !links.at(e.page, e.pdf, 0),
+    rotatingFrame: () => rotation.frame ?? group.rotatingFrame?.() ?? null,
+
+    passThroughAt: (e) => groupGrab(e) === null && targetAt(e) === null && overText(e) && !links.at(e.page, e.pdf, 0),
 
     onPassThroughDown(e) {
       editing.commit()
       // Without hover (touch) the press may still land on an annotation.
       const hit = hitAt(e)
+      const how = selectionModifier(e)
+      if (how) {
+        if (hit) modifySelection(hit, how)
+        return
+      }
       ctx.selection.set(hit ? [hit.id] : [])
     },
 
     onHover(e) {
+      if (groupGrab(e)) {
+        ctx.hint?.set(null)
+        return group.onHover?.(e)
+      }
       // Blank space pans: the hand. The selection can be moved: the move
       // cursor (a handle shows how it resizes). Other annotations: the arrow.
       const t = targetAt(e)
@@ -326,15 +426,37 @@ export function createSelectHandler(
       if (press || pan || pending) return false
       const hit = hitAt(e)
       if (!hit) return false
-      ctx.selection.set([hit.id])
+      // On a group: the menu acts on all of it; elsewhere on just this one.
+      if (!groupOn(e.page).some((a) => a.id === hit.id)) ctx.selection.set([hit.id])
       return true
     },
 
     onPointerDown(e) {
       editing.commit()
       if (press) end()
+      if (groupPress) endGroup()
       pending = null
+      const how = selectionModifier(e)
+      const g = groupGrab(e)
       const t = targetAt(e)
+      // A handle keeps its drag with a modifier held (Shift snaps a turn); elsewhere a modifier changes the selection.
+      if (how && g?.kind !== 'rotate' && !t?.handle) {
+        const hit = modifierTarget(e)
+        if (hit) {
+          modifySelection(hit, how)
+          lastClick = null
+          return
+        }
+        // Blank space keeps the selection; a drag still pans.
+        pan = [e.native.clientX, e.native.clientY]
+        ctx.cursor.set('grabbing')
+        return
+      }
+      if (g) {
+        groupPress = { member: g.member, screen: screenOf(e), moved: false }
+        group.onPointerDown?.(e)
+        return
+      }
       if (!t) {
         ctx.selection.set([])
         const link = links.at(e.page, e.pdf, 0)
@@ -368,6 +490,12 @@ export function createSelectHandler(
     },
 
     onPointerMove(e) {
+      if (groupPress) {
+        const [x, y] = screenOf(e)
+        if (Math.hypot(x - groupPress.screen[0], y - groupPress.screen[1]) > DRAG_THRESHOLD_PX) groupPress.moved = true
+        group.onPointerMove?.(e)
+        return
+      }
       if (linkPress) {
         const [x, y] = screenOf(e)
         if (Math.hypot(x - linkPress.screen[0], y - linkPress.screen[1]) <= DRAG_THRESHOLD_PX) return
@@ -419,6 +547,20 @@ export function createSelectHandler(
     },
 
     onPointerUp(e) {
+      if (groupPress) {
+        const { member, moved } = groupPress
+        groupPress = null
+        group.onPointerUp?.(e)
+        if (moved) {
+          lastClick = null
+        } else if (member) {
+          // A click on a member: just that one (the first click of a text box's double click).
+          ctx.selection.set([member.id])
+          ctx.cursor.set('move')
+          isDoubleClick(member, e)
+        }
+        return
+      }
       if (linkPress) {
         const { link, page } = linkPress
         linkPress = null
@@ -462,6 +604,7 @@ export function createSelectHandler(
       pending = null
       if (pan) endPan()
       if (press) end()
+      if (groupPress) endGroup()
     },
 
     onDeactivate() {
@@ -471,6 +614,7 @@ export function createSelectHandler(
       pending = null
       ctx.hint?.set(null)
       if (press) end()
+      if (groupPress) endGroup()
       lastClick = null
       ctx.selection.set([])
     },

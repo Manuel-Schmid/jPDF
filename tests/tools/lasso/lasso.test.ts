@@ -17,9 +17,9 @@ const vp = {
   convertToPdfPoint: (x: number, y: number) => [x / 2, 100 - y / 2],
 } as unknown as PageViewport
 
-function ev(pdf: Point, opts: { page?: number; shift?: boolean } = {}): PagePointerEvent {
+function ev(pdf: Point, opts: { page?: number; shift?: boolean; ctrl?: boolean; alt?: boolean } = {}): PagePointerEvent {
   const [x, y] = vp.convertToViewportPoint(pdf[0], pdf[1])
-  const native = { clientX: x, clientY: y, shiftKey: !!opts.shift } as PointerEvent
+  const native = { clientX: x, clientY: y, shiftKey: !!opts.shift, ctrlKey: !!opts.ctrl, altKey: !!opts.alt } as PointerEvent
   return { page: opts.page ?? 0, pdf, screen: [x, y], vp, native, toPdf: () => pdf }
 }
 
@@ -121,6 +121,16 @@ describe('lasso tool', () => {
     expect(t.state.selection).toEqual(['a', 'b'])
     t.h.onPointerDown!(ev([25, 25], { shift: true }))
     expect(t.state.selection).toEqual(['b'])
+  })
+
+  it('Ctrl+click and Alt+click add and remove like Shift+click', () => {
+    const t = setup([sq('a', 20, 20), sq('b', 50, 20)])
+    t.h.onPointerDown!(ev([25, 25], { ctrl: true }))
+    t.h.onPointerDown!(ev([55, 25], { alt: true }))
+    expect(t.state.selection).toEqual(['a', 'b'])
+    t.h.onPointerDown!(ev([25, 25], { ctrl: true }))
+    t.h.onPointerDown!(ev([55, 25], { alt: true }))
+    expect(t.state.selection).toEqual([])
   })
 
   it('dragging a selected annotation moves the whole selection as one undo step', () => {
