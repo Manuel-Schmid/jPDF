@@ -45,5 +45,6 @@ export function setBookmarks(host: BookmarkHost, changes: ReadonlyMap<number, bo
     undo: () => {
       host.bookmarks = before
     },
+    targets: () => [...changes.keys()].map((page) => ({ kind: 'page', page })),
   }
 }

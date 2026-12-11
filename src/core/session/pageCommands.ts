@@ -1,7 +1,7 @@
 import { frameSize, layoutLines, normalizeRotation } from '../geometry/textLayout'
 import type { PageBookmarks } from './bookmarks'
 import type { PageExplanations } from './explanations'
-import type { Command } from './history.svelte'
+import type { ChangeTarget, Command } from './history.svelte'
 import { newId, type Annotation, type Explanation, type Rect } from './model'
 import {
   insertEntry, remapForDelete, remapForInsert, removeEntry, rotateEntry, type PageEntry,
@@ -73,6 +73,17 @@ function pageCommand(
   }
 }
 
+/**
+ * `cmd` with undo/redo targets: the pages `pages(phase)` (indices after the
+ * step; one past the end, where a page was removed, is clamped when shown).
+ */
+function showing(cmd: Command, pages: (phase: 'undo' | 'redo') => number[]): Command {
+  return {
+    ...cmd,
+    targets: (phase) => [...new Set(pages(phase))].map((page): ChangeTarget => ({ kind: 'page', page })),
+  }
+}
+
 /** `list` with `items` inserted at `at`. */
 function spliced<T>(list: readonly T[], at: number, items: readonly T[]): T[] {
   const next = list.slice()
@@ -83,7 +94,7 @@ function spliced<T>(list: readonly T[], at: number, items: readonly T[]): T[] {
 /** Copy of a page after it, with independent copies (new ids) of its annotations. */
 export function duplicatePage(host: PageHost, i: number): Command {
   let copies: Annotation[] | null = null
-  return pageCommand(
+  return showing(pageCommand(
     'Duplicate page',
     host,
     (s, pages) => {
@@ -98,14 +109,14 @@ export function duplicatePage(host: PageHost, i: number): Command {
     },
     // The copy keeps the page's explanation and bookmark.
     (slots, fill) => spliced(slots, i + 1, [slots[i] ?? fill(0)]),
-  )
+  ), () => [i + 1])
 }
 
 /** Deletes page `i` and its annotations; null when it is the only page. */
 export function deletePage(host: PageHost, i: number): Command | null {
   if (host.pages.length <= 1) return null
   let removed: Annotation[] = []
-  return pageCommand(
+  return showing(pageCommand(
     'Delete page',
     host,
     (s, pages) => {
@@ -120,7 +131,7 @@ export function deletePage(host: PageHost, i: number): Command | null {
       removed.forEach((a) => s.add(a))
     },
     (slots) => slots.filter((_, k) => k !== i),
-  )
+  ), () => [i])
 }
 
 /** Inserts an empty page after page `after`. */
@@ -129,7 +140,7 @@ export function insertBlankPage(
   after: number,
   blank: { width: number; height: number; rotate: number },
 ): Command {
-  return pageCommand(
+  return showing(pageCommand(
     'Insert empty page',
     host,
     (s, pages) => {
@@ -139,7 +150,7 @@ export function insertBlankPage(
     (s) => s.remapPages((p) => remapForDelete(after + 1)(p) ?? p),
     // A new empty page has no explanation and no bookmark.
     (slots, fill) => spliced(slots, after + 1, [fill(0)]),
-  )
+  ), () => [after + 1])
 }
 
 /**
@@ -170,7 +181,7 @@ export function turnedRect(r: Rect, box?: Rect): Rect {
  * `pageBox` (the page's unrotated user-space box) when given.
  */
 export function rotatePage(host: PageHost, i: number, delta: number, fileRotation: number, pageBox?: Rect): Command {
-  return pageCommand(
+  return showing(pageCommand(
     'Rotate page',
     host,
     (s, pages) => {
@@ -179,7 +190,7 @@ export function rotatePage(host: PageHost, i: number, delta: number, fileRotatio
       return next
     },
     () => {},
-  )
+  ), () => [i])
 }
 
 /** Sorted, distinct, in-range page indices. */
@@ -199,7 +210,7 @@ export function duplicatePages(host: PageHost, indices: Iterable<number>): Comma
   const last = list[list.length - 1]
   const n = list.length
   let copies: Annotation[] | null = null
-  return pageCommand(
+  return showing(pageCommand(
     n === 1 ? 'Duplicate page' : 'Duplicate pages',
     host,
     (s, pages) => {
@@ -217,7 +228,7 @@ export function duplicatePages(host: PageHost, indices: Iterable<number>): Comma
       s.remapPages((p) => (p > last + n ? p - n : p))
     },
     (slots, fill) => spliced(slots, last + 1, list.map((i, k) => slots[i] ?? fill(k))),
-  )
+  ), (phase) => (phase === 'redo' ? list.map((_, k) => last + 1 + k) : list))
 }
 
 /** A page to paste: what it shows, its annotations (any page index) and its explanation (pasted pages are not bookmarked). */
@@ -237,7 +248,7 @@ export function pastePages(host: PageHost, after: number, pasted: readonly Paste
   if (n === 0 || !Number.isInteger(after) || after < -1 || after >= host.pages.length) return null
   const at = after + 1
   let copies: Annotation[] | null = null
-  return pageCommand(
+  return showing(pageCommand(
     n === 1 ? 'Paste page' : 'Paste pages',
     host,
     (s, pages) => {
@@ -254,7 +265,7 @@ export function pastePages(host: PageHost, after: number, pasted: readonly Paste
     },
     (slots, fill) => spliced(slots, at, pasted.map((_, k) => fill(k))),
     (k) => pasted[k].explanation,
-  )
+  ), () => pasted.map((_, k) => at + k))
 }
 
 /**
@@ -268,7 +279,7 @@ export function deletePages(host: PageHost, indices: Iterable<number>): Command 
   /** New index of each kept page (old index → new index). */
   const shift = (p: number) => p - list.filter((i) => i < p).length
   let removed: Annotation[] = []
-  return pageCommand(
+  return showing(pageCommand(
     list.length === 1 ? 'Delete page' : 'Delete pages',
     host,
     (s, pages) => {
@@ -289,7 +300,8 @@ export function deletePages(host: PageHost, indices: Iterable<number>): Command 
       removed.forEach((a) => s.add(a))
     },
     (slots) => slots.filter((_, k) => !gone.has(k)),
-  )
+    // Redone: where each page was removed (the page that took its place).
+  ), (phase) => (phase === 'redo' ? list.map(shift) : list))
 }
 
 /** One page to turn: its index, its file page's /Rotate and its unrotated user-space box. */
@@ -305,7 +317,7 @@ export interface PageTurn {
  */
 export function rotatePages(host: PageHost, turns: readonly PageTurn[], delta: number): Command | null {
   if (turns.length === 0) return null
-  return pageCommand(
+  return showing(pageCommand(
     turns.length === 1 ? 'Rotate page' : 'Rotate pages',
     host,
     (s, pages) => {
@@ -318,7 +330,7 @@ export function rotatePages(host: PageHost, turns: readonly PageTurn[], delta: n
       return next
     },
     () => {},
-  )
+  ), () => turns.map((t) => t.i))
 }
 
 /** Re-wraps the text boxes and turns the image rects of page `i` after it turned by `delta` to `rotation`. */
