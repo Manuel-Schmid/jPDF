@@ -12,8 +12,10 @@ import { cutMarkupCommands, markupFromSelection } from './textMarkup'
  * button, so the range is built from the caret positions under the press and
  * the pointer. While dragging, the range is tinted blue (a preview, not the
  * native selection); on release the tool's kind of markup is cut out of it.
- * A right click without a drag still opens the page menu. Mouse only: a pen's
- * side button (also button 2) erases with the regular eraser instead.
+ * A right click without a drag still opens the page menu. A pen's buttons
+ * (the side button is also button 2) are left to the overlay: they erase, or,
+ * when Settings says they unmark text (PenOnText), the overlay starts the
+ * same drag through `start` for a press on text.
  */
 
 export type TextMarkupKind = TextMarkupAnnotation['kind']
@@ -105,12 +107,23 @@ function swallowNextContextMenu() {
   window.addEventListener('contextmenu', swallow, true)
 }
 
+/** Unmark drags of a tool (see listenForUnmark). */
+export interface UnmarkListener {
+  /** Starts a drag for a pen button press on text (ToolHandler.startUnmark); false when none starts. */
+  start(e: PointerEvent): boolean
+  /** Detaches the listeners (and drops a drag in progress). */
+  stop(): void
+}
+
+/** Bit of PointerEvent.buttons for the pen's eraser end (see penButton). */
+const ERASER_END_BIT = 32
+
 /**
  * Right-button unmark drags while `kind()` is non-null (the markup the active
- * tool makes). The tint is previewed through ctx.pagePreviews, rebuilt at most
- * once per animation frame. Returns the detach function.
+ * tool makes), and pen-button ones started through `start`. The tint is
+ * previewed through ctx.pagePreviews, rebuilt at most once per animation frame.
  */
-export function listenForUnmark(ctx: ToolContext, kind: () => TextMarkupKind | null): () => void {
+export function listenForUnmark(ctx: ToolContext, kind: () => TextMarkupKind | null): UnmarkListener {
   let drag: {
     pointerId: number
     kind: TextMarkupKind
@@ -119,6 +132,10 @@ export function listenForUnmark(ctx: ToolContext, kind: () => TextMarkupKind | n
     moved: boolean
     anchor: Caret | null
     focus: Caret | null
+    /** The buttons bit that must stay down: the right (or pen side) button, or the pen's eraser end. */
+    held: number
+    /** Started with a pen button: a release without a drag opens no page menu either. */
+    pen: boolean
   } | null = null
   let frame: number | null = null
 
@@ -155,7 +172,11 @@ export function listenForUnmark(ctx: ToolContext, kind: () => TextMarkupKind | n
     if (!d) return
     if (frame !== null) cancelAnimationFrame(frame)
     frame = null
-    if (!d.moved) return
+    if (!d.moved) {
+      // A pen side-button tap would open the page menu, which a pen user never asked for.
+      if (d.pen && d.held === 2) swallowNextContextMenu()
+      return
+    }
     ctx.pagePreviews?.set([])
     swallowNextContextMenu()
     if (!commit || !d.anchor || !d.focus) return
@@ -165,20 +186,27 @@ export function listenForUnmark(ctx: ToolContext, kind: () => TextMarkupKind | n
     if (cmd) ctx.execute(cmd)
   }
 
-  function onPointerDown(e: PointerEvent) {
-    // A pen's side button erases instead (see penButtonAction in tools/rightClick.ts).
-    if (e.button !== 2 || e.pointerType === 'pen') return
+  /** Starts a drag at press `e` on text; false when the tool makes no markup now or `e` is not on text. */
+  function begin(e: PointerEvent, held: number, pen: boolean): boolean {
     const k = kind()
     const t = e.target
-    if (!k || !(t instanceof Node) || !inTextLayer(t)) return
+    if (!k || !(t instanceof Node) || !inTextLayer(t)) return false
     end(false)
-    drag = { pointerId: e.pointerId, kind: k, x: e.clientX, y: e.clientY, moved: false, anchor: caretAt(e.clientX, e.clientY), focus: null }
+    const anchor = caretAt(e.clientX, e.clientY)
+    drag = { pointerId: e.pointerId, kind: k, x: e.clientX, y: e.clientY, moved: false, anchor, focus: null, held, pen }
+    return true
+  }
+
+  function onPointerDown(e: PointerEvent) {
+    // A pen's buttons are the overlay's (see penButtonAction in tools/rightClick.ts).
+    if (e.button !== 2 || e.pointerType === 'pen') return
+    begin(e, 2, false)
   }
 
   function onPointerMove(e: PointerEvent) {
     if (!drag || e.pointerId !== drag.pointerId) return
-    // Right button released while another is still held: the drag ends here.
-    if ((e.buttons & 2) === 0) return end(true)
+    // Its button released while another is still held: the drag ends here.
+    if ((e.buttons & drag.held) === 0) return end(true)
     if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) <= DRAG_THRESHOLD_PX) return
     drag.moved = true
     const caret = caretAt(e.clientX, e.clientY)
@@ -200,11 +228,14 @@ export function listenForUnmark(ctx: ToolContext, kind: () => TextMarkupKind | n
   window.addEventListener('pointermove', onPointerMove)
   window.addEventListener('pointerup', onPointerUp)
   window.addEventListener('pointercancel', onPointerCancel)
-  return () => {
-    end(false)
-    window.removeEventListener('pointerdown', onPointerDown, true)
-    window.removeEventListener('pointermove', onPointerMove)
-    window.removeEventListener('pointerup', onPointerUp)
-    window.removeEventListener('pointercancel', onPointerCancel)
+  return {
+    start: (e) => begin(e, (e.buttons & ERASER_END_BIT) !== 0 || e.button === 5 ? ERASER_END_BIT : 2, true),
+    stop() {
+      end(false)
+      window.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('pointerup', onPointerUp)
+      window.removeEventListener('pointercancel', onPointerCancel)
+    },
   }
 }

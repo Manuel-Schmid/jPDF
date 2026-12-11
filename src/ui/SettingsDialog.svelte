@@ -7,7 +7,7 @@
     check(): void
   }
 
-  export type SettingsCategory = 'appearance' | 'files' | 'toolbar' | 'colours' | 'shortcuts' | 'ai' | 'updates'
+  export type SettingsCategory = 'appearance' | 'files' | 'toolbar' | 'pen' | 'colours' | 'shortcuts' | 'ai' | 'updates'
 
   // The category shown last, so reopening the dialog in the same session lands
   // where the user was. Not saved: a fresh start opens on Appearance.
@@ -19,6 +19,7 @@
   import FolderOpen from '@lucide/svelte/icons/folder-open'
   import Keyboard from '@lucide/svelte/icons/keyboard'
   import Palette from '@lucide/svelte/icons/palette'
+  import PenLine from '@lucide/svelte/icons/pen-line'
   import Sparkles from '@lucide/svelte/icons/sparkles'
   import SwatchBook from '@lucide/svelte/icons/swatch-book'
   import RefreshCw from '@lucide/svelte/icons/refresh-cw'
@@ -36,7 +37,7 @@
   import Modal from './Modal.svelte'
   import './settings.css'
   import Segmented from './Segmented.svelte'
-  import type { PenButtonAction } from '../tools/rightClick'
+  import type { PenButtonAction, PenOnText } from '../tools/rightClick'
 
   // App-wide preferences, grouped into categories (a list on the left, one
   // panel on the right). Each change applies at once and is saved by the store
@@ -56,6 +57,7 @@
     { id: 'appearance', label: 'Appearance', icon: Palette },
     { id: 'files', label: 'Files', icon: FolderOpen },
     { id: 'toolbar', label: 'Toolbar', icon: Wrench },
+    { id: 'pen', label: 'Pen and touch', icon: PenLine },
     { id: 'colours', label: 'Colours', icon: SwatchBook },
     { id: 'shortcuts', label: 'Shortcuts', icon: Keyboard },
     { id: 'ai', label: 'AI (Beta)', icon: Sparkles },
@@ -106,6 +108,11 @@
   ]
   const penSideButtonOptions: { value: PenButtonAction; label: string }[] = [{ value: 'auto', label: 'Auto' }, ...penEraserButtonOptions]
   const penEraserButton = $derived(store.data.preferences.penEraserButton === 'auto' ? 'eraser' : store.data.preferences.penEraserButton)
+  // What an erasing pen button does with the marker (text mode), underline and strike-out.
+  const penOnTextOptions: { value: PenOnText; label: string }[] = [
+    { value: 'erase', label: 'Erase marks' },
+    { value: 'unmark', label: 'Unmark text' },
+  ]
 
   /** The preset the toolbar is exactly (unchanged since it was applied), if any. */
   const current = $derived(TOOL_PRESETS.find((p) => matchesPreset(store.data.toolbar, p))?.id)
@@ -284,7 +291,23 @@
           </button>
         </div>
       {:else if category === 'toolbar'}
-        <h4 class="settings-heading">Pen and touch</h4>
+        <h4 class="settings-heading" id="presets-label">Tool presets</h4>
+        <p class="settings-heading-hint">Applying a preset replaces your toolbar. The notification lets you undo it.</p>
+        <div class="presets" role="group" aria-labelledby="presets-label">
+          {#each TOOL_PRESETS as p (p.id)}
+            <button type="button" class="preset" aria-pressed={p.id === current} onclick={() => apply(p)}>
+              <span class="name">{p.name}</span>
+              <span class="count">{p.toolbar.length} tools</span>
+              <!-- At the end, so the names line up with the labels above whether or not one is marked. -->
+              <span class="mark" aria-hidden="true">
+                {#if p.id === current}<Check size={16} />{/if}
+              </span>
+              <span class="description">{p.description}</span>
+            </button>
+          {/each}
+        </div>
+        <ToolbarCode {store} />
+      {:else if category === 'pen'}
         <div class="setting">
           <div class="setting-text">
             <span class="setting-label">Draw with finger</span>
@@ -321,22 +344,21 @@
             onchange={(v) => store.setPreference('penEraserButton', v)}
           />
         </div>
-        <h4 class="settings-heading" id="presets-label">Tool presets</h4>
-        <p class="settings-heading-hint">Applying a preset replaces your toolbar. The notification lets you undo it.</p>
-        <div class="presets" role="group" aria-labelledby="presets-label">
-          {#each TOOL_PRESETS as p (p.id)}
-            <button type="button" class="preset" aria-pressed={p.id === current} onclick={() => apply(p)}>
-              <span class="name">{p.name}</span>
-              <span class="count">{p.toolbar.length} tools</span>
-              <!-- At the end, so the names line up with the labels above whether or not one is marked. -->
-              <span class="mark" aria-hidden="true">
-                {#if p.id === current}<Check size={16} />{/if}
-              </span>
-              <span class="description">{p.description}</span>
-            </button>
-          {/each}
+        <div class="setting">
+          <div class="setting-text">
+            <span class="setting-label">Eraser on text</span>
+            <span class="setting-hint">
+              What a pen button set to erase does with the marker, underline and strike-out. Unmark text works like a right-click drag
+              with the mouse.
+            </span>
+          </div>
+          <Segmented
+            label="Eraser on text"
+            options={penOnTextOptions}
+            value={store.data.preferences.penOnText}
+            onchange={(v) => store.setPreference('penOnText', v)}
+          />
         </div>
-        <ToolbarCode {store} />
       {:else if category === 'colours'}
         <p class="settings-intro">The preset colours in the tool options. Click a colour to change it.</p>
         {#each palettes as p (p.key)}
