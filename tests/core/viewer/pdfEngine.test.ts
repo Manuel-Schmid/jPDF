@@ -30,7 +30,7 @@ const { loadPdf, warmUpPdfWorker } = await import('../../../src/core/viewer/pdfE
 
 function stubDocument() {
   mocks.getDocument.mockImplementation(() => ({
-    promise: Promise.resolve({ numPages: 3 }),
+    promise: Promise.resolve({ numPages: 3, fingerprints: ['f1', null] }),
     destroy: vi.fn(),
   }))
 }
@@ -51,6 +51,7 @@ describe('warmUpPdfWorker', () => {
     stubDocument()
     const doc = await loadPdf(new ArrayBuffer(8))
     expect(doc.numPages).toBe(3)
+    expect(doc.fingerprint).toBe('f1')
     const used = mocks.getDocument.mock.calls.at(-1)![0].worker
     expect(used).not.toBe(failed)
     expect(used.destroyed).toBe(false)

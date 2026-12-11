@@ -29,12 +29,20 @@ type ViewStore = Pick<SettingsStore, 'data' | 'rememberView' | 'viewFor'>
 export function rememberView(store: ViewStore, s: DocumentSession): void {
   if (s.untitled || store.data.preferences.reopenAt !== 'last') return
   const view = s.currentView()
-  if (view) store.rememberView({ path: s.path, ...view })
+  if (view) store.rememberView({ path: s.path, fingerprint: s.doc.fingerprint, ...view })
 }
 
-/** On open: makes the document's first display restore where it was left, if remembered. */
-export function restoreView(store: ViewStore, s: DocumentSession): void {
+/**
+ * On open: makes the document's first display restore where it was left, if
+ * remembered, also when the file was moved or renamed since (`exists` checks
+ * where it was: see SettingsStore.viewFor).
+ */
+export async function restoreView(
+  store: ViewStore,
+  s: DocumentSession,
+  exists: (path: string) => Promise<boolean>,
+): Promise<void> {
   if (s.untitled || store.data.preferences.reopenAt !== 'last') return
-  const view = store.viewFor(s.path)
+  const view = await store.viewFor(s.path, s.doc.fingerprint, exists)
   if (view) s.initialView = { page: view.page, offset: view.offset, scale: view.scale }
 }

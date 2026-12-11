@@ -442,6 +442,19 @@ pub fn form_pdf(name: &str) -> Vec<u8> {
     }))
 }
 
+/// Three pages and a trailer `/ID` (two different halves, as after an edit).
+pub fn pdf_with_id() -> Vec<u8> {
+    save(build(3, |doc, _| {
+        doc.trailer.set(
+            "ID",
+            vec![
+                Object::String(vec![0xab; 16], lopdf::StringFormat::Hexadecimal),
+                Object::String(vec![0xcd; 16], lopdf::StringFormat::Hexadecimal),
+            ],
+        );
+    }))
+}
+
 /// A document whose trailer carries an `/Encrypt` dictionary that the empty
 /// password does not open.
 pub fn encrypted_pdf() -> Vec<u8> {
@@ -480,6 +493,7 @@ fn fixtures_load() {
         xref_stream_pdf(),
         nested_pages_pdf(),
         inherited_cropbox_pdf(),
+        pdf_with_id(),
     ] {
         Document::load_mem(&bytes).unwrap();
     }

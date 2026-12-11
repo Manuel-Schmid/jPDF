@@ -37,6 +37,9 @@ const ALL_TOOLS: ToolDefinition[] = [
   selectTool, lassoTool, penTool, eraserTool, markerTool, underlineTool, strikeoutTool, textTool, shapeTool,
 ] as ToolDefinition[]
 
+/** No file exists anywhere (for viewFor). */
+const gone = async () => false
+
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
 
@@ -180,13 +183,28 @@ describe('SettingsStore', () => {
     await store.load()
     expect(store.data.views).toEqual([])
     store.rememberView({ path: 'C:\\Docs\\Lecture.pdf', page: 12, offset: 0.4, scale: 1.25 })
-    expect(store.viewFor('c:\\docs\\lecture.PDF')).toEqual({ path: 'C:\\Docs\\Lecture.pdf', page: 12, offset: 0.4, scale: 1.25 })
-    expect(store.viewFor('C:\\Docs\\Other.pdf')).toBeUndefined()
+    expect(await store.viewFor('c:\\docs\\lecture.PDF', undefined, gone)).toEqual({ path: 'C:\\Docs\\Lecture.pdf', page: 12, offset: 0.4, scale: 1.25 })
+    expect(await store.viewFor('C:\\Docs\\Other.pdf', undefined, gone)).toBeUndefined()
     await store.flush()
     const saved = save.mock.calls[0][0] as Settings
     const reloaded = make(saved).store
     await reloaded.load()
-    expect(reloaded.viewFor('C:\\Docs\\Lecture.pdf')?.page).toBe(12)
+    expect((await reloaded.viewFor('C:\\Docs\\Lecture.pdf', undefined, gone))?.page).toBe(12)
+  })
+
+  it('viewFor finds a moved file by its fingerprint and saves its entry under the new path', async () => {
+    const { store, save } = make(null)
+    await store.load()
+    store.rememberView({ path: 'C:\\Old\\a.pdf', fingerprint: 'f1', page: 5, offset: 0, scale: 1 })
+    store.rememberView({ path: 'C:\\b.pdf', fingerprint: 'f2', page: 2, offset: 0, scale: 1 })
+    await store.flush()
+    expect((await store.viewFor('D:\\New\\a.pdf', 'f1', gone))?.page).toBe(5)
+    expect(store.data.views.map((v) => v.path)).toEqual(['C:\\b.pdf', 'D:\\New\\a.pdf'])
+    await vi.advanceTimersByTimeAsync(500)
+    expect((save.mock.calls.at(-1)![0] as Settings).views.map((v) => v.path)).toEqual(['C:\\b.pdf', 'D:\\New\\a.pdf'])
+    // A copy whose original is still there starts fresh and changes nothing.
+    expect(await store.viewFor('D:\\b (1).pdf', 'f2', async () => true)).toBeUndefined()
+    expect(store.data.views.map((v) => v.path)).toEqual(['C:\\b.pdf', 'D:\\New\\a.pdf'])
   })
 
   it('addRecentFile, removeRecentFile and clearRecentFiles keep the list and save it', async () => {
