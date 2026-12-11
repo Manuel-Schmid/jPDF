@@ -1,6 +1,6 @@
 import { SIDEBAR_WIDTH } from '../viewer/thumbnailList'
 import { TEXT_SIZE } from '../viewer/explanationLayout'
-import { DEFAULT_PEN_BUTTONS, PEN_BUTTON_ACTIONS } from '../../tools/rightClick'
+import { DEFAULT_PEN_BUTTONS, PEN_BUTTON_ACTIONS, PEN_ON_TEXT } from '../../tools/rightClick'
 import type { RGB } from '../session/model'
 import { PEN_PRESETS } from '../../tools/pen/settings'
 import { MARKER_PRESETS } from '../../tools/marker/settings'
@@ -114,12 +114,14 @@ export const PREFERENCES = {
   thumbnailWidth: between(SIDEBAR_WIDTH.min, SIDEBAR_WIDTH.max, SIDEBAR_WIDTH.initial),
   /** Look for a new version on GitHub a few seconds after startup (Settings → Updates). */
   checkUpdates: flag(true),
-  /** Whether one finger on a touchscreen draws with the active tool instead of scrolling (Settings → Toolbar). */
+  /** Whether one finger on a touchscreen draws with the active tool instead of scrolling (Settings → Pen and touch). */
   drawWithFinger: flag(false),
-  /** What holding the pen's side (barrel) button does (Settings → Toolbar; see PenButtonAction). */
+  /** What holding the pen's side (barrel) button does (Settings → Pen and touch; see PenButtonAction). */
   penSideButton: oneOf(PEN_BUTTON_ACTIONS, DEFAULT_PEN_BUTTONS.side),
-  /** What the pen's eraser end, or a second button reported as one, does (Settings → Toolbar). */
+  /** What the pen's eraser end, or a second button reported as one, does (Settings → Pen and touch). */
   penEraserButton: oneOf(PEN_BUTTON_ACTIONS, DEFAULT_PEN_BUTTONS.end),
+  /** What an erasing pen button does with a text-selecting tool: erase marks or unmark text (Settings → Pen and touch; see PenOnText). */
+  penOnText: oneOf(PEN_ON_TEXT, 'erase'),
   /** Page explanations through a local AI CLI or any AI chat (Settings → AI); off until the user turns it on. */
   aiEnabled: flag(false),
   /** Who writes them: Claude Code, Codex, or any AI chat by copy & paste ('chat'). */

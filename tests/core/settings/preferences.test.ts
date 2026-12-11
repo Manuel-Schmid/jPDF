@@ -6,7 +6,7 @@ import { MARKER_PRESETS } from '../../../src/tools/marker/settings'
 const AI = { aiEnabled: false, aiCli: 'claude', aiChatName: '', aiChatAttach: true, aiClaudeModel: 'opus', aiClaudeEffort: 'medium', aiCodexModel: '', aiCodexEffort: 'medium', aiPictures: 'useful', aiClaudePath: '', aiCodexPath: '', aiClaudeToken: '' }
 /** The palettes' built-in colours (Settings → Colours). */
 const COLOURS = { penPalette: PEN_PRESETS, markerPalette: MARKER_PRESETS, markerLook: 'highlighter' }
-const PEN = { penSideButton: 'lasso', penEraserButton: 'eraser' }
+const PEN = { penSideButton: 'lasso', penEraserButton: 'eraser', penOnText: 'erase' }
 const KEYS = { shortcutOverrides: {} }
 /** One text size for every explanation field. */
 const EXPLAIN = { explanationTextSize: 13 }
@@ -129,6 +129,12 @@ describe('pen button preferences', () => {
     for (const bad of ['pan', 2, null]) {
       expect(readPreferences({ penSideButton: bad, penEraserButton: bad })).toMatchObject(PEN)
     }
+  })
+
+  it('eraser on text: erase by default, unmark kept, anything else falls back', () => {
+    expect(readPreferences({}).penOnText).toBe('erase')
+    expect(readPreferences({ penOnText: 'unmark' }).penOnText).toBe('unmark')
+    expect(readPreferences({ penOnText: 'cut' }).penOnText).toBe('erase')
   })
 })
 

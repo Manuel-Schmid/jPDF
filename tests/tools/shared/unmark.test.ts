@@ -100,8 +100,9 @@ function setup(kind: () => TextMarkupKind | null, existing: Annotation[]) {
     pagePreviews: { set: (list: readonly Annotation[]) => previews.push([...list]) },
     session: { store },
   } as unknown as ToolContext
-  cleanup.push(listenForUnmark(ctx, kind))
-  return { store, executed, previews }
+  const listener = listenForUnmark(ctx, kind)
+  cleanup.push(listener.stop)
+  return { store, executed, previews, listener }
 }
 
 const base = { page: 0, sourceRef: null, modifiedAt: 'old', author: 'A' }
@@ -186,6 +187,52 @@ describe('right-button unmark drag', () => {
     up(80, 105)
     expect(previews).toHaveLength(0)
     expect(executed).toHaveLength(0)
+  })
+
+  /** A pen press: the side button (2) or the eraser end (5, buttons bit 32). */
+  const penDown = (target: Element, x: number, button: 2 | 5) => {
+    const e = new MouseEvent('pointerdown', { clientX: x, clientY: 105, button, buttons: button === 5 ? 32 : 2, bubbles: true, cancelable: true })
+    Object.defineProperty(e, 'pointerType', { value: 'pen' })
+    target.dispatchEvent(e)
+    return e as unknown as PointerEvent
+  }
+
+  it('a pen drag started through start (Eraser on text: unmark) cuts the text out, with the eraser end', () => {
+    const el = layer(0, spans)
+    const span = el.firstElementChild!
+    const { store, executed, listener } = setup(() => 'underline', [underline('u', [quad(0, 110, 100, 110)])])
+    expect(listener.start(penDown(span, 20, 5))).toBe(true)
+    move(50, 105, 32)
+    up(50, 105)
+    expect(executed).toHaveLength(1)
+    expect((store.get('u') as TextLineAnnotation).quads).toEqual([quad(0, 20, 100, 110)])
+  })
+
+  it('a pen drag ends when its button is let go, and a side-button tap opens no page menu', () => {
+    const el = layer(0, spans)
+    const span = el.firstElementChild!
+    const { executed, listener } = setup(() => 'underline', [underline('u', [quad(0, 110, 100, 110)])])
+    // The eraser end let go while the tip still touches: the drag ends there.
+    listener.start(penDown(span, 20, 5))
+    move(50, 105, 32)
+    move(80, 105, 1)
+    expect(executed).toHaveLength(1)
+    // A side-button tap without a drag: nothing changes and no menu opens.
+    listener.start(penDown(span, 20, 2))
+    up(20, 105)
+    expect(executed).toHaveLength(1)
+    expect(contextMenu(span)).toBe(false)
+  })
+
+  it('start refuses presses off text and tools that make no markup now', () => {
+    const el = layer(0, spans)
+    const other = document.createElement('div')
+    document.body.append(other)
+    let kind: TextMarkupKind | null = 'underline'
+    const { listener } = setup(() => kind, [])
+    expect(listener.start(penDown(other, 20, 5))).toBe(false)
+    kind = null
+    expect(listener.start(penDown(el.firstElementChild!, 20, 5))).toBe(false)
   })
 
   it("unmarks only the active tool's kind", () => {

@@ -32,8 +32,8 @@ export function createMarkerHandler(ctx: ToolContext, settings: () => MarkerSett
     const hit = t instanceof Node ? textLayerFor(t) : null
     return hit ? textReach(hit[0], hit[1], e.native.clientX, e.native.clientY) : 'none'
   }
-  // Text mode: a right-button drag unmarks highlights (freehand mode erases instead).
-  const stopUnmark = listenForUnmark(ctx, () => (settings().mode === 'text' ? 'highlight' : null))
+  // Text mode: a right-button drag (or a pen button, see PenOnText) unmarks highlights (freehand mode erases instead).
+  const unmark = listenForUnmark(ctx, () => (settings().mode === 'text' ? 'highlight' : null))
   let active: ToolHandler | null = null
   const smart = () => {
     const s = settings()
@@ -57,6 +57,7 @@ export function createMarkerHandler(ctx: ToolContext, settings: () => MarkerSett
   }
 
   return {
+    startUnmark: (e) => unmark.start(e),
     textSelection() {
       // Not drawn: the highlights are previewed instead (see textMode.ts).
       return settings().mode === 'text' ? { color: null } : null
@@ -95,7 +96,7 @@ export function createMarkerHandler(ctx: ToolContext, settings: () => MarkerSett
     },
     onDeactivate() {
       stopTextSelection()
-      stopUnmark()
+      unmark.stop()
       const h = active
       active = null
       h?.onDeactivate?.()

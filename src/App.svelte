@@ -93,7 +93,7 @@
       afterUse: () => afterToolUse(activeTool.current, settings),
       exit: () => activateSelectTool(settings),
     },
-    // Hold-to-lasso with a pen button mapped to it (Settings → Toolbar).
+    // Hold-to-lasso with a pen button mapped to it (Settings → Pen and touch).
     createLassoHandler,
   )
 
