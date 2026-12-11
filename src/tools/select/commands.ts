@@ -12,6 +12,7 @@ import type { DocumentSession } from '../../core/session/session.svelte'
 import type { SessionToolState } from '../../core/session/toolState.svelte'
 import { toasts } from '../../ui/toasts.svelte'
 import { layoutFreeText } from '../text/editing'
+import { steppedFontSize } from '../text/settings'
 
 export interface SelectionTarget {
   session: DocumentSession
@@ -73,8 +74,9 @@ export function duplicatesOf(list: Annotation[], modifiedAt = new Date().toISOSt
  * the selection), edit.flatten (burns the selection into the page on the
  * next save), the z-order commands (Z_ORDER_COMMANDS: Ctrl+[ / Ctrl+], with
  * Shift to the bottom / top; each off while it would move nothing),
- * edit.deselect (Escape) and text.bold / text.italic (Ctrl+B / Ctrl+I, the
- * selected text boxes). All but deselect are off while a
+ * edit.deselect (Escape), text.bold / text.italic (Ctrl+B / Ctrl+I) and
+ * text.smaller / text.bigger (FONT_SIZE_COMMANDS), on the selected text
+ * boxes. All but deselect are off while a
  * text box is edited; all are off without a selection, so the keys pass
  * through then. Each change is one undo step.
  */
@@ -157,6 +159,19 @@ export function registerSelectionCommands(
       }),
       bindShortcut(keybindings, id),
     ]),
+    ...FONT_SIZE_COMMANDS.flatMap(({ id, direction, title }) => [
+      commands.register({
+        id,
+        title,
+        enabled: () => steppedFontSizes(selectedTextBoxes(active()), direction).length > 0,
+        run: () => {
+          const t = active()
+          const boxes = steppedFontSizes(selectedTextBoxes(t), direction)
+          if (t && boxes.length > 0) return editAnnotations(t.session, boxes)
+        },
+      }),
+      bindShortcut(keybindings, id),
+    ]),
   ]
   return () => disposers.forEach((d) => d())
 }
@@ -171,6 +186,27 @@ export const TEXT_STYLE_COMMANDS: readonly { id: string; style: 'bold' | 'italic
   { id: 'text.bold', style: 'bold', title: 'Bold' },
   { id: 'text.italic', style: 'italic', title: 'Italic' },
 ]
+
+/**
+ * The font size of the selected text boxes one point smaller or bigger, as
+ * the smaller / bigger buttons of the Style card do. Off (so the keys pass through)
+ * while no selected box can go further.
+ */
+export const FONT_SIZE_COMMANDS: readonly { id: string; direction: -1 | 1; title: string }[] = [
+  { id: 'text.smaller', direction: -1, title: 'Smaller font' },
+  { id: 'text.bigger', direction: 1, title: 'Bigger font' },
+]
+
+/**
+ * `boxes` each one step smaller or bigger (steppedFontSize), each keeping
+ * its own size; a box already at the limit is left out.
+ */
+export function steppedFontSizes(boxes: readonly FreeTextAnnotation[], direction: -1 | 1): FreeTextAnnotation[] {
+  return boxes.flatMap((a) => {
+    const fontSize = steppedFontSize(a.fontSize, direction)
+    return fontSize === a.fontSize ? [] : [{ ...a, fontSize }]
+  })
+}
 
 /** The selected text boxes (other selected annotations are left alone); none while a box is edited. */
 function selectedTextBoxes(t: SelectionTarget | null): FreeTextAnnotation[] {

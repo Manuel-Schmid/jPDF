@@ -10,8 +10,10 @@ import { AnnotationStore } from '../../../src/core/session/store.svelte'
 import { toasts } from '../../../src/ui/toasts.svelte'
 import '../../../src/annotations'
 import {
-  DUPLICATE_OFFSET, duplicatesOf, editAnnotations, editSelected, registerSelectionCommands, toggledStyle,
+  DUPLICATE_OFFSET, duplicatesOf, editAnnotations, editSelected, registerSelectionCommands, steppedFontSizes,
+  toggledStyle,
 } from '../../../src/tools/select/commands'
+import { FONT_SIZE_MAX, FONT_SIZE_MIN } from '../../../src/tools/text/settings'
 import { boxHeight, layoutLines, measureHelvetica } from '../../../src/core/geometry/textLayout'
 
 const key = (init: KeyboardEventInit) => new KeyboardEvent('keydown', init)
@@ -400,6 +402,50 @@ describe('text style commands', () => {
   it('toggledStyle: on unless all are on', () => {
     expect(toggledStyle([tb('a'), tb('b', { italic: true })], 'italic').map((a) => a.italic)).toEqual([true, true])
     expect(toggledStyle([tb('a', { bold: true })], 'bold').map((a) => a.bold)).toEqual([false])
+  })
+
+  it('Ctrl+Shift+> makes each selected text box one point bigger (re-laid out) as one undo step', async () => {
+    const t = setup(tb('a'), tb('b', { fontSize: 14 }), hl)
+    t.state.selection = ['a', 'b', 'h']
+    expect(t.keys.handle(key({ key: '>', ctrlKey: true, shiftKey: true }))).toBe(true)
+    await settle()
+    expect(got(t, 'a').fontSize).toBe(11)
+    expect(got(t, 'a').lines).toEqual(['bold', 'words'])
+    expect(got(t, 'b').fontSize).toBe(15)
+    expect(t.store.get('h')).toEqual(hl)
+    t.history.undo()
+    expect([got(t, 'a').fontSize, got(t, 'b').fontSize]).toEqual([10, 14])
+  })
+
+  it('Ctrl+Shift+< and Ctrl+< make it smaller, down to the minimum', async () => {
+    const t = setup(tb('a', { fontSize: FONT_SIZE_MIN + 1 }))
+    t.state.selection = ['a']
+    expect(t.keys.handle(key({ key: '<', ctrlKey: true }))).toBe(true)
+    await settle()
+    expect(got(t, 'a').fontSize).toBe(FONT_SIZE_MIN)
+    // At the limit the command is off, so the key passes through.
+    expect(t.cmds.canExecute('text.smaller')).toBe(false)
+    expect(t.keys.handle(key({ key: '<', ctrlKey: true, shiftKey: true }))).toBe(false)
+    expect(t.cmds.canExecute('text.bigger')).toBe(true)
+  })
+
+  it('the size steps are off without a selected text box or while one is edited', () => {
+    const t = setup(tb('a'), hl)
+    t.state.selection = ['h']
+    expect(t.cmds.canExecute('text.bigger')).toBe(false)
+    t.state.selection = ['a']
+    t.state.textEdit = {} as TextEdit
+    expect(t.cmds.canExecute('text.bigger')).toBe(false)
+  })
+
+  it('steppedFontSizes leaves out boxes already at the limit', () => {
+    const out = steppedFontSizes([tb('a', { fontSize: FONT_SIZE_MAX }), tb('b')], 1)
+    expect(out.map((a) => [a.id, a.fontSize])).toEqual([['b', 11]])
+  })
+
+  it('steppedFontSizes never makes a box above the maximum smaller when asked for bigger', () => {
+    expect(steppedFontSizes([tb('a', { fontSize: 100 })], 1)).toEqual([])
+    expect(steppedFontSizes([tb('a', { fontSize: 100 })], -1).map((a) => a.fontSize)).toEqual([99])
   })
 })
 
