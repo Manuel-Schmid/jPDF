@@ -232,3 +232,18 @@ fn blank_page_does_not_inherit_a_crop_box() {
     let pages: Vec<ObjectId> = doc.page_iter().collect();
     assert_eq!(nums(page(&doc, pages[1]).get(b"CropBox").unwrap()), [0.0, 0.0, 300.0, 500.0]);
 }
+
+/// The app finds a moved file's remembered state by pdf.js's fingerprint,
+/// the first half of `/ID`: every save, with or without a page plan, keeps it.
+#[test]
+fn saves_keep_the_trailer_id() {
+    let orig = fixtures::pdf_with_id();
+    let id = Document::load_mem(&orig).unwrap().trailer.get(b"ID").unwrap().clone();
+    let (plain, _) = write_incremental(&orig, &[ink("a", 0)], &[]).unwrap();
+    let plan = [source(2, 90), source(0, 0), PageSpec::Blank { width: 300.0, height: 500.0, rotate: 0 }];
+    let (planned, _) = with_pages(&orig, &[ink("b", 1)], &plan).unwrap();
+    for bytes in [plain, planned] {
+        let saved = Document::load_mem(&bytes).unwrap();
+        assert_eq!(saved.trailer.get(b"ID").unwrap(), &id);
+    }
+}

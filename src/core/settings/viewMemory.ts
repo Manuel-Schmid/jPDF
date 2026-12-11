@@ -1,3 +1,5 @@
+import { type FileEntry, readFingerprint, sameFile } from './fileMemory'
+
 /** How a document was last shown: enough to reopen it at the same place. */
 export interface DocumentView {
   /** 1-based page the viewer was on (the status bar's page). */
@@ -11,10 +13,8 @@ export interface DocumentView {
   scale: number
 }
 
-/** A file's last view, saved under `views` in settings.json. */
-export interface RememberedView extends DocumentView {
-  path: string
-}
+/** A file's last view, saved under `views` in settings.json (found again after a move: fileMemory.ts). */
+export interface RememberedView extends DocumentView, FileEntry {}
 
 /** How many files keep their view; the least recently closed ones drop out. */
 export const MAX_REMEMBERED_VIEWS = 50
@@ -28,10 +28,11 @@ export function readView(v: unknown): RememberedView | null {
   if (typeof o.path !== 'string' || o.path === '') return null
   if (!Number.isInteger(o.page) || (o.page as number) < 1) return null
   if (!isNum(o.offset) || !isNum(o.scale) || o.scale <= 0) return null
-  return { path: o.path, page: o.page as number, offset: o.offset, scale: o.scale }
+  const view: RememberedView = { path: o.path, page: o.page as number, offset: o.offset, scale: o.scale }
+  const fingerprint = readFingerprint(o.fingerprint)
+  if (fingerprint) view.fingerprint = fingerprint
+  return view
 }
-
-const sameFile = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 /** The stored list (most recent first), without malformed or duplicate entries, at most MAX_REMEMBERED_VIEWS. */
 export function readViews(stored: unknown): RememberedView[] {
@@ -48,9 +49,4 @@ export function readViews(stored: unknown): RememberedView[] {
 /** The list with `view` first, replacing an older entry for the same file (paths compare case-insensitively, like Windows). */
 export function withView(list: RememberedView[], view: RememberedView): RememberedView[] {
   return [view, ...list.filter((v) => !sameFile(v.path, view.path))].slice(0, MAX_REMEMBERED_VIEWS)
-}
-
-/** The remembered view of the file at `path`, if any. */
-export function findView(list: RememberedView[], path: string): RememberedView | undefined {
-  return list.find((v) => sameFile(v.path, path))
 }

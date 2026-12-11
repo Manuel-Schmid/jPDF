@@ -3,7 +3,8 @@ import { toolRegistry, type ToolRegistry } from '../registry/tools'
 import { defaultPreferences, readPreferences, type Preferences } from './preferences'
 import type { RGB } from '../session/model'
 import { TOOL_PRESETS, presetSettings, type ToolPreset } from './toolPresets'
-import { findView, readViews, withView, type RememberedView } from './viewMemory'
+import { findFileEntry, withMovedEntry } from './fileMemory'
+import { readViews, withView, type RememberedView } from './viewMemory'
 import { readOpenTabs, type OpenTabs } from './openTabs'
 import { readRecentFiles, withRecentFile, withoutRecentFile, type RecentFile } from './recentFiles'
 
@@ -404,9 +405,23 @@ export class SettingsStore {
     this.scheduleSave()
   }
 
-  /** Where the file at `path` was left when it was last closed, if remembered. */
-  viewFor(path: string): RememberedView | undefined {
-    return findView(this.data.views, path)
+  /**
+   * Where the file at `path` was left when it was last closed, if
+   * remembered. A file moved or renamed since is found by its `fingerprint`
+   * (fileMemory.ts; `exists` checks a stored path), and its entry moves to
+   * `path`.
+   */
+  async viewFor(
+    path: string,
+    fingerprint: string | undefined,
+    exists: (path: string) => Promise<boolean>,
+  ): Promise<RememberedView | undefined> {
+    const found = await findFileEntry(this.data.views, path, fingerprint, exists)
+    if (found?.movedFrom !== undefined) {
+      this.data.views = withMovedEntry(this.data.views, found.movedFrom, path)
+      this.scheduleSave()
+    }
+    return found?.entry
   }
 
   /** Records the tabs to reopen at the next start (on quit; `flush` writes it), or null for none. */

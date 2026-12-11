@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_REMEMBERED_VIEWS, findView, readViews, withView, type RememberedView } from '../../../src/core/settings/viewMemory'
+import { MAX_REMEMBERED_VIEWS, readViews, withView, type RememberedView } from '../../../src/core/settings/viewMemory'
 
 const view = (path: string, page = 1): RememberedView => ({ path, page, offset: 0.1, scale: 1.5 })
 
@@ -25,6 +25,11 @@ describe('viewMemory', () => {
     expect(readViews(many)).toHaveLength(MAX_REMEMBERED_VIEWS)
   })
 
+  it('readViews keeps a fingerprint and drops a malformed one', () => {
+    const marked = { ...view('C:\\a.pdf'), fingerprint: 'f1' }
+    expect(readViews([marked, { ...view('C:\\b.pdf'), fingerprint: 3 }])).toEqual([marked, view('C:\\b.pdf')])
+  })
+
   it('withView puts the view first and replaces the same file case-insensitively', () => {
     const list = [view('C:\\a.pdf', 1), view('C:\\b.pdf', 2)]
     expect(withView(list, view('c:\\B.PDF', 7))).toEqual([view('c:\\B.PDF', 7), view('C:\\a.pdf', 1)])
@@ -36,7 +41,7 @@ describe('viewMemory', () => {
     for (let i = 0; i < MAX_REMEMBERED_VIEWS + 1; i++) list = withView(list, view(`C:\\${i}.pdf`))
     expect(list).toHaveLength(MAX_REMEMBERED_VIEWS)
     expect(list[0].path).toBe(`C:\\${MAX_REMEMBERED_VIEWS}.pdf`)
-    expect(findView(list, 'C:\\0.pdf')).toBeUndefined()
-    expect(findView(list, 'c:\\1.PDF')?.path).toBe('C:\\1.pdf')
+    expect(list.some((v) => v.path === 'C:\\0.pdf')).toBe(false)
+    expect(list.at(-1)?.path).toBe('C:\\1.pdf')
   })
 })

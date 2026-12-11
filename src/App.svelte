@@ -10,7 +10,7 @@
   import { chatDialog } from './ai/chatRequest.svelte'
   import RestorePrompt, { askToRestore } from './app/RestorePrompt.svelte'
   import { recovery, restoreRecovered, trackPointerDown } from './app/recovery.svelte'
-  import { createBlankPdf, deleteRecovery, fileStamp, listRecovery, readRecoveryImage, removeBlankPdf } from './core/ipc/api'
+  import { createBlankPdf, deleteRecovery, fileStamp, listRecovery, pathExists, readRecoveryImage, removeBlankPdf } from './core/ipc/api'
   import { registerPrintCommands } from './app/printFlow'
   import { confirmCloseAll, registerSaveCommands } from './app/saveFlow'
   import { commands } from './core/registry/commands'
@@ -482,7 +482,7 @@
       if (existing) tabs.activeId = existing.id
       else {
         const [s] = await Promise.all([DocumentSession.open(path), settingsReady])
-        restoreView(settings, s)
+        await restoreView(settings, s, pathExists)
         tabs.add(s)
       }
       // After the load, which would replace the list.

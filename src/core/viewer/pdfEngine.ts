@@ -48,6 +48,12 @@ export function warmUpPdfWorker(): void {
 
 export interface PdfDoc {
   numPages: number
+  /**
+   * pdf.js's fingerprint of the file: its permanent /ID, or a hash of its
+   * first bytes without one. Saving keeps it, so it finds a moved file's
+   * remembered state again (core/settings/fileMemory.ts). Undefined if pdf.js has none.
+   */
+  readonly fingerprint: string | undefined
   /** True once destroy() was called; renders failing afterwards are expected. */
   readonly destroyed: boolean
   /** `i` is the 1-based page number. */
@@ -69,11 +75,15 @@ export interface PdfDoc {
 
 class PdfJsDoc implements PdfDoc {
   destroyed = false
+  // Read once: it is still asked for after destroy(), when the tab closes.
+  readonly fingerprint: string | undefined
 
   constructor(
     private readonly task: PDFDocumentLoadingTask,
     private readonly proxy: PDFDocumentProxy,
-  ) {}
+  ) {
+    this.fingerprint = proxy.fingerprints[0] ?? undefined
+  }
 
   get numPages(): number {
     return this.proxy.numPages
