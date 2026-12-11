@@ -4,7 +4,7 @@ import { annotationKinds } from '../../core/registry/annotationKinds'
 import { hitAnnotations } from '../../core/geometry/hit'
 import { frameOrigin, minBoxWidth, normalizeRotation } from '../../core/geometry/textLayout'
 import { updateAnnotation, updateAnnotations } from '../../core/session/commands'
-import { shiftedMarkup, withLinkedMarkup, withMovedMarkup, withUnlinkedMarkup } from '../../core/session/linked'
+import { grabbed, shiftedMarkup, withLinkedMarkup, withMovedMarkup, withUnlinkedMarkup } from '../../core/session/linked'
 import type { Annotation, Point, Rect } from '../../core/session/model'
 import { isEditable } from '../../core/session/model'
 import { createTextEditing, resizeFreeText } from '../text/editing'
@@ -157,9 +157,10 @@ export function createSelectHandler(
   /** Whether a press at `e` belongs to the text layer (over text, or not yet known). */
   const overText = (e: PagePointerEvent) => textAt(e.page, e.pdf, TEXT_TOLERANCE_PX / e.vp.scale) !== false
 
-  /** The editable annotation under the pointer, topmost first. */
-  const hitAt = (e: PagePointerEvent) =>
-    hitAnnotations(ctx.session.store.byPage(e.page).filter(isEditable), e.pdf, HIT_TOLERANCE_PX / e.vp.scale)[0]
+  /** The editable annotations under the pointer, topmost first (hitAt: the topmost). */
+  const hitsAt = (e: PagePointerEvent) =>
+    hitAnnotations(ctx.session.store.byPage(e.page).filter(isEditable), e.pdf, HIT_TOLERANCE_PX / e.vp.scale)
+  const hitAt = (e: PagePointerEvent) => hitsAt(e)[0]
 
   function endPan(): void {
     pan = null
@@ -181,7 +182,9 @@ export function createSelectHandler(
       const handle = grabAt(frame, p, HANDLE_TOLERANCE_PX, handlesFor(sel), isRotatable(sel), HANDLE_PILL, screenPage(e.vp))
       if (handle) return { a: sel, handle, frame }
     }
-    const hit = hitAt(e)
+    // A selected box keeps its own marks under its grip (dragged with it, double-clicked into);
+    // a mark of an unselected box is clicked like any annotation.
+    const hit = grabbed(hitsAt(e), (box) => box === sel)
     if (hit) return { a: hit, handle: null, frame: hit === sel ? frame : null }
     // Inside the selection box (e.g. between ink strokes) still drags the selection.
     if (sel && frame && inRect(frame.rect, intoFrame(frame, p))) return { a: sel, handle: null, frame }

@@ -354,4 +354,16 @@ describe('lasso tool: markup on a text box', () => {
     t.history.undo()
     expect(t.store.get('m')).toMatchObject({ hostId: 'x' })
   })
+
+  it('a press on it takes its box along instead (selected or not)', () => {
+    const t = setup([box, mark])
+    t.h.onPointerDown!(ev([30, 25]))
+    t.h.onPointerMove!(ev([40, 30]))
+    t.h.onPointerUp!(ev([40, 30]))
+    expect(t.state.selection).toEqual(['x'])
+    expect((t.store.get('x') as FreeTextAnnotation).rect).toEqual([30, 25, 70, 35])
+    expect(quadsOf(t.store, 'm')).toEqual([[32, 33, 50, 33, 32, 27, 50, 27]])
+    expect(t.store.get('m')).toMatchObject({ hostId: 'x' })
+  })
 })
+

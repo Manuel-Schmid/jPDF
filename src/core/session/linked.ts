@@ -41,13 +41,26 @@ export interface Change {
   after: Annotation
 }
 
-type Markup = Extract<Annotation, { hostId?: string }>
-
 /** `a` without its link to a text box (itself when it has none). */
 export function unlinked(a: Annotation): Annotation {
   if (hostOf(a) === undefined) return a
-  const { hostId: _, ...rest } = a as Markup
+  const { hostId: _, ...rest } = a as Annotation & { hostId?: string }
   return rest as Annotation
+}
+
+/**
+ * What a press grabs among `hits` (the annotations under the pointer,
+ * topmost first): the topmost, except that a text box's linked mark gives
+ * way to its box, when the box is under the pointer too and `prefer(box)`.
+ * The marks lie on top of the box's text, the most natural place to grab
+ * the box, so a press there takes the box instead of moving (and so
+ * unlinking) one mark.
+ */
+export function grabbed(hits: readonly Annotation[], prefer: (box: Annotation) => boolean): Annotation | undefined {
+  const top = hits[0]
+  const host = top === undefined ? undefined : hostOf(top)
+  if (host === undefined) return top
+  return hits.find((a) => a.id === host && prefer(a)) ?? top
 }
 
 /**
@@ -88,14 +101,20 @@ export function withMovedMarkup(store: PageSource, changes: readonly Change[]): 
   return [...own, ...carried]
 }
 
+/** Whether box change `c` lays the text out anew: its box or angle changed (not a resize back to where it was). */
+function relaidOut({ before, after }: Change): boolean {
+  if (before.kind !== 'freetext' || after.kind !== 'freetext') return true
+  return before.rect.some((v, i) => v !== after.rect[i]) || (before.rotation ?? 0) !== (after.rotation ?? 0)
+}
+
 /**
  * The changes of a resize or rotation of text boxes with the boxes' linked
  * markup unlinked: the text may be laid out anew (other lines, another
  * angle), so the marks would no longer follow their words. They stay where
- * they are.
+ * they are. A box whose size and angle came out unchanged keeps them.
  */
 export function withUnlinkedMarkup(store: PageSource, changes: readonly Change[]): Change[] {
-  const boxes = changes.filter((c) => c.before.kind === 'freetext').map((c) => c.before)
+  const boxes = changes.filter((c) => c.before.kind === 'freetext' && relaidOut(c)).map((c) => c.before)
   const hosts = new Set(boxes.map((b) => b.id))
   const have = new Set(changes.map((c) => c.before.id))
   const marks = withLinkedMarkup(store, boxes).slice(boxes.length).filter((m) => !have.has(m.id))

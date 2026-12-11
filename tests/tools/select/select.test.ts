@@ -587,4 +587,39 @@ describe('select tool: markup on a text box', () => {
     t.history.undo()
     expect(t.store.get('m')).toMatchObject({ hostId: 'a' })
   })
+
+  it('a press on its mark drags its selected box, mark and all', () => {
+    currentVp = vp
+    const t = setup(loaded())
+    t.state.selection = ['a']
+    t.drag([40, 35], [45, 37])
+    expect(rectOf(t.store, 'a')).toEqual([15, 12, 105, 52])
+    expect(quadsOf(t.store, 'm')).toEqual([[25, 42, 65, 42, 25, 32, 65, 32]])
+    expect(t.store.get('m')).toMatchObject({ hostId: 'a' })
+  })
+
+  it('is selected on its own by a click while its box is not selected', () => {
+    currentVp = vp
+    const t = setup(loaded())
+    t.h.onPointerDown!(ev([40, 35]))
+    t.h.onPointerUp!(ev([40, 35]))
+    expect(t.state.selection).toEqual(['m'])
+  })
+
+  it('stays linked when its box is resized back to where it was', () => {
+    currentVp = vp
+    // Fitted to its text, as resizing leaves it.
+    const fitted: FreeTextAnnotation['rect'] = [10, 50 - boxHeight(1, 10), 100, 50]
+    const t = setup([box('a', fitted), mark('m', 'a')])
+    t.state.selection = ['a']
+    // e handle: middle of the right edge.
+    t.h.onPointerDown!(ev([100, 45]))
+    t.h.onPointerMove!(ev([70, 45]))
+    expect((t.state.preview as FreeTextAnnotation).rect[2]).toBe(70)
+    t.h.onPointerMove!(ev([100, 45]))
+    t.h.onPointerUp!(ev([100, 45]))
+    expect(rectOf(t.store, 'a')).toEqual(fitted)
+    expect(t.store.get('m')).toMatchObject({ hostId: 'a' })
+  })
 })
+

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Annotation, FreeTextAnnotation, HighlightAnnotation, TextLineAnnotation } from '../../../src/core/session/model'
 import { AnnotationStore } from '../../../src/core/session/store.svelte'
 import {
-  hostOf, relinkCopies, shiftedMarkup, unlinked, withLinkedMarkup, withMovedMarkup, withUnlinkedMarkup,
+  grabbed, hostOf, relinkCopies, shiftedMarkup, unlinked, withLinkedMarkup, withMovedMarkup, withUnlinkedMarkup,
 } from '../../../src/core/session/linked'
 
 const box = (id: string, page = 0): FreeTextAnnotation => ({
@@ -102,5 +102,31 @@ describe('withUnlinkedMarkup', () => {
     expect(out.map((c) => c.after.id)).toEqual(['a', 'ha'])
     expect(out[1].after).toEqual(unlinked(store.get('ha')!))
     expect(hostOf(store.get('ub')!)).toBe('b')
+  })
+
+  it('keeps the markup of a box resized back to its size', () => {
+    const store = new AnnotationStore()
+    store.load([box('a'), hl('ha', { hostId: 'a' })])
+    const a = store.get('a') as FreeTextAnnotation
+    const out = withUnlinkedMarkup(store, [{ before: a, after: { ...a, modifiedAt: 'now' } }])
+    expect(out.map((c) => c.after.id)).toEqual(['a'])
+  })
+})
+
+describe('grabbed', () => {
+  const b = box('a')
+  const m = hl('ha', { hostId: 'a' })
+  const other = hl('o')
+
+  it("gives a box's mark way to the box under it, when preferred", () => {
+    expect(grabbed([m, b], () => true)).toBe(b)
+    expect(grabbed([m, b], () => false)).toBe(m)
+  })
+
+  it('takes the topmost otherwise', () => {
+    expect(grabbed([other, b], () => true)).toBe(other)
+    // The box is not under the pointer: the mark.
+    expect(grabbed([m], () => true)).toBe(m)
+    expect(grabbed([], () => true)).toBeUndefined()
   })
 })

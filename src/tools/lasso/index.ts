@@ -3,7 +3,7 @@ import { annotationKinds } from '../../core/registry/annotationKinds'
 import type { PagePointerEvent, ToolContext, ToolDefinition, ToolHandler } from '../../core/registry/tools'
 import { hitAnnotations } from '../../core/geometry/hit'
 import { updateAnnotations } from '../../core/session/commands'
-import { withLinkedMarkup, withMovedMarkup, withUnlinkedMarkup } from '../../core/session/linked'
+import { grabbed, withLinkedMarkup, withMovedMarkup, withUnlinkedMarkup } from '../../core/session/linked'
 import { isEditable, type Annotation, type Point } from '../../core/session/model'
 import {
   frameCentre, grabAt, HANDLE_TOLERANCE_PX, inRect, isRotatable, ROTATE_CURSOR, screenPage, toPdfRect, toScreenRect, type ScreenFrame,
@@ -212,7 +212,10 @@ export function createLassoHandler(ctx: ToolContext): ToolHandler {
       }
       const shift = e.native.shiftKey
       const sel = selectedOn(e.page)
-      const hit = hitAnnotations(editableOn(e.page), e.pdf, HIT_TOLERANCE_PX / e.vp.scale)[0]
+      // A press grabs and drags at once: on a box's mark it takes the box (moving the mark
+      // alone would unlink it), unless that mark is selected itself (e.g. lassoed on its own).
+      const hits = hitAnnotations(editableOn(e.page), e.pdf, HIT_TOLERANCE_PX / e.vp.scale)
+      const hit = grabbed(hits, () => !sel.some((a) => a.id === hits[0].id))
       if (shift) {
         if (hit) {
           // Toggle it; a selection on another page is replaced.
