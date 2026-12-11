@@ -44,7 +44,7 @@
     renderBox: number
     /** The page the viewer shows. */
     current: boolean
-    /** Whether the page is bookmarked: its bookmark (beside the page number) then always shows, filled. */
+    /** Whether the page is bookmarked: its bookmark (in the preview's corner) then always shows, filled. */
     bookmarked?: boolean
     onopen: (i: number) => void
     /** Toggles the page's bookmark (without the bookmark button when not given). */
@@ -174,17 +174,17 @@
   <span class="label">{index + 1}</span>
 </button>
 {#if onbookmark}
-  <!-- Right of the centred page number, in the label row: it never covers the page. -->
+  <!-- In the preview's top-right corner (the preview is centred in the tile): a small icon, no box. -->
   <button
     type="button"
     class="mark"
-    style:left="calc(50% + {String(index + 1).length * 3.5 + 2}px)"
+    style:left="calc(50% + {size.w / 2 - 22}px)"
     aria-label={bookmarked ? `Remove bookmark from page ${index + 1}` : `Bookmark page ${index + 1}`}
     aria-pressed={bookmarked}
     title={bookmarked ? 'Remove bookmark' : 'Bookmark page'}
     onclick={() => onbookmark(index)}
   >
-    <Bookmark size={14} fill={bookmarked ? 'currentColor' : 'none'} />
+    <Bookmark size={16} />
   </button>
 {/if}
 </div>
@@ -265,10 +265,13 @@
     color: var(--accent-text);
     font-weight: 600;
   }
-  /* Beside the page number (the label row's 20px); shown on hover or focus, always when bookmarked. */
+  /*
+   * Shown on hover or focus, always when bookmarked. No box: a soft shadow
+   * keeps the icon readable on light and dark pages alike.
+   */
   .mark {
     position: absolute;
-    bottom: 0;
+    top: 10px;
     display: grid;
     place-items: center;
     width: 20px;
@@ -277,9 +280,13 @@
     background: transparent;
     border: 0;
     border-radius: var(--radius-sm);
-    color: var(--text-muted);
+    color: #fff;
     cursor: pointer;
     opacity: 0;
+  }
+  .mark :global(svg) {
+    fill: rgba(0, 0, 0, 0.35);
+    filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.6));
   }
   .thumb:hover .mark,
   .mark:focus-visible,
@@ -289,8 +296,11 @@
   .bookmarked .mark {
     color: var(--accent);
   }
-  .mark:hover {
-    background: var(--surface-hover);
+  .bookmarked .mark :global(svg) {
+    fill: currentColor;
+  }
+  .mark:hover :global(svg) {
+    transform: scale(1.15);
   }
   .mark:focus-visible {
     outline: 2px solid var(--focus-ring);
