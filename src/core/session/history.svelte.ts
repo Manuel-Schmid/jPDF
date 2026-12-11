@@ -1,6 +1,24 @@
+import type { Annotation } from './model'
 import type { AnnotationStore } from './store.svelte'
 
-export interface Command { label: string; do(s: AnnotationStore): void; undo(s: AnnotationStore): void }
+/**
+ * What an undo or redo changed, for the viewer to scroll to when it is off
+ * screen: an annotation as it was or is now (its page and bounds; also where
+ * one disappeared), a page (0-based, clamped to the list when it is gone) or
+ * a page's explanation field.
+ */
+export type ChangeTarget =
+  | { kind: 'annotation'; annotation: Annotation }
+  | { kind: 'page'; page: number }
+  | { kind: 'explanation'; page: number }
+
+export interface Command {
+  label: string
+  do(s: AnnotationStore): void
+  undo(s: AnnotationStore): void
+  /** Where the step shows after being undone (`'undo'`) or redone (`'redo'`); none: the view stays. */
+  targets?(phase: 'undo' | 'redo'): ChangeTarget[]
+}
 
 interface Entry { cmd: Command; id: number }
 
@@ -56,6 +74,11 @@ export class History {
     this.stack = next
     this._version++
   }
+
+  /** The step undo() would undo next (to ask its targets). */
+  get nextUndo(): Command | undefined { return this.index > 0 ? this.stack[this.index - 1].cmd : undefined }
+  /** The step redo() would redo next. */
+  get nextRedo(): Command | undefined { return this.stack[this.index]?.cmd }
 
   undo(): boolean {
     if (this.index === 0) return false
