@@ -50,10 +50,11 @@ export function createTextLineHandler(kind: Kind, ctx: ToolContext, settings: ()
     },
     (sel) => ctx.pagePreviews?.set(sel ? build(sel, previewId) : []),
   )
-  // Right-button drag: unmark this kind of line from the dragged-over text.
-  const stopUnmark = listenForUnmark(ctx, () => kind)
+  // Right-button drag (or a pen button, see PenOnText): unmark this kind of line from the dragged-over text.
+  const unmark = listenForUnmark(ctx, () => kind)
   return {
     textSelection: () => ({ color: null }),
+    startUnmark: (e) => unmark.start(e),
     onPointerDown() {
       if (appSettings.data.hints[NO_TEXT_HINT]) return
       toasts.show(NO_TEXT_MESSAGE)
@@ -61,7 +62,7 @@ export function createTextLineHandler(kind: Kind, ctx: ToolContext, settings: ()
     },
     onDeactivate() {
       stop()
-      stopUnmark()
+      unmark.stop()
     },
   }
 }

@@ -119,7 +119,11 @@
   const drawWithFinger = $derived(settings.data.preferences.drawWithFinger)
   /** For the right-button and pen erasers, which follow the toolbar eraser's settings. */
   const buttonEraserCursor = $derived(eraserCursor(eraserSettingsOf(settings.data.toolbar)))
-  const penButtons = $derived({ side: settings.data.preferences.penSideButton, end: settings.data.preferences.penEraserButton })
+  const penButtons = $derived({
+    side: settings.data.preferences.penSideButton,
+    end: settings.data.preferences.penEraserButton,
+    onText: settings.data.preferences.penOnText,
+  })
 
   const layout = $derived(session.layout)
   /** pdf.js draws the file's annotations on the first copy of a file page only (see firstOccurrences). */

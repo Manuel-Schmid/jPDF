@@ -56,6 +56,13 @@ export interface ToolHandler {
   /** A press that passThroughAt let through to the text layer (e.g. deselect). */
   onPassThroughDown?(e: PagePointerEvent): void
   /**
+   * Text-selecting tools: starts an unmark drag (tools/shared/unmark.ts) for
+   * a pen button press on text, which the overlay routes here when the
+   * button unmarks text (PenOnText). False when there is nothing to unmark
+   * (e.g. marker freehand mode).
+   */
+  startUnmark?(e: PointerEvent): boolean
+  /**
    * A right-click that opens the page menu (tools without the temporary
    * eraser), before the menu opens: the tool may select what is under the
    * pointer. True = the click is on the selection, so the menu offers its

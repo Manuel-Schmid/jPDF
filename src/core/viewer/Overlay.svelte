@@ -226,7 +226,7 @@
     penLasso?: ToolHandler | null
     /** The selection is the pen lasso's: shown as a group whatever the tool (see ToolRouter.penGroup). */
     penGroup?: boolean
-    /** What each pen button does (Settings → Toolbar → Pen buttons). */
+    /** What each pen button does (Settings → Pen and touch). */
     penButtons?: PenButtonMap
     /** A press goes to the active tool (it drops the pen lasso's selection, see ToolRouter.dropPenSelection). */
     ontoolpress?: () => void
@@ -473,17 +473,22 @@
    * A button gesture's kind: right button (handler `eraser`); a pen button
    * that erases, the eraser end ('pen') or the side button ('penSide'), both
    * `penEraser`; a pen button that lassoes ('lasso', 'lassoSide': `penLasso`);
-   * or none (`tool`). See penButtonAction for which pen button does what.
+   * a pen button that unmarks text ('textPen', 'textSide', see PenOnText):
+   * on text the tool's unmark drag takes it (startUnmark), elsewhere the
+   * temporary eraser (`eraser`: SmartMark's marker strokes) if the tool has
+   * one; or none (`tool`). See penButtonAction for which pen button does what.
    */
-  type Erase = false | 'right' | 'pen' | 'penSide' | 'lasso' | 'lassoSide'
+  type Erase = false | 'right' | 'pen' | 'penSide' | 'lasso' | 'lassoSide' | 'textPen' | 'textSide'
   /** Gestures that end when button 2 is let go and are followed by a context menu. */
-  const buttonTwo = (erase: Erase) => erase === 'right' || erase === 'penSide' || erase === 'lassoSide'
+  const buttonTwo = (erase: Erase) => erase === 'right' || erase === 'penSide' || erase === 'lassoSide' || erase === 'textSide'
+  const unmarksText = (erase: Erase | 'none') => erase === 'textPen' || erase === 'textSide'
   const isLasso = (erase: Erase) => erase === 'lasso' || erase === 'lassoSide'
   /** The gesture kind a press starts (see Erase), false, or 'none' for a pen button that does nothing. */
   function eraseKind(e: PointerEvent): Erase | 'none' {
     const pen = penButtonAction(e, !!tool?.textSelection?.(), penButtons)
     if (pen?.action === 'none') return 'none'
     if (pen?.action === 'lasso') return pen.button === 'side' ? 'lassoSide' : 'lasso'
+    if (pen?.action === 'unmark') return pen.button === 'side' ? 'textSide' : 'textPen'
     if (pen) return pen.button === 'side' ? 'penSide' : 'pen'
     return e.button === 2 ? 'right' : false
   }
@@ -591,13 +596,29 @@
     const found = eraseKind(e)
     rightToText = false
     const t = e.target
-    if (found === 'none') {
-      // A pen button that does nothing: no press at all, and no context menu.
-      if (onPageUi(e) || (t instanceof Element && t.closest(EDITABLE))) return
+    const editable = t instanceof Element && t.closest(EDITABLE) !== null
+    /** No press at all, and no context menu. */
+    const swallow = () => {
       e.preventDefault()
       e.stopPropagation()
       if (e.button === 2) guardContextMenu(true)
+    }
+    if (found === 'none') {
+      // A pen button that does nothing.
+      if (!onPageUi(e) && !editable) swallow()
       return
+    }
+    if (unmarksText(found) && !onPageUi(e) && !editable && !gesture) {
+      // A pen button that unmarks text: on text the tool's unmark drag takes
+      // the press (it tracks the pointer itself, like a right-button drag).
+      const onText = t instanceof Node && textLayerFor(t)?.[0].contains(t)
+      if (onText && tool?.startUnmark?.(e)) {
+        e.preventDefault()
+        e.stopPropagation()
+        return
+      }
+      // Elsewhere it erases only with the tool's own temporary eraser (SmartMark), else nothing.
+      if (!eraser) return swallow()
     }
     const kind = found
     const handler = handlerFor(kind)
@@ -677,7 +698,8 @@
       return
     }
     if (!annotationView.hidden || ignoreTouch(e)) return
-    const handler = kind ? handlerFor(kind) : isPrimaryPress(e) ? tool : null
+    // An unmark (pen button on text) changes marks too: shown first, like an erase.
+    const handler = unmarksText(kind) ? (eraser ?? tool) : kind ? handlerFor(kind) : isPrimaryPress(e) ? tool : null
     if (handler) annotationView.show()
   }
 

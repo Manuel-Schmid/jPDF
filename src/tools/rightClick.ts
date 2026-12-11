@@ -9,8 +9,8 @@ import type { EraserScope } from './eraser'
  * (tools/shared/unmark.ts). The marker's SmartMark text mode does both: a
  * right drag on text unmarks it, one in blank space erases marker strokes
  * only ('markerStrokes'), so it never deletes a highlight it crosses.
- * A pen's side button erases with every one of the text-selecting tools
- * (see penButtonAction).
+ * A pen's side button erases with every one of the text-selecting tools,
+ * or unmarks text like the right drag (see penButtonAction, PenOnText).
  */
 const ERASING_TOOLS = new Set(['pen', 'text', 'shape', 'eraser'])
 
@@ -29,7 +29,7 @@ export function rightClickErases(type: string | null | undefined, settings: unkn
 export type PenButtons = Pick<PointerEvent, 'pointerType' | 'button' | 'buttons'>
 
 /**
- * What a pen button does while held (Settings → Toolbar → Pen buttons):
+ * What a pen button does while held (Settings → Pen and touch):
  * - 'auto': as before there were settings. The side button acts like the
  *   right mouse button (see rightClickErases), except with a text-selecting
  *   tool, where it erases; the eraser end erases.
@@ -40,10 +40,24 @@ export type PenButtons = Pick<PointerEvent, 'pointerType' | 'button' | 'buttons'
 export const PEN_BUTTON_ACTIONS = ['auto', 'eraser', 'lasso', 'none'] as const
 export type PenButtonAction = (typeof PEN_BUTTON_ACTIONS)[number]
 
-/** The action of each pen button: the side (barrel) button and the eraser end (or second button). */
+/**
+ * What an erasing pen button does with a text-selecting tool (Settings → Pen
+ * and touch → Eraser on text): 'erase' erases marks with the pen eraser,
+ * 'unmark' unmarks the text dragged over, like a right-button drag with the
+ * mouse (tools/shared/unmark.ts).
+ */
+export const PEN_ON_TEXT = ['erase', 'unmark'] as const
+export type PenOnText = (typeof PEN_ON_TEXT)[number]
+
+/**
+ * The action of each pen button: the side (barrel) button and the eraser end
+ * (or second button), and what an erasing one does with a text-selecting
+ * tool (absent: 'erase').
+ */
 export interface PenButtonMap {
   side: PenButtonAction
   end: PenButtonAction
+  onText?: PenOnText
 }
 
 /**
@@ -51,7 +65,7 @@ export interface PenButtonMap {
  * that suits a pen best. Saved settings keep their value: the whole
  * preferences object is saved, so a stored 'auto' may be a deliberate choice.
  */
-export const DEFAULT_PEN_BUTTONS: PenButtonMap = { side: 'lasso', end: 'eraser' }
+export const DEFAULT_PEN_BUTTONS: PenButtonMap = { side: 'lasso', end: 'eraser', onText: 'erase' }
 
 /**
  * Which pen button a press is made with: 'end' for the pen's eraser end (or
@@ -68,7 +82,9 @@ export function penButton(e: PenButtons): 'end' | 'side' | null {
 
 /**
  * What a pen press does by the pen-button map: 'erase' with the pen eraser
- * (ToolRouter.penEraser), 'lasso' with the pen lasso, or 'none' (swallowed).
+ * (ToolRouter.penEraser), 'unmark' (an erasing button with a text-selecting
+ * tool and `onText` 'unmark': it unmarks text instead, see PenOnText),
+ * 'lasso' with the pen lasso, or 'none' (swallowed).
  * Null when the press is not a mapped pen button, so it goes on as a mouse
  * press would: the tip, and the side button on 'auto' with a tool that is
  * not text-selecting (the right-button eraser or the page menu).
@@ -77,11 +93,11 @@ export function penButtonAction(
   e: PenButtons,
   textSelecting: boolean,
   map: PenButtonMap = DEFAULT_PEN_BUTTONS,
-): { button: 'end' | 'side'; action: 'erase' | 'lasso' | 'none' } | null {
+): { button: 'end' | 'side'; action: 'erase' | 'unmark' | 'lasso' | 'none' } | null {
   const button = penButton(e)
   if (!button) return null
   const mapped = map[button]
   if (mapped === 'lasso' || mapped === 'none') return { button, action: mapped }
-  if (mapped === 'eraser' || button === 'end' || textSelecting) return { button, action: 'erase' }
-  return null
+  if (mapped !== 'eraser' && button !== 'end' && !textSelecting) return null
+  return { button, action: textSelecting && map.onText === 'unmark' ? 'unmark' : 'erase' }
 }

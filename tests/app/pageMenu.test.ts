@@ -37,14 +37,25 @@ describe('penButtonAction', () => {
   it('maps each button to its configured action, with every tool', () => {
     const map = { side: 'lasso', end: 'none' } as const
     for (const textSelecting of [false, true]) {
-      expect(penButtonAction(pen(2, 2), textSelecting, map)).toEqual({ button: 'side', action: 'lasso' })
-      expect(penButtonAction(pen(5, 32), textSelecting, map)).toEqual({ button: 'end', action: 'none' })
-      expect(penButtonAction(pen(2, 2), textSelecting, { side: 'eraser', end: 'lasso' })).toEqual(erase('side'))
-      expect(penButtonAction(pen(5, 32), textSelecting, { side: 'eraser', end: 'lasso' })).toEqual({ button: 'end', action: 'lasso' })
+      expect(penButtonAction(pen(2, 2), textSelecting, map)).toEqual({
+        button: 'side',
+        action: 'lasso',
+      })
+      expect(penButtonAction(pen(5, 32), textSelecting, map)).toEqual({
+        button: 'end',
+        action: 'none',
+      })
+      expect(penButtonAction(pen(2, 2), textSelecting, { side: 'eraser', end: 'lasso' })).toEqual(
+        erase('side'),
+      )
+      expect(penButtonAction(pen(5, 32), textSelecting, { side: 'eraser', end: 'lasso' })).toEqual({
+        button: 'end',
+        action: 'lasso',
+      })
     }
   })
 
-  it("a side button on auto erases in text-selecting tools only", () => {
+  it('a side button on auto erases in text-selecting tools only', () => {
     const auto = { side: 'auto', end: 'eraser' } as const
     expect(penButtonAction(pen(2, 2), true, auto)).toEqual(erase('side'))
     // Other tools: the temporary eraser or the page menu, like the right mouse button.
@@ -55,8 +66,52 @@ describe('penButtonAction', () => {
     expect(penButtonAction(pen(5, 32), false, { side: 'auto', end: 'auto' })).toEqual(erase('end'))
   })
 
+  describe("'Eraser on text' set to unmark", () => {
+    const unmark = (button: 'end' | 'side') => ({ button, action: 'unmark' })
+
+    it('an erasing button unmarks with a text-selecting tool', () => {
+      expect(
+        penButtonAction(pen(5, 32), true, { side: 'lasso', end: 'eraser', onText: 'unmark' }),
+      ).toEqual(unmark('end'))
+      expect(
+        penButtonAction(pen(-1, 32), true, { side: 'lasso', end: 'eraser', onText: 'unmark' }),
+      ).toEqual(unmark('end'))
+      expect(
+        penButtonAction(pen(2, 2), true, { side: 'eraser', end: 'lasso', onText: 'unmark' }),
+      ).toEqual(unmark('side'))
+      // The side button on Auto erases with text tools, so it unmarks too.
+      expect(
+        penButtonAction(pen(2, 2), true, { side: 'auto', end: 'eraser', onText: 'unmark' }),
+      ).toEqual(unmark('side'))
+    })
+
+    it('other tools keep erasing (or the right-button behaviour on Auto)', () => {
+      const map = { side: 'auto', end: 'eraser', onText: 'unmark' } as const
+      expect(penButtonAction(pen(5, 32), false, map)).toEqual(erase('end'))
+      expect(penButtonAction(pen(2, 2), false, map)).toBeNull()
+    })
+
+    it('buttons mapped to Lasso or Nothing keep their action', () => {
+      const map = { side: 'lasso', end: 'none', onText: 'unmark' } as const
+      expect(penButtonAction(pen(2, 2), true, map)).toEqual({ button: 'side', action: 'lasso' })
+      expect(penButtonAction(pen(5, 32), true, map)).toEqual({ button: 'end', action: 'none' })
+    })
+
+    it('erase (the default) erases as before', () => {
+      expect(
+        penButtonAction(pen(5, 32), true, { side: 'lasso', end: 'eraser', onText: 'erase' }),
+      ).toEqual(erase('end'))
+      expect(penButtonAction(pen(5, 32), true)).toEqual(erase('end'))
+    })
+  })
+
   it('never maps the mouse, whatever the map', () => {
-    expect(penButtonAction({ pointerType: 'mouse', button: 2, buttons: 2 }, false, { side: 'lasso', end: 'lasso' })).toBeNull()
+    expect(
+      penButtonAction({ pointerType: 'mouse', button: 2, buttons: 2 }, false, {
+        side: 'lasso',
+        end: 'lasso',
+      }),
+    ).toBeNull()
   })
 })
 
@@ -99,7 +154,8 @@ function actions(canDelete = true) {
 }
 
 /** The items with each group's items after its row. */
-const all = (items: MenuItem[]): MenuItem[] => items.flatMap((i) => (i.items ? [i, ...i.items] : [i]))
+const all = (items: MenuItem[]): MenuItem[] =>
+  items.flatMap((i) => (i.items ? [i, ...i.items] : [i]))
 const item = (items: MenuItem[], label: string) => all(items).find((i) => i.label === label)!
 
 describe('pageMenuItems', () => {
@@ -129,7 +185,10 @@ describe('pageMenuItems', () => {
     expect(a.duplicatePage).toHaveBeenCalledWith(2)
     expect(a.deletePage).toHaveBeenCalledWith(2)
     expect(a.insertBlankPage).toHaveBeenCalledWith(2)
-    expect(a.rotatePage.mock.calls).toEqual([[2, 90], [2, -90]])
+    expect(a.rotatePage.mock.calls).toEqual([
+      [2, 90],
+      [2, -90],
+    ])
   })
 
   it('disables delete when only one page is left', () => {
@@ -161,20 +220,37 @@ describe('pageMenuItems', () => {
     expect(i.disabled).toBe(false)
     i.run()
     expect(insert).toHaveBeenCalledWith(image)
-    expect(Object.values(a).filter((f) => typeof f === 'function' && 'mock' in f && f.mock.calls.length)).toEqual([])
+    expect(
+      Object.values(a).filter((f) => typeof f === 'function' && 'mock' in f && f.mock.calls.length),
+    ).toEqual([])
   })
 
   it('offers "Paste annotation" after Insert image only while annotations can be pasted', () => {
     const insert = vi.fn()
-    const labels = (paste: Parameters<typeof pageMenuItems>[2]) => pageMenuItems(2, actions(), paste).map((i) => i.label)
-    expect(labels({ image: null, insert, annotations: 0, pasteAnnotations: vi.fn() })).not.toContain('Paste annotation')
-    expect(labels({ image: null, insert, annotations: 1, pasteAnnotations: vi.fn() }).slice(0, 2)).toEqual(['Insert image', 'Paste annotation'])
-    expect(labels({ image: null, insert, annotations: 3, pasteAnnotations: vi.fn() })).toContain('Paste 3 annotations')
+    const labels = (paste: Parameters<typeof pageMenuItems>[2]) =>
+      pageMenuItems(2, actions(), paste).map((i) => i.label)
+    expect(
+      labels({ image: null, insert, annotations: 0, pasteAnnotations: vi.fn() }),
+    ).not.toContain('Paste annotation')
+    expect(
+      labels({ image: null, insert, annotations: 1, pasteAnnotations: vi.fn() }).slice(0, 2),
+    ).toEqual(['Insert image', 'Paste annotation'])
+    expect(labels({ image: null, insert, annotations: 3, pasteAnnotations: vi.fn() })).toContain(
+      'Paste 3 annotations',
+    )
   })
 
   it('"Paste annotation" pastes, and reports a failure with a toast', async () => {
     const pasteAnnotations = vi.fn()
-    const i = item(pageMenuItems(1, actions(), { image: null, insert: vi.fn(), annotations: 1, pasteAnnotations }), 'Paste annotation')
+    const i = item(
+      pageMenuItems(1, actions(), {
+        image: null,
+        insert: vi.fn(),
+        annotations: 1,
+        pasteAnnotations,
+      }),
+      'Paste annotation',
+    )
     expect(i.icon).toBe(actionIcons.paste)
     i.run()
     expect(pasteAnnotations).toHaveBeenCalledOnce()
@@ -182,7 +258,15 @@ describe('pageMenuItems', () => {
     const failing = vi.fn(() => {
       throw new Error('boom')
     })
-    item(pageMenuItems(1, actions(), { image: null, insert: vi.fn(), annotations: 1, pasteAnnotations: failing }), 'Paste annotation').run()
+    item(
+      pageMenuItems(1, actions(), {
+        image: null,
+        insert: vi.fn(),
+        annotations: 1,
+        pasteAnnotations: failing,
+      }),
+      'Paste annotation',
+    ).run()
     await vi.waitFor(() => expect(toasts.items.at(-1)?.message).toBe('Could not paste'))
     err.mockRestore()
   })
@@ -192,7 +276,13 @@ describe('pageMenuItems', () => {
       throw new Error('boom')
     })
     const err = vi.spyOn(console, 'error').mockImplementation(() => {})
-    item(pageMenuItems(1, actions(), { image: { width: 1, height: 1, rgba: new Uint8Array(4) }, insert }), 'Insert image').run()
+    item(
+      pageMenuItems(1, actions(), {
+        image: { width: 1, height: 1, rgba: new Uint8Array(4) },
+        insert,
+      }),
+      'Insert image',
+    ).run()
     await vi.waitFor(() => expect(toasts.items.at(-1)?.message).toBe('Could not insert the image'))
     err.mockRestore()
   })
@@ -207,14 +297,18 @@ describe('pageMenuItems flatten and icons', () => {
   })
 
   it('offers flattening before delete; with a selection on the page, both in a Flatten submenu', () => {
-    expect(pageMenuItems(2, actions(), undefined, flatten(0, 3)).map((i) => i.label).slice(-2)).toEqual([
-      'Flatten all annotations on page 2',
-      'Delete page 2',
-    ])
+    expect(
+      pageMenuItems(2, actions(), undefined, flatten(0, 3))
+        .map((i) => i.label)
+        .slice(-2),
+    ).toEqual(['Flatten all annotations on page 2', 'Delete page 2'])
     const items = pageMenuItems(2, actions(), undefined, flatten(2, 3))
     expect(items.map((i) => i.label).slice(-2)).toEqual(['Flatten', 'Delete page 2'])
     expect(item(items, 'Flatten').icon).toBe(actionIcons.flatten)
-    expect(item(items, 'Flatten').items!.map((i) => i.label)).toEqual(['Flatten selection', 'Flatten all annotations on page 2'])
+    expect(item(items, 'Flatten').items!.map((i) => i.label)).toEqual([
+      'Flatten selection',
+      'Flatten all annotations on page 2',
+    ])
   })
 
   it('runs the flatten actions; "Flatten all" is disabled on a page without annotations', () => {
@@ -224,7 +318,12 @@ describe('pageMenuItems flatten and icons', () => {
     item(items, 'Flatten all annotations on page 1').run()
     expect(f.flattenSelection).toHaveBeenCalledOnce()
     expect(f.flattenPage).toHaveBeenCalledOnce()
-    expect(item(pageMenuItems(1, actions(), undefined, flatten(0, 0)), 'Flatten all annotations on page 1').disabled).toBe(true)
+    expect(
+      item(
+        pageMenuItems(1, actions(), undefined, flatten(0, 0)),
+        'Flatten all annotations on page 1',
+      ).disabled,
+    ).toBe(true)
   })
 
   it('gives every item its action icon, the same one wherever the action appears', () => {
@@ -243,8 +342,24 @@ describe('pageMenuItems flatten and icons', () => {
 
 describe('pageFlatten', () => {
   const ink = (id: string, page: number, flattened = false): Annotation => ({
-    id, page, sourceRef: null, modifiedAt: 't', author: 'A', kind: 'ink', strokes: [[[0, 0], [1, 1]]],
-    color: [1, 0, 0], width: 1, opacity: 1, blend: 'normal', role: 'pen', ...(flattened ? { flattened: true as const } : {}),
+    id,
+    page,
+    sourceRef: null,
+    modifiedAt: 't',
+    author: 'A',
+    kind: 'ink',
+    strokes: [
+      [
+        [0, 0],
+        [1, 1],
+      ],
+    ],
+    color: [1, 0, 0],
+    width: 1,
+    opacity: 1,
+    blend: 'normal',
+    role: 'pen',
+    ...(flattened ? { flattened: true as const } : {}),
   })
 
   function session() {
@@ -262,19 +377,36 @@ describe('pageFlatten', () => {
   it('flattens the selection on the page, or all of its annotations, one undo step each', () => {
     const s = session()
     pageFlatten(s, ['a', 'other'], 1).flattenSelection()
-    expect(s.store.all().filter((a) => a.flattened).map((a) => a.id)).toEqual(['a', 'done'])
+    expect(
+      s.store
+        .all()
+        .filter((a) => a.flattened)
+        .map((a) => a.id),
+    ).toEqual(['a', 'done'])
     pageFlatten(s, [], 1).flattenPage()
     expect(s.store.byPage(0).every((a) => a.flattened)).toBe(true)
     expect(s.store.get('other')!.flattened).toBeUndefined()
     s.history.undo()
     s.history.undo()
-    expect(s.store.all().filter((a) => a.flattened).map((a) => a.id)).toEqual(['done'])
+    expect(
+      s.store
+        .all()
+        .filter((a) => a.flattened)
+        .map((a) => a.id),
+    ).toEqual(['done'])
   })
 })
 
 describe('pageMenuItems for a right-clicked selection', () => {
   const selection = (count: number, canRestack = (_how: ZOrder) => true) => ({
-    count, duplicate: vi.fn(), copy: vi.fn(), cut: vi.fn(), restack: vi.fn(), canRestack, flatten: vi.fn(), delete: vi.fn(),
+    count,
+    duplicate: vi.fn(),
+    copy: vi.fn(),
+    cut: vi.fn(),
+    restack: vi.fn(),
+    canRestack,
+    flatten: vi.fn(),
+    delete: vi.fn(),
   })
   const flatten = { selected: 1, onPage: 2, flattenSelection: vi.fn(), flattenPage: vi.fn() }
 
@@ -295,10 +427,19 @@ describe('pageMenuItems for a right-clicked selection', () => {
       'Flatten all annotations on page 2',
       'Delete page 2',
     ])
-    expect(items.filter((i) => i.separatorBefore).map((i) => i.label)).toEqual(['Arrange', 'Flatten', 'Insert image'])
+    expect(items.filter((i) => i.separatorBefore).map((i) => i.label)).toEqual([
+      'Arrange',
+      'Flatten',
+      'Insert image',
+    ])
     // The stacking orders share one row.
     expect(item(items, 'Arrange').icon).toBe(actionIcons.arrange)
-    expect(item(items, 'Arrange').items!.map((i) => i.label)).toEqual(['Bring to front', 'Bring forward', 'Send backward', 'Send to back'])
+    expect(item(items, 'Arrange').items!.map((i) => i.label)).toEqual([
+      'Bring to front',
+      'Bring forward',
+      'Send backward',
+      'Send to back',
+    ])
     expect(item(items, 'Delete').danger).toBe(true)
     expect(item(items, 'Duplicate').icon).toBe(actionIcons.duplicate)
     expect(item(items, 'Copy').icon).toBe(actionIcons.copy)
@@ -315,7 +456,9 @@ describe('pageMenuItems for a right-clicked selection', () => {
     item(items, 'Cut 3 annotations').run()
     item(items, 'Flatten 3 annotations').run()
     item(items, 'Delete 3 annotations').run()
-    expect([s.duplicate, s.copy, s.cut, s.flatten, s.delete].map((f) => f.mock.calls.length)).toEqual([1, 1, 1, 1, 1])
+    expect(
+      [s.duplicate, s.copy, s.cut, s.flatten, s.delete].map((f) => f.mock.calls.length),
+    ).toEqual([1, 1, 1, 1, 1])
   })
 
   it('restacks the selection; an order change that would move nothing is disabled', () => {
@@ -369,7 +512,10 @@ describe('pageMenuItems explanations', () => {
     const group = items.at(-2)!
     expect(group.label).toBe('Explanation')
     expect(group.icon).toBe(actionIcons.explanation)
-    expect(group.items!.map((i) => i.label)).toEqual(['Generate explanation with AI', 'Add explanation field'])
+    expect(group.items!.map((i) => i.label)).toEqual([
+      'Generate explanation with AI',
+      'Add explanation field',
+    ])
     const gen = item(items, 'Generate explanation with AI')
     expect(gen.icon).toBe(actionIcons.generateExplanation)
     gen.run()
@@ -377,23 +523,44 @@ describe('pageMenuItems explanations', () => {
     const busy = pageMenuItems(2, a, undefined, undefined, undefined, { generate, busy: true })
     expect(item(busy, 'Generate explanation with AI').disabled).toBe(true)
     // Not for a page that has one (its field regenerates), nor with AI off.
-    expect(all(pageMenuItems(2, withExplanations(true), undefined, undefined, undefined, { generate, busy: false })).some((i) => i.label === 'Generate explanation with AI')).toBe(false)
-    expect(all(pageMenuItems(2, a)).some((i) => i.label === 'Generate explanation with AI')).toBe(false)
+    expect(
+      all(
+        pageMenuItems(2, withExplanations(true), undefined, undefined, undefined, {
+          generate,
+          busy: false,
+        }),
+      ).some((i) => i.label === 'Generate explanation with AI'),
+    ).toBe(false)
+    expect(all(pageMenuItems(2, a)).some((i) => i.label === 'Generate explanation with AI')).toBe(
+      false,
+    )
   })
 
   it('with selected text and AI on, "Explain selected text" comes first, disabled while a run is going', () => {
     const a = withExplanations(true)
     const explainText = vi.fn()
-    const items = pageMenuItems(4, a, undefined, undefined, undefined, { generate: vi.fn(), busy: false, explainText })
+    const items = pageMenuItems(4, a, undefined, undefined, undefined, {
+      generate: vi.fn(),
+      busy: false,
+      explainText,
+    })
     expect(items[0].label).toBe('Explain selected text')
     expect(items[0].icon).toBe(actionIcons.generateExplanation)
     expect(items[1].separatorBefore).toBe(true)
     items[0].run()
     expect(explainText).toHaveBeenCalledWith(3)
-    const busy = pageMenuItems(4, a, undefined, undefined, undefined, { generate: vi.fn(), busy: true, explainText })
+    const busy = pageMenuItems(4, a, undefined, undefined, undefined, {
+      generate: vi.fn(),
+      busy: true,
+      explainText,
+    })
     expect(busy[0].disabled).toBe(true)
     // Nothing selected (or AI off): no item.
-    expect(pageMenuItems(4, a, undefined, undefined, undefined, { generate: vi.fn(), busy: false }).some((i) => i.label === 'Explain selected text')).toBe(false)
+    expect(
+      pageMenuItems(4, a, undefined, undefined, undefined, { generate: vi.fn(), busy: false }).some(
+        (i) => i.label === 'Explain selected text',
+      ),
+    ).toBe(false)
   })
 
   it('has no explanation item when the actions do not support them', () => {
@@ -404,12 +571,18 @@ describe('pageMenuItems explanations', () => {
 describe('pageMenuItems page clipboard', () => {
   const clipboard = (count: number) => ({ count, copy: vi.fn(), paste: vi.fn() })
   const labels = (count: number) =>
-    pageMenuItems(3, actions(), undefined, undefined, undefined, undefined, clipboard(count)).map((i) => i.label)
+    pageMenuItems(3, actions(), undefined, undefined, undefined, undefined, clipboard(count)).map(
+      (i) => i.label,
+    )
 
   it('offers "Copy page" after "Duplicate page", and "Paste" only while pages are copied', () => {
     expect(labels(0).slice(2, 4)).toEqual(['Duplicate page 3', 'Copy page 3'])
     expect(labels(0)).not.toContain('Paste page after page 3')
-    expect(labels(1).slice(2, 5)).toEqual(['Duplicate page 3', 'Copy page 3', 'Paste page after page 3'])
+    expect(labels(1).slice(2, 5)).toEqual([
+      'Duplicate page 3',
+      'Copy page 3',
+      'Paste page after page 3',
+    ])
     expect(labels(2)).toContain('Paste 2 pages after page 3')
   })
 
@@ -428,7 +601,10 @@ describe('pageMenuItems page clipboard', () => {
     const c = clipboard(1)
     c.paste.mockRejectedValue(new Error('gone'))
     const err = vi.spyOn(console, 'error').mockImplementation(() => {})
-    item(pageMenuItems(1, actions(), undefined, undefined, undefined, undefined, c), 'Paste page after page 1').run()
+    item(
+      pageMenuItems(1, actions(), undefined, undefined, undefined, undefined, c),
+      'Paste page after page 1',
+    ).run()
     await vi.waitFor(() => expect(toasts.items.at(-1)?.message).toBe('Could not paste the page'))
     err.mockRestore()
   })

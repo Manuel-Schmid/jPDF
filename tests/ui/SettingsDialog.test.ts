@@ -35,7 +35,7 @@ describe('SettingsDialog', () => {
     setup()
     expect(screen.getByRole('dialog', { name: 'Settings' })).toBeTruthy()
     expect(screen.getAllByRole('tab').map((t) => t.textContent?.trim())).toEqual([
-      'Appearance', 'Files', 'Toolbar', 'Colours', 'Shortcuts', 'AI (Beta)', 'Updates',
+      'Appearance', 'Files', 'Toolbar', 'Pen and touch', 'Colours', 'Shortcuts', 'AI (Beta)', 'Updates',
     ])
     expect(selectedTab()).toBe('Appearance')
     expect(screen.getByRole('tabpanel', { name: 'Appearance' })).toBeTruthy()
@@ -234,7 +234,7 @@ describe('SettingsDialog', () => {
   })
 
   it('draw with finger: Off by default; switching to On applies and saves', async () => {
-    const { store, save } = setup('toolbar')
+    const { store, save } = setup('pen')
     const group = screen.getByRole('radiogroup', { name: 'Draw with finger' })
     expect(within(group).getByRole('radio', { name: 'Off' }).getAttribute('aria-checked')).toBe('true')
     await fireEvent.click(within(group).getByRole('radio', { name: 'On' }))
@@ -245,7 +245,7 @@ describe('SettingsDialog', () => {
   })
 
   it('pen buttons: side on Lasso and eraser end on Eraser by default; each can be remapped', async () => {
-    const { store } = setup('toolbar')
+    const { store } = setup('pen')
     const side = screen.getByRole('radiogroup', { name: 'Pen side button' })
     const end = screen.getByRole('radiogroup', { name: 'Pen eraser button' })
     expect(within(side).getByRole('radio', { name: 'Lasso' }).getAttribute('aria-checked')).toBe('true')
@@ -257,13 +257,33 @@ describe('SettingsDialog', () => {
     expect(store.data.preferences.penSideButton).toBe('auto')
     expect(store.data.preferences.penEraserButton).toBe('none')
   })
+
+  it('eraser on text: Erase marks by default; Unmark text applies and saves', async () => {
+    const { store, save } = setup('pen')
+    const group = screen.getByRole('radiogroup', { name: 'Eraser on text' })
+    expect(within(group).getByRole('radio', { name: 'Erase marks' }).getAttribute('aria-checked')).toBe('true')
+    await fireEvent.click(within(group).getByRole('radio', { name: 'Unmark text' }))
+    expect(store.data.preferences.penOnText).toBe('unmark')
+    await vi.runAllTimersAsync()
+    expect(save.mock.calls.at(-1)![0]).toMatchObject({ preferences: { penOnText: 'unmark' } })
+  })
 })
 
 describe('Settings sections', () => {
-  it('Toolbar: pen settings, presets and sharing each under a heading', () => {
+  it('Toolbar: presets and sharing each under a heading; the pen settings have their own tab', () => {
     setup('toolbar')
     const headings = screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent)
-    expect(headings).toEqual(['Pen and touch', 'Tool presets', 'Share your toolbar'])
+    expect(headings).toEqual(['Tool presets', 'Share your toolbar'])
+    expect(screen.queryByRole('radiogroup', { name: 'Pen side button' })).toBeNull()
+  })
+
+  it('Pen and touch: a tab of its own, right after Toolbar, with every pen setting', () => {
+    setup('pen')
+    const tabs = screen.getAllByRole('tab').map((t) => t.textContent?.trim())
+    expect(tabs.indexOf('Pen and touch')).toBe(tabs.indexOf('Toolbar') + 1)
+    for (const name of ['Draw with finger', 'Pen side button', 'Pen eraser button', 'Eraser on text']) {
+      expect(screen.getByRole('radiogroup', { name })).toBeTruthy()
+    }
   })
 
   it('a preset name comes before its mark, so names line up whether or not one is marked', () => {
