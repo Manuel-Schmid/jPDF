@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import { notePointerType } from './pointerInput.svelte'
+  import { notePointer } from './pointerInput.svelte'
 
   /**
    * Cancels the right-button erase in progress, on whichever page it runs:
@@ -57,7 +57,7 @@
   }
 
   function onPenEvent(e: PointerEvent) {
-    notePointerType(e.pointerType)
+    notePointer(e)
     if (e.pointerType !== 'pen') return
     if (e.type === 'pointerdown') penDown.add(e.pointerId)
     else if (e.type === 'pointerup' || e.type === 'pointercancel') penDown.delete(e.pointerId)
