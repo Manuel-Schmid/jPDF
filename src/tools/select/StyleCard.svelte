@@ -17,7 +17,7 @@
   // Style of the selected annotations, with the same controls the tool that
   // makes them shows for new ones. The controls show the first annotation's
   // values; a change applies only the changed fields to every annotation, so
-  // a group keeps what differs between its members (A− / A+ step each text
+  // a group keeps what differs between its members (the smaller / bigger buttons step each text
   // box from its own font size, see step). Drags (sliders, custom
   // colours) are previewed through `onlive` (null: preview over) and each
   // committed change is reported once through `oncommit` (one undo step).
@@ -38,7 +38,7 @@
   /** Fields changed but not yet in `annotations` (a drag, or a commit on its way to the store). */
   let live = $state<Record<string, unknown> | null>(null)
   /**
-   * The annotations after a font size step (A− / A+: each box from its own
+   * The annotations after a font size step (smaller / bigger: each box from its own
    * size) on its way to the store; shown instead of `annotations` until then.
    */
   let stepped = $state.raw<readonly Annotation[] | null>(null)
@@ -92,13 +92,13 @@
   /** The annotations as shown now: with the change in progress, if any. */
   const shown = (): readonly Annotation[] => (live ? current.map((a) => applyStyle(a, live!)) : current)
 
-  /** Whether A− / A+ (-1 / 1) changes any text box's size. */
+  /** Whether smaller / bigger (-1 / 1) changes any text box's size. */
   function canStep(direction: -1 | 1): boolean {
     return shown().some((a) => a.kind === 'freetext' && steppedFontSize(a.fontSize, direction) !== a.fontSize)
   }
 
   /**
-   * A− / A+: each text box one step smaller or bigger from its own size (as
+   * Smaller / bigger: each text box one step smaller or bigger from its own size (as
    * the text.smaller / text.bigger shortcuts do), not all set to the first
    * box's; one undo step.
    */

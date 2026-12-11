@@ -7,12 +7,13 @@
   import type { TextAlign } from '../../core/session/model'
   import { settings } from '../../core/settings/settings.svelte'
   import type { TextStyle } from '../select/styleTypes'
+  import TextSizeIcon from '../../ui/TextSizeIcon.svelte'
   import { DEFAULT_BACKGROUND, FONT_SIZE_MAX, FONT_SIZE_MIN, steppedFontSize } from './settings'
 
   // Text box style controls: the text tool's options and a selected box's
   // Style card. `onchange` reports each step of a drag (slider, custom
   // colour), `oncommit` the final value; both with only the changed fields.
-  // Beside the font size: A− / A+ (one point smaller or bigger, one commit
+  // Beside the font size: smaller / bigger (an A with a caret, TextSizeIcon; one point, one commit
   // each; `onstep` when the caller steps each box from its own size) and the
   // bold and italic toggles (both may be on).
   // Alignment, used less often, comes last in its own section.
@@ -26,9 +27,9 @@
     value: TextStyle
     onchange(patch: Partial<TextStyle>): void
     oncommit(patch: Partial<TextStyle>): void
-    /** A− / A+ (-1 / 1) clicked; without it, `value`'s size is stepped and committed. */
+    /** smaller / bigger (-1 / 1) clicked; without it, `value`'s size is stepped and committed. */
     onstep?(direction: -1 | 1): void
-    /** Whether A− / A+ (-1 / 1) changes anything (the button is off otherwise); by default `value`'s size. */
+    /** Whether smaller / bigger (-1 / 1) changes anything (the button is off otherwise); by default `value`'s size. */
     canStep?(direction: -1 | 1): boolean
   } = $props()
 
@@ -74,7 +75,7 @@
       title={withShortcut('Smaller font (1 pt)', 'text.smaller')}
       disabled={!canStep(-1)}
       onclick={() => step(-1)}
-      ><span>A</span><span class="sign">−</span></button
+      ><TextSizeIcon dir={-1} /></button
     >
     <button
       type="button"
@@ -83,7 +84,7 @@
       title={withShortcut('Bigger font (1 pt)', 'text.bigger')}
       disabled={!canStep(1)}
       onclick={() => step(1)}
-      ><span>A</span><span class="sign">+</span></button
+      ><TextSizeIcon dir={1} /></button
     >
     <button
       type="button"
@@ -187,20 +188,11 @@
     background: var(--bg-deep);
     color: var(--text);
   }
-  /* A and sign centred as one group, both ways; the sign sits at the A's middle. */
+  /* The icon centred both ways (the same as the explanation fields' text size buttons). */
   .step {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 1px;
-  }
-  .step span {
-    display: block;
-    line-height: 1;
-  }
-  /* The A as big as the B and I beside it; the sign a little smaller (the app's 12px minimum). */
-  .sign {
-    font-size: 12px;
   }
   .bold {
     font-weight: bold;

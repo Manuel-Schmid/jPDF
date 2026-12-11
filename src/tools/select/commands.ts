@@ -189,7 +189,7 @@ export const TEXT_STYLE_COMMANDS: readonly { id: string; style: 'bold' | 'italic
 
 /**
  * The font size of the selected text boxes one point smaller or bigger, as
- * the A− / A+ buttons of the Style card do. Off (so the keys pass through)
+ * the smaller / bigger buttons of the Style card do. Off (so the keys pass through)
  * while no selected box can go further.
  */
 export const FONT_SIZE_COMMANDS: readonly { id: string; direction: -1 | 1; title: string }[] = [
