@@ -13,17 +13,29 @@
   // Style card. `onchange` reports each step of a drag (slider, custom
   // colour), `oncommit` the final value; both with only the changed fields.
   // Beside the font size: A− / A+ (one point smaller or bigger, one commit
-  // each) and the bold and italic toggles (both may be on).
+  // each; `onstep` when the caller steps each box from its own size) and the
+  // bold and italic toggles (both may be on).
   // Alignment, used less often, comes last in its own section.
   let {
     value,
     onchange,
     oncommit,
+    onstep,
+    canStep = (direction) => steppedFontSize(value.fontSize, direction) !== value.fontSize,
   }: {
     value: TextStyle
     onchange(patch: Partial<TextStyle>): void
     oncommit(patch: Partial<TextStyle>): void
+    /** A− / A+ (-1 / 1) clicked; without it, `value`'s size is stepped and committed. */
+    onstep?(direction: -1 | 1): void
+    /** Whether A− / A+ (-1 / 1) changes anything (the button is off otherwise); by default `value`'s size. */
+    canStep?(direction: -1 | 1): boolean
   } = $props()
+
+  function step(direction: -1 | 1): void {
+    if (onstep) onstep(direction)
+    else oncommit({ fontSize: steppedFontSize(value.fontSize, direction) })
+  }
 
   const ALIGN_OPTIONS: { value: TextAlign; label: string }[] = [
     { value: 'left', label: 'Left' },
@@ -60,8 +72,8 @@
       class="step"
       aria-label="Smaller font"
       title={withShortcut('Smaller font (1 pt)', 'text.smaller')}
-      disabled={value.fontSize <= FONT_SIZE_MIN}
-      onclick={() => oncommit({ fontSize: steppedFontSize(value.fontSize, -1) })}
+      disabled={!canStep(-1)}
+      onclick={() => step(-1)}
       ><span>A</span><span class="sign">−</span></button
     >
     <button
@@ -69,8 +81,8 @@
       class="step"
       aria-label="Bigger font"
       title={withShortcut('Bigger font (1 pt)', 'text.bigger')}
-      disabled={value.fontSize >= FONT_SIZE_MAX}
-      onclick={() => oncommit({ fontSize: steppedFontSize(value.fontSize, 1) })}
+      disabled={!canStep(1)}
+      onclick={() => step(1)}
       ><span>A</span><span class="sign">+</span></button
     >
     <button

@@ -6,11 +6,14 @@ export const FONT_SIZE_MAX = 72
 
 /**
  * The font size one step smaller (-1) or bigger (+1): the next whole point
- * (12.5 goes to 12 or 13), within FONT_SIZE_MIN..FONT_SIZE_MAX.
+ * (12.5 goes to 12 or 13), within FONT_SIZE_MIN..FONT_SIZE_MAX. A size
+ * already at or past the limit in that direction stays as it is: a box made
+ * elsewhere may be bigger than the maximum (or smaller than the minimum),
+ * and a step never goes the other way (100 pt bigger stays 100, smaller is 99).
  */
 export function steppedFontSize(size: number, direction: -1 | 1): number {
-  const next = direction > 0 ? Math.floor(size) + 1 : Math.ceil(size) - 1
-  return Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, next))
+  if (direction > 0) return size >= FONT_SIZE_MAX ? size : Math.min(FONT_SIZE_MAX, Math.floor(size) + 1)
+  return size <= FONT_SIZE_MIN ? size : Math.max(FONT_SIZE_MIN, Math.ceil(size) - 1)
 }
 
 export interface TextSettings {

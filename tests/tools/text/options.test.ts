@@ -82,6 +82,14 @@ describe('font size steps', () => {
     expect(steppedFontSize(FONT_SIZE_MAX, 1)).toBe(FONT_SIZE_MAX)
   })
 
+  it('steppedFontSize never steps a size past the range the other way', () => {
+    // Boxes made elsewhere may be outside the range: bigger keeps 100, smaller is one point less.
+    expect(steppedFontSize(100, 1)).toBe(100)
+    expect(steppedFontSize(100, -1)).toBe(99)
+    expect(steppedFontSize(4, -1)).toBe(4)
+    expect(steppedFontSize(4, 1)).toBe(5)
+  })
+
   it('A− / A+ make the tool font size one point smaller or bigger', async () => {
     const update = vi.fn()
     const r = render(Options, { props: { settings, update } })

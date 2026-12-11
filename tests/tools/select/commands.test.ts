@@ -442,6 +442,11 @@ describe('text style commands', () => {
     const out = steppedFontSizes([tb('a', { fontSize: FONT_SIZE_MAX }), tb('b')], 1)
     expect(out.map((a) => [a.id, a.fontSize])).toEqual([['b', 11]])
   })
+
+  it('steppedFontSizes never makes a box above the maximum smaller when asked for bigger', () => {
+    expect(steppedFontSizes([tb('a', { fontSize: 100 })], 1)).toEqual([])
+    expect(steppedFontSizes([tb('a', { fontSize: 100 })], -1).map((a) => a.fontSize)).toEqual([99])
+  })
 })
 
 describe('text boxes with linked markup', () => {
