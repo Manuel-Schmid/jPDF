@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { CommandRegistry } from '../../../src/core/registry/commands'
 import { KeybindingRegistry } from '../../../src/core/registry/keybindings'
 import { addAnnotations } from '../../../src/core/session/commands'
@@ -42,5 +42,20 @@ describe('registerEditCommands', () => {
     expect(cmds.canExecute('edit.undo')).toBe(false)
     dispose()
     expect(cmds.has('edit.undo')).toBe(false)
+  })
+
+  it('page.bookmark toggles the bookmark of the current page with Ctrl+Shift+B', async () => {
+    const toggleBookmarks = vi.fn()
+    const session = { pages: [{}, {}, {}], currentPage: 2, toggleBookmarks } as unknown as DocumentSession
+    const cmds = new CommandRegistry()
+    const keys = new KeybindingRegistry(cmds)
+    let active: DocumentSession | null = session
+    const dispose = registerEditCommands(() => active, cmds, keys)
+    expect(keys.handle(key({ key: 'B', ctrlKey: true, shiftKey: true }))).toBe(true)
+    await Promise.resolve()
+    expect(toggleBookmarks).toHaveBeenCalledWith([1])
+    active = null
+    expect(cmds.canExecute('page.bookmark')).toBe(false)
+    dispose()
   })
 })

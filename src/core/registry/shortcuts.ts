@@ -126,6 +126,7 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
     defaultChords: ['Ctrl+B', 'F4'],
     context: '{Ctrl+B}: no text box selected',
   },
+  { id: 'page.bookmark', group: 'view', label: 'Bookmark the current page', defaultChords: ['Ctrl+Shift+B'] },
   // F11 shows the desktop on macOS; ⌃⌘F is its fullscreen key.
   {
     id: 'view.fullscreen',

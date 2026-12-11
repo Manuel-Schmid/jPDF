@@ -4,13 +4,14 @@ const mocks = vi.hoisted(() => ({
   doc: null as unknown,
   annotations: [] as unknown[] | Error,
   explanations: [] as unknown[] | undefined,
+  bookmarks: undefined as boolean[] | undefined,
   removeBlankPdf: vi.fn(async () => {}),
 }))
 vi.mock('../../../src/core/ipc/api', () => ({
   openPdf: vi.fn(async () => new ArrayBuffer(8)),
   readDocument: vi.fn(async () => {
     if (mocks.annotations instanceof Error) throw mocks.annotations
-    return { annotations: mocks.annotations, explanations: mocks.explanations ?? [] }
+    return { annotations: mocks.annotations, explanations: mocks.explanations ?? [], bookmarks: mocks.bookmarks }
   }),
   removeBlankPdf: mocks.removeBlankPdf,
 }))
@@ -763,6 +764,78 @@ describe('DocumentSession explanations', () => {
     expect(s.explanations.map((e) => e?.text ?? null)).toEqual(['kept', null, null, null])
     expect(s.dirty).toBe(false)
     expect(s.explanationsToSave()).toBe(s.explanations)
+  })
+})
+
+describe('DocumentSession bookmarks', () => {
+  async function openWith(bookmarks: boolean[] | undefined) {
+    mocks.bookmarks = bookmarks
+    mocks.doc = fakeDoc(uniform)
+    const session = await DocumentSession.open('C:/docs/b.pdf')
+    mocks.bookmarks = undefined
+    return session
+  }
+
+  it('loads one flag per page from the file, clean; a file without any saves none', async () => {
+    const none = await openWith(undefined)
+    expect(none.bookmarks).toEqual([false, false, false, false])
+    expect(none.bookmarksToSave()).toBeUndefined()
+    const t = await openWith([false, true])
+    expect(t.bookmarks).toEqual([false, true, false, false])
+    expect(t.isBookmarked(1)).toBe(true)
+    expect(t.dirty).toBe(false)
+    expect(t.bookmarksToSave()).toBe(t.bookmarks)
+  })
+
+  it('toggling is an undo step that marks the document unsaved; several pages toggle together', async () => {
+    const t = await openWith(undefined)
+    t.toggleBookmarks([2])
+    expect(t.bookmarks).toEqual([false, false, true, false])
+    expect(t.dirty).toBe(true)
+    expect(t.bookmarksToSave()).toBe(t.bookmarks)
+    // Not all bookmarked: all get bookmarked; then all bookmarked: all are removed.
+    t.toggleBookmarks([1, 2, 99])
+    expect(t.bookmarks).toEqual([false, true, true, false])
+    t.toggleBookmarks([1, 2])
+    expect(t.bookmarks).toEqual([false, false, false, false])
+    // Neither the file nor the session has one now: nothing to write.
+    expect(t.bookmarksToSave()).toBeUndefined()
+    t.history.undo()
+    t.history.undo()
+    t.history.undo()
+    expect(t.bookmarks).toEqual([false, false, false, false])
+    expect(t.dirty).toBe(false)
+  })
+
+  it('bookmarks move with duplicated and deleted pages', async () => {
+    const t = await openWith([true, false, true])
+    t.duplicatePage(0)
+    expect(t.bookmarks).toEqual([true, true, false, true, false])
+    t.deletePage(0)
+    expect(t.bookmarks).toEqual([true, false, true, false])
+  })
+
+  it('leaves the file bookmarks alone when they could not be read', async () => {
+    mocks.annotations = new Error('damaged')
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const t = await openWith(undefined)
+    t.toggleBookmarks([0])
+    expect(t.bookmarksToSave()).toBeUndefined()
+    mocks.annotations = []
+    vi.restoreAllMocks()
+  })
+
+  it('a reload takes the saved file bookmarks as clean, and markBookmarksSaved records what the file has', async () => {
+    const t = await openWith(undefined)
+    t.toggleBookmarks([3])
+    t.markBookmarksSaved(t.bookmarksToSave())
+    expect(t.bookmarksInFile).toBe(true)
+    mocks.bookmarks = [false, false, false, true]
+    t.applyReload(await t.loadSaved())
+    mocks.bookmarks = undefined
+    expect(t.bookmarks).toEqual([false, false, false, true])
+    expect(t.dirty).toBe(false)
+    expect(t.bookmarksToSave()).toBe(t.bookmarks)
   })
 })
 

@@ -5,7 +5,7 @@ import type { PdfDoc } from './pdfEngine'
 
 /** What the sidebar shows of one document, kept while it is closed or another document is in front. */
 export class SidebarState {
-  tab = $state<'pages' | 'contents'>('pages')
+  tab = $state<'pages' | 'contents' | 'bookmarks'>('pages')
   /** The document's outline; empty until read, or when it has none. */
   chapters = $state.raw<Chapter[]>([])
   /** Ids of the unfolded chapters. */

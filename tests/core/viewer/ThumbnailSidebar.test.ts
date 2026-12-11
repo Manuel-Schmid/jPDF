@@ -3,6 +3,7 @@ import { fireEvent, render } from '@testing-library/svelte'
 import { tick } from 'svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DocumentSession } from '../../../src/core/session/session.svelte'
+import { sidebarState } from '../../../src/core/viewer/sidebarState.svelte'
 import ThumbnailSidebar from '../../../src/core/viewer/ThumbnailSidebar.svelte'
 import { thumbnailLayout, tileBox } from '../../../src/core/viewer/thumbnailList'
 
@@ -16,7 +17,7 @@ const OUTLINE = [
   { title: 'Basics', dest: fit(2), items: [{ title: 'Details', dest: fit(3), items: [] }] },
 ]
 
-function fakeSession(n: number, currentPage = 1, outline: unknown[] = []) {
+function fakeSession(n: number, currentPage = 1, outline: unknown[] = [], bookmarks: number[] = []) {
   return {
     id: 's1',
     currentPage,
@@ -30,6 +31,8 @@ function fakeSession(n: number, currentPage = 1, outline: unknown[] = []) {
     viewportH: 600,
     layout: { tops: Array.from({ length: n }, (_, i) => 16 + i * 858) },
     goToPage: vi.fn(),
+    bookmarks: Array.from({ length: n }, (_, i) => bookmarks.includes(i)),
+    toggleBookmarks: vi.fn(),
   } as unknown as DocumentSession
 }
 
@@ -45,7 +48,7 @@ afterEach(() => restore())
 describe('ThumbnailSidebar', () => {
   it('mounts only the tiles in view of a long document', () => {
     const { getAllByRole } = render(ThumbnailSidebar, { props: { session: fakeSession(500), side: 'left' } })
-    const tiles = getAllByRole('button')
+    const tiles = getAllByRole('button', { name: /^Page \d+$/ })
     expect(tiles.length).toBeGreaterThan(2)
     expect(tiles.length).toBeLessThan(15)
     expect(tiles[0].getAttribute('aria-label')).toBe('Page 1')
@@ -215,5 +218,48 @@ describe('ThumbnailSidebar', () => {
       expect(again.getByRole('tab', { name: 'Contents' }).getAttribute('aria-selected')).toBe('true')
       expect(s.doc.getOutline).toHaveBeenCalledTimes(1)
     })
+  })
+})
+
+describe('ThumbnailSidebar bookmarks', () => {
+  it('toggles a page bookmark from its thumbnail without going to the page', async () => {
+    const s = fakeSession(5, 1, [], [1])
+    const { getByRole } = render(ThumbnailSidebar, { props: { session: s, side: 'left' } })
+    const marked = getByRole('button', { name: 'Remove bookmark from page 2' })
+    expect(marked.getAttribute('aria-pressed')).toBe('true')
+    await fireEvent.click(getByRole('button', { name: 'Bookmark page 3' }))
+    expect(s.toggleBookmarks).toHaveBeenCalledWith([2])
+    expect(s.goToPage).not.toHaveBeenCalled()
+  })
+
+  it('has no tabs without bookmarks or an outline', async () => {
+    const { queryByRole } = render(ThumbnailSidebar, { props: { session: fakeSession(5), side: 'left' } })
+    await tick()
+    expect(queryByRole('tablist')).toBeNull()
+  })
+
+  it('has a Bookmarks tab with bookmarks, listing just those pages; clicking one goes there', async () => {
+    const s = fakeSession(6, 1, [], [1, 4])
+    const { getByRole, getAllByRole } = render(ThumbnailSidebar, { props: { session: s, side: 'left' } })
+    // An icon tab, named by its tooltip, with the number of bookmarks.
+    const tab = getByRole('tab', { name: 'Bookmarks' })
+    expect(tab.title).toBe('Bookmarks')
+    expect(tab.textContent?.trim()).toBe('2')
+    await fireEvent.click(tab)
+    expect(getAllByRole('button', { name: /^Page \d+$/ }).map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Page 2',
+      'Page 5',
+    ])
+    await fireEvent.click(getByRole('button', { name: 'Page 5' }))
+    expect(s.goToPage).toHaveBeenCalledWith(5)
+  })
+
+  it('keeps the open Bookmarks tab with a hint once no page is bookmarked', async () => {
+    const s = fakeSession(3)
+    sidebarState(s).tab = 'bookmarks'
+    const { getByRole, getByText, queryAllByRole } = render(ThumbnailSidebar, { props: { session: s, side: 'left' } })
+    expect(getByRole('tab', { name: 'Bookmarks' }).getAttribute('aria-selected')).toBe('true')
+    expect(getByText(/No bookmarks yet/)).toBeTruthy()
+    expect(queryAllByRole('button', { name: /^Page \d+$/ })).toHaveLength(0)
   })
 })

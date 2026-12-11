@@ -1,4 +1,5 @@
 import { frameSize, layoutLines, normalizeRotation } from '../geometry/textLayout'
+import type { PageBookmarks } from './bookmarks'
 import type { PageExplanations } from './explanations'
 import type { Command } from './history.svelte'
 import { newId, type Annotation, type Explanation, type Rect } from './model'
@@ -9,12 +10,21 @@ import type { AnnotationStore } from './store.svelte'
 
 /**
  * Owner of the page list the page commands edit (the DocumentSession). Its
- * explanation slots (one per page), if it has them, move with their pages.
+ * explanation slots and bookmark flags (one per page), if it has them, move
+ * with their pages.
  */
 export interface PageHost {
   pages: PageEntry[]
   explanations?: PageExplanations
+  bookmarks?: PageBookmarks
 }
+
+/**
+ * How a page command moves per-page slots (explanations, bookmarks) with
+ * its pages: the new list from the old one, where `fill(k)` is the slot of
+ * the k-th page the command adds that has none to copy.
+ */
+type Reindex = <T>(slots: readonly T[], fill: (k: number) => T) => T[]
 
 /**
  * One undo step changing the page list and the annotations together. The
@@ -27,11 +37,14 @@ function pageCommand(
   host: PageHost,
   apply: (s: AnnotationStore, pages: PageEntry[]) => PageEntry[],
   revert: (s: AnnotationStore) => void,
-  reindex?: (explanations: PageExplanations) => PageExplanations,
+  reindex?: Reindex,
+  /** Explanation of the k-th added page without one to copy (default none). */
+  added?: (k: number) => Explanation | null,
 ): Command {
   let before: PageEntry[] = []
   let after: PageEntry[] | null = null
   let explanationsBefore: PageExplanations | undefined
+  let bookmarksBefore: PageBookmarks | undefined
   /** Annotations as they were before `apply` moved or replaced them. */
   let originals: Annotation[] = []
   return {
@@ -45,7 +58,9 @@ function pageCommand(
       // Computed from the slots at the time (an explanation edited after an
       // undo is redone in its new place, not reset to an old copy).
       explanationsBefore = host.explanations
-      if (reindex && explanationsBefore) host.explanations = reindex(explanationsBefore)
+      bookmarksBefore = host.bookmarks
+      if (reindex && explanationsBefore) host.explanations = reindex(explanationsBefore, (k) => added?.(k) ?? null)
+      if (reindex && bookmarksBefore) host.bookmarks = reindex(bookmarksBefore, () => false)
     },
     undo: (s) => {
       revert(s)
@@ -53,6 +68,7 @@ function pageCommand(
       for (const a of originals) if (s.get(a.id) !== a && s.get(a.id)?.page === a.page) s.update(a.id, a)
       host.pages = before
       if (explanationsBefore) host.explanations = explanationsBefore
+      if (bookmarksBefore) host.bookmarks = bookmarksBefore
     },
   }
 }
@@ -80,8 +96,8 @@ export function duplicatePage(host: PageHost, i: number): Command {
       copies?.forEach((a) => s.remove(a.id))
       s.remapPages((p) => remapForDelete(i + 1)(p) ?? p)
     },
-    // The copy keeps the page's explanation.
-    (ex) => spliced(ex, i + 1, [ex[i] ?? null]),
+    // The copy keeps the page's explanation and bookmark.
+    (slots, fill) => spliced(slots, i + 1, [slots[i] ?? fill(0)]),
   )
 }
 
@@ -103,7 +119,7 @@ export function deletePage(host: PageHost, i: number): Command | null {
       // In z-order: each add lands at the end of the page.
       removed.forEach((a) => s.add(a))
     },
-    (ex) => ex.filter((_, k) => k !== i),
+    (slots) => slots.filter((_, k) => k !== i),
   )
 }
 
@@ -121,8 +137,8 @@ export function insertBlankPage(
       return insertEntry(pages, after + 1, { kind: 'blank', ...blank })
     },
     (s) => s.remapPages((p) => remapForDelete(after + 1)(p) ?? p),
-    // A new empty page has no explanation.
-    (ex) => spliced(ex, after + 1, [null]),
+    // A new empty page has no explanation and no bookmark.
+    (slots, fill) => spliced(slots, after + 1, [fill(0)]),
   )
 }
 
@@ -200,11 +216,11 @@ export function duplicatePages(host: PageHost, indices: Iterable<number>): Comma
       copies?.forEach((a) => s.remove(a.id))
       s.remapPages((p) => (p > last + n ? p - n : p))
     },
-    (ex) => spliced(ex, last + 1, list.map((i) => ex[i] ?? null)),
+    (slots, fill) => spliced(slots, last + 1, list.map((i, k) => slots[i] ?? fill(k))),
   )
 }
 
-/** A page to paste: what it shows, its annotations (any page index) and its explanation. */
+/** A page to paste: what it shows, its annotations (any page index) and its explanation (pasted pages are not bookmarked). */
 export interface PastedPage {
   entry: PageEntry
   annotations: readonly Annotation[]
@@ -236,7 +252,8 @@ export function pastePages(host: PageHost, after: number, pasted: readonly Paste
       copies?.forEach((a) => s.remove(a.id))
       s.remapPages((p) => (p >= at + n ? p - n : p))
     },
-    (ex) => spliced(ex, at, pasted.map((p) => p.explanation)),
+    (slots, fill) => spliced(slots, at, pasted.map((_, k) => fill(k))),
+    (k) => pasted[k].explanation,
   )
 }
 
@@ -271,7 +288,7 @@ export function deletePages(host: PageHost, indices: Iterable<number>): Command 
       // In z-order: each add lands at the end of its page.
       removed.forEach((a) => s.add(a))
     },
-    (ex) => ex.filter((_, k) => !gone.has(k)),
+    (slots) => slots.filter((_, k) => !gone.has(k)),
   )
 }
 

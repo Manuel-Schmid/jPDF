@@ -28,7 +28,7 @@ pub fn print_copy_from(
     sources: &PageSources,
 ) -> Result<Vec<u8>, AppError> {
     let original = read_file(&source.to_string_lossy())?;
-    Ok(write_incremental_from(&original, upserts, deletes, pages, orders, None, sources)?.0)
+    Ok(write_incremental_from(&original, upserts, deletes, pages, orders, None, None, sources)?.0)
 }
 
 #[tauri::command]

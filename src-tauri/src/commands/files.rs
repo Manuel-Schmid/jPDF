@@ -176,10 +176,11 @@ pub fn save_to_path_with_explanations(
     orders: &[PageOrder],
     explanations: Option<&[Option<ExplanationDto>]>,
 ) -> Result<SaveResult, AppError> {
-    save_to_path_from(source, target, upserts, deletes, pages, orders, explanations, &PageSources::new())
+    save_to_path_from(source, target, upserts, deletes, pages, orders, explanations, None, &PageSources::new())
 }
 
-/// `save_to_path_with_explanations` whose page plan may have pages pasted
+/// `save_to_path_with_explanations` that also sets the pages' bookmark flags
+/// (`None`: left as they are), and whose page plan may have pages pasted
 /// from other documents, imported from `sources`.
 #[allow(clippy::too_many_arguments)]
 pub fn save_to_path_from(
@@ -190,10 +191,12 @@ pub fn save_to_path_from(
     pages: Option<&[PageSpec]>,
     orders: &[PageOrder],
     explanations: Option<&[Option<ExplanationDto>]>,
+    bookmarks: Option<&[bool]>,
     sources: &PageSources,
 ) -> Result<SaveResult, AppError> {
     let original = read_file(&source.to_string_lossy())?;
-    let (bytes, refs) = write_incremental_from(&original, upserts, deletes, pages, orders, explanations, sources)?;
+    let (bytes, refs) =
+        write_incremental_from(&original, upserts, deletes, pages, orders, explanations, bookmarks, sources)?;
     write_atomic(target, &bytes)?;
     Ok(SaveResult { refs })
 }
@@ -289,6 +292,7 @@ pub async fn save_pdf(
     pages: Option<Vec<PageSpec>>,
     orders: Option<Vec<PageOrder>>,
     explanations: Option<Vec<Option<ExplanationDto>>>,
+    bookmarks: Option<Vec<bool>>,
     page_sources: State<'_, PageSourceStore>,
 ) -> Result<SaveResult, AppError> {
     let sources = page_sources.for_plan(pages.as_deref())?;
@@ -301,6 +305,7 @@ pub async fn save_pdf(
             pages.as_deref(),
             orders.as_deref().unwrap_or_default(),
             explanations.as_deref(),
+            bookmarks.as_deref(),
             &sources,
         )
     })

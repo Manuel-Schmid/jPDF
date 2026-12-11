@@ -42,7 +42,7 @@ pub fn without_annotations_from(
     let bytes = if flattened.is_empty() && pages.is_none() {
         original
     } else {
-        written = write_incremental_from(original, &flattened, &[], pages, &[], None, sources)?.0;
+        written = write_incremental_from(original, &flattened, &[], pages, &[], None, None, sources)?.0;
         &written[..]
     };
     let mut doc = load_document(bytes)?;

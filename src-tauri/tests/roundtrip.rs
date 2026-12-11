@@ -2154,6 +2154,102 @@ fn explanations_must_match_the_page_count() {
     assert!(matches!(err, AppError::InvalidPdf(_)));
 }
 
+// ---- Page bookmarks (/Bookmark in /PieceInfo /JuliePDF) ----
+
+fn save_data(
+    src: &[u8],
+    pages: Option<&[PageSpec]>,
+    explanations: Option<&[Option<ExplanationDto>]>,
+    bookmarks: Option<&[bool]>,
+) -> Vec<u8> {
+    write_incremental_from(src, &[], &[], pages, &[], explanations, bookmarks, &PageSources::new()).unwrap().0
+}
+
+fn bookmarks_of(bytes: &[u8]) -> Vec<bool> {
+    read_document(bytes).unwrap().bookmarks
+}
+
+#[test]
+fn bookmarks_write_reread_and_remove() {
+    let src = fixtures::simple_pdf(3);
+    assert_eq!(bookmarks_of(&src), vec![false, false, false]);
+
+    let one = save_data(&src, None, None, Some(&[true, false, true]));
+    assert!(one.starts_with(&src), "incremental: the original stays a prefix");
+    assert_eq!(bookmarks_of(&one), vec![true, false, true]);
+    // Page-piece data only: a flag, no explanation stream, no annotation.
+    let doc = Document::load_mem(&one).unwrap();
+    let page = doc.get_dictionary(doc.page_iter().next().unwrap()).unwrap();
+    assert!(page.has(b"LastModified"));
+    assert!(page.get(b"Annots").is_err());
+    let data = page.get_deref(b"PieceInfo", &doc).unwrap().as_dict().unwrap().get(b"JuliePDF").unwrap().as_dict().unwrap();
+    assert!(data.get(b"Bookmark").unwrap().as_bool().unwrap());
+    assert!(!data.has(b"Private"));
+    assert_eq!(explanations_of(&one), vec![None, None, None]);
+
+    // Removing the last flag of a page drops its /PieceInfo; the same flags again revise nothing.
+    let two = save_data(&one, None, None, Some(&[true, false, false]));
+    assert_eq!(bookmarks_of(&two), vec![true, false, false]);
+    let doc = Document::load_mem(&two).unwrap();
+    assert!(doc.get_dictionary(doc.page_iter().nth(2).unwrap()).unwrap().get(b"PieceInfo").is_err());
+    let same = save_data(&two, None, None, Some(&bookmarks_of(&two)));
+    assert!(!String::from_utf8_lossy(&same[two.len()..]).contains("/PieceInfo"));
+}
+
+#[test]
+fn bookmarks_and_explanations_are_kept_apart() {
+    let src = fixtures::simple_pdf(2);
+    let both = save_data(&src, None, Some(&[explanation("a"), None]), Some(&[true, true]));
+    assert_eq!(explanations_of(&both), vec![explanation("a"), None]);
+    assert_eq!(bookmarks_of(&both), vec![true, true]);
+
+    // Removing the explanation keeps the bookmark, and the other way round.
+    let no_text = save_data(&both, None, Some(&[None, None]), None);
+    assert_eq!(bookmarks_of(&no_text), vec![true, true]);
+    let text_only = save_data(&both, None, None, Some(&[false, false]));
+    assert_eq!(explanations_of(&text_only), vec![explanation("a"), None]);
+    assert_eq!(bookmarks_of(&text_only), vec![false, false]);
+    // Saving explanations alone (an older caller) leaves the flags alone.
+    let edited = save_explanations(&both, None, &[explanation("b"), explanation("c")]);
+    assert_eq!(bookmarks_of(&edited), vec![true, true]);
+}
+
+#[test]
+fn bookmarks_keep_other_apps_piece_info_and_follow_a_page_plan() {
+    let mut doc = Document::load_mem(&fixtures::simple_pdf(3)).unwrap();
+    let page_id = doc.page_iter().next().unwrap();
+    let other = doc.add_object(lopdf::dictionary! { "LastModified" => Object::string_literal("D:2020"), "Private" => 42 });
+    doc.get_dictionary_mut(page_id).unwrap().set("PieceInfo", lopdf::dictionary! { "Illustrator" => other });
+    let mut src = Vec::new();
+    doc.save_to(&mut src).unwrap();
+
+    let marked = save_data(&src, None, None, Some(&[true, false, true]));
+    let unmarked = save_data(&marked, None, None, Some(&[false, false, true]));
+    for bytes in [&marked, &unmarked] {
+        let doc = Document::load_mem(bytes).unwrap();
+        let page = doc.get_dictionary(doc.page_iter().next().unwrap()).unwrap();
+        let piece = page.get_deref(b"PieceInfo", &doc).unwrap().as_dict().unwrap();
+        assert_eq!(piece.get(b"Illustrator").unwrap().as_reference().unwrap(), other);
+    }
+
+    // Reorder, duplicate page 0 (the copy keeps the flag), drop page 1, add a blank page.
+    let plan = [
+        PageSpec::Source { index: 2, rotate: 90 },
+        PageSpec::Source { index: 0, rotate: 0 },
+        PageSpec::Source { index: 0, rotate: 0 },
+        PageSpec::Blank { width: 595.0, height: 842.0, rotate: 0 },
+    ];
+    let out = save_data(&marked, Some(&plan), None, Some(&[true, true, false, false]));
+    assert_eq!(bookmarks_of(&out), vec![true, true, false, false]);
+}
+
+#[test]
+fn bookmarks_must_match_the_page_count() {
+    let src = fixtures::simple_pdf(2);
+    let err = write_incremental_from(&src, &[], &[], None, &[], None, Some(&[true]), &PageSources::new()).unwrap_err();
+    assert!(matches!(err, AppError::InvalidPdf(_)));
+}
+
 // ---- Pages pasted from another document (PageSpec::Foreign) ----
 
 use std::sync::Arc;
@@ -2187,7 +2283,7 @@ fn pasted_page_is_imported_with_its_content_and_annotations() {
     let target = fixtures::simple_pdf(2);
     let plan = [source_page(0), foreign("src1", 1, 180), source_page(1)];
     let (out, refs) = write_incremental_from(
-        &target, &[ink("pasted", 1, [1.0, 0.0, 0.0])], &[], Some(&plan), &[], None, &sources(&[("src1", src.clone())]),
+        &target, &[ink("pasted", 1, [1.0, 0.0, 0.0])], &[], Some(&plan), &[], None, None, &sources(&[("src1", src.clone())]),
     )
     .unwrap();
     assert!(out.starts_with(&target), "incremental: the original stays a prefix");
@@ -2216,7 +2312,7 @@ fn pasted_pages_share_the_objects_they_have_in_common() {
     let src = fixtures::simple_pdf(3);
     let target = fixtures::simple_pdf(1);
     let plan = [source_page(0), foreign("a", 0, 0), foreign("a", 2, 0)];
-    let (out, _) = write_incremental_from(&target, &[], &[], Some(&plan), &[], None, &sources(&[("a", src)])).unwrap();
+    let (out, _) = write_incremental_from(&target, &[], &[], Some(&plan), &[], None, None, &sources(&[("a", src)])).unwrap();
     let doc = Document::load_mem(&out).unwrap();
     let font = |i: usize| {
         let page = doc.get_dictionary(doc.page_iter().nth(i).unwrap()).unwrap();
@@ -2233,7 +2329,7 @@ fn pasted_pages_leave_their_annotations_and_explanation_behind() {
     let src = save_explanations(&fixtures::pdf_with_foreign_annots(), None, &[explanation("source page")]);
     let target = fixtures::simple_pdf(1);
     let plan = [source_page(0), foreign("s", 0, 0)];
-    let (out, _) = write_incremental_from(&target, &[], &[], Some(&plan), &[], None, &sources(&[("s", src)])).unwrap();
+    let (out, _) = write_incremental_from(&target, &[], &[], Some(&plan), &[], None, None, &sources(&[("s", src)])).unwrap();
     let doc = Document::load_mem(&out).unwrap();
     let pasted = doc.get_dictionary(doc.page_iter().nth(1).unwrap()).unwrap();
     assert!(!pasted.has(b"Annots"));
@@ -2245,10 +2341,10 @@ fn pasted_pages_leave_their_annotations_and_explanation_behind() {
 fn pasted_page_with_its_source_missing_fails() {
     let target = fixtures::simple_pdf(1);
     let plan = [foreign("gone", 0, 0)];
-    let err = write_incremental_from(&target, &[], &[], Some(&plan), &[], None, &PageSources::new()).unwrap_err();
+    let err = write_incremental_from(&target, &[], &[], Some(&plan), &[], None, None, &PageSources::new()).unwrap_err();
     assert!(matches!(err, AppError::InvalidPdf(_)));
     let plan = [foreign("s", 5, 0)];
-    let err = write_incremental_from(&target, &[], &[], Some(&plan), &[], None, &sources(&[("s", fixtures::simple_pdf(1))]))
+    let err = write_incremental_from(&target, &[], &[], Some(&plan), &[], None, None, &sources(&[("s", fixtures::simple_pdf(1))]))
         .unwrap_err();
     assert!(matches!(err, AppError::InvalidPdf(_)));
 }
@@ -2259,7 +2355,7 @@ fn pasted_page_reopens_and_saves_again() {
     let target = fixtures::simple_pdf(1);
     let plan = [source_page(0), foreign("s", 1, 0)];
     let (once, _) = write_incremental_from(
-        &target, &[ink("a", 1, [0.0, 0.0, 1.0])], &[], Some(&plan), &[], None, &sources(&[("s", src)]),
+        &target, &[ink("a", 1, [0.0, 0.0, 1.0])], &[], Some(&plan), &[], None, None, &sources(&[("s", src)]),
     )
     .unwrap();
     // The saved file is an ordinary file now: a second save edits the pasted page in place.

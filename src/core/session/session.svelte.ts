@@ -11,6 +11,7 @@ import { thumbnailCache } from '../viewer/thumbnails'
 import { frameSize, layoutLines, normalizeRotation } from '../geometry/textLayout'
 import { toasts } from '../../ui/toasts.svelte'
 import { History } from './history.svelte'
+import { bookmarkSlots, hasAnyBookmark, setBookmarks, type PageBookmarks } from './bookmarks'
 import {
   explanationSlots, hasAnyExplanation, setExplanations, type ExplanationsCommand, type PageExplanations,
 } from './explanations'
@@ -38,6 +39,8 @@ export interface ReloadedDocument {
   annotations: Annotation[]
   /** The file's explanation slots; null when they could not be read. */
   explanations: (Explanation | null)[] | null
+  /** The file's bookmark flags; null when they could not be read. */
+  bookmarks: boolean[] | null
 }
 
 export function fileNameOf(path: string): string {
@@ -60,17 +63,22 @@ export const FLIP_REPEAT_MS = 200
 const SIZE_CHUNK = 16
 
 /**
- * JuliePDF-managed annotations and page explanations of the file. pdf.js
- * opens some damaged files the reader rejects; those still open, without
- * editable annotations, and their explanations are then unknown (`null`:
- * saving leaves whatever the file has).
+ * JuliePDF-managed annotations, page explanations and bookmarks of the
+ * file. pdf.js opens some damaged files the reader rejects; those still
+ * open, without editable annotations, and their explanations and bookmarks
+ * are then unknown (`null`: saving leaves whatever the file has).
  */
-async function readManaged(path: string): Promise<{ annotations: Annotation[]; explanations: DocumentData['explanations'] | null }> {
+async function readManaged(path: string): Promise<{
+  annotations: Annotation[]
+  explanations: DocumentData['explanations'] | null
+  bookmarks: DocumentData['bookmarks'] | null
+}> {
   try {
-    return await readDocument(path)
+    const read = await readDocument(path)
+    return { ...read, bookmarks: read.bookmarks ?? [] }
   } catch (e) {
     console.error(`Failed to read annotations of ${path}`, e)
-    return { annotations: [], explanations: null }
+    return { annotations: [], explanations: null, bookmarks: null }
   }
 }
 
@@ -170,6 +178,14 @@ export class DocumentSession {
   explanationsKnown = true
   /** Whether the file as last read or saved has explanations (saving must then write the slots). */
   explanationsInFile = false
+  /**
+   * Whether each page in `pages` is bookmarked; toggling is an undo step
+   * (toggleBookmarks), page operations move the flags with their pages.
+   * Unknown together with the explanations (explanationsKnown).
+   */
+  bookmarks: PageBookmarks = $state.raw([])
+  /** Whether the file as last read or saved has bookmarks (saving must then write the flags). */
+  bookmarksInFile = false
   #explanationsHidden = $state(false)
   /** Hides every explanation field at once (view state, not saved). */
   get explanationsHidden(): boolean {
@@ -241,6 +257,7 @@ export class DocumentSession {
     first: PageSize,
     annotations: Annotation[],
     explanations: (Explanation | null)[] | null = [],
+    bookmarks: boolean[] | null = [],
     untitled?: { title: string },
   ) {
     if (untitled) {
@@ -258,6 +275,7 @@ export class DocumentSession {
     this.sourceSizes = Array.from({ length: doc.numPages }, () => first)
     this.pages = identityPages(doc.numPages)
     this.loadExplanations(explanations, doc.numPages)
+    this.loadBookmarks(bookmarks, doc.numPages)
     this.pageSizesLoaded = this.loadRemainingSizes().catch((e: unknown) => {
       if (!this.disposed) console.error(`Failed to read page sizes of ${path}`, e)
     })
@@ -274,7 +292,7 @@ export class DocumentSession {
     try {
       const annotations = await withFreeTextLines(doc, read.annotations)
       const untitled = options?.untitled ? { title: options.title ?? 'Untitled' } : undefined
-      return new DocumentSession(path, doc, await pageSizeOf(doc, 1), annotations, read.explanations, untitled)
+      return new DocumentSession(path, doc, await pageSizeOf(doc, 1), annotations, read.explanations, read.bookmarks, untitled)
     } catch (e) {
       await doc.destroy()
       throw e
@@ -304,6 +322,46 @@ export class DocumentSession {
   /** Records that a save wrote `written` (see explanationsToSave). */
   markExplanationsSaved(written: PageExplanations | undefined): void {
     if (written) this.explanationsInFile = hasAnyExplanation(written)
+  }
+
+  /** Takes the file's bookmark flags (null: unreadable) as the session's, with no undo step. */
+  private loadBookmarks(read: boolean[] | null, numPages: number): void {
+    this.bookmarks = bookmarkSlots(read ?? [], numPages)
+    this.bookmarksInFile = hasAnyBookmark(this.bookmarks)
+  }
+
+  /**
+   * The bookmark flags a save should write, or undefined to leave the
+   * file's as they are: when they are unknown, or neither the file nor the
+   * session has any (so documents without bookmarks save as before).
+   */
+  bookmarksToSave(): PageBookmarks | undefined {
+    if (!this.explanationsKnown) return undefined
+    if (!this.bookmarksInFile && !hasAnyBookmark(this.bookmarks)) return undefined
+    return this.bookmarks
+  }
+
+  /** Records that a save wrote `written` (see bookmarksToSave). */
+  markBookmarksSaved(written: PageBookmarks | undefined): void {
+    if (written) this.bookmarksInFile = hasAnyBookmark(written)
+  }
+
+  isBookmarked(i: number): boolean {
+    return this.bookmarks[i] === true
+  }
+
+  /**
+   * Bookmarks the pages `indices`, or removes their bookmarks when all of
+   * them are bookmarked already: one undo step.
+   */
+  toggleBookmarks(indices: Iterable<number>): void {
+    const list = [...new Set(indices)].filter((i) => Number.isInteger(i) && i >= 0 && i < this.pages.length)
+    if (list.length === 0) return
+    const on = !list.every((i) => this.isBookmarked(i))
+    const changes = new Map(list.filter((i) => this.isBookmarked(i) !== on).map((i) => [i, on] as const))
+    const many = list.length > 1
+    const label = on ? (many ? 'Bookmark pages' : 'Bookmark page') : many ? 'Remove bookmarks' : 'Remove bookmark'
+    this.history.execute(setBookmarks(this, changes, label))
   }
 
   /** Sets explanations as one undo step. */
@@ -791,7 +849,12 @@ export class DocumentSession {
     const doc = await loadPdf(bytes)
     warnIfUnread(read)
     try {
-      return { doc, annotations: await withFreeTextLines(doc, read.annotations), explanations: read.explanations }
+      return {
+        doc,
+        annotations: await withFreeTextLines(doc, read.annotations),
+        explanations: read.explanations,
+        bookmarks: read.bookmarks,
+      }
     } catch (e) {
       await doc.destroy()
       throw e
@@ -804,7 +867,7 @@ export class DocumentSession {
    * and an empty history. The shown pages keep their sizes, so the view
    * stays put.
    */
-  applyReload({ doc, annotations, explanations }: ReloadedDocument): void {
+  applyReload({ doc, annotations, explanations, bookmarks }: ReloadedDocument): void {
     if (this.disposed) {
       void doc.destroy()
       return
@@ -822,6 +885,7 @@ export class DocumentSession {
     this.sourceSizes = Array.from({ length: doc.numPages }, (_, i) => shown[i] ?? shown[0])
     this.pages = identityPages(doc.numPages)
     this.loadExplanations(explanations, doc.numPages)
+    this.loadBookmarks(bookmarks, doc.numPages)
     void old.destroy()
     this.loadRemainingSizes().catch((e: unknown) => {
       if (!this.disposed) console.error(`Failed to read page sizes of ${path}`, e)

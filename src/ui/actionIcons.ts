@@ -1,3 +1,5 @@
+import Bookmark from '@lucide/svelte/icons/bookmark'
+import BookmarkMinus from '@lucide/svelte/icons/bookmark-minus'
 import BringToFront from '@lucide/svelte/icons/bring-to-front'
 import ChevronDown from '@lucide/svelte/icons/chevron-down'
 import ChevronUp from '@lucide/svelte/icons/chevron-up'
@@ -36,6 +38,8 @@ export const actionIcons = {
   insertPage: FilePlus,
   copyPage: Files,
   pastePage: ClipboardPaste,
+  bookmark: Bookmark,
+  removeBookmark: BookmarkMinus,
   bringToFront: BringToFront,
   bringForward: ChevronUp,
   sendBackward: ChevronDown,

@@ -4,6 +4,7 @@ import { commands as defaultCommands, type CommandRegistry } from '../core/regis
 import { keybindings as defaultKeybindings, type KeybindingRegistry } from '../core/registry/keybindings'
 import { bindShortcut } from '../core/registry/shortcuts'
 import { addAnnotations, compositeCommand, deleteAnnotations, updateAnnotation } from '../core/session/commands'
+import { setBookmarks, type PageBookmarks } from '../core/session/bookmarks'
 import { setExplanations, type PageExplanations } from '../core/session/explanations'
 import type { Command } from '../core/session/history.svelte'
 import type { Annotation } from '../core/session/model'
@@ -78,12 +79,17 @@ async function writeSession(s: DocumentSession, target: string): Promise<boolean
   // Sent only when the file or the session has explanations (see explanationsToSave).
   const explanations = s.explanationsToSave()
   const explanationsAtStart = s.explanations
+  // Likewise for bookmarks (see bookmarksToSave).
+  const bookmarks = s.bookmarksToSave()
+  const bookmarksAtStart = s.bookmarks
 
   let refs: Record<string, string>
   let plan: Awaited<typeof planning> = null
   try {
     plan = planning && (await planning)
-    ;({ refs } = await (explanations
+    ;({ refs } = await (bookmarks
+      ? savePdf(s.path, target, upserts, deletes, plan ?? undefined, orders, explanations, bookmarks)
+      : explanations
       ? savePdf(s.path, target, upserts, deletes, plan ?? undefined, orders, explanations)
       : plan || orders.length > 0
         ? savePdf(s.path, target, upserts, deletes, plan ?? undefined, orders)
@@ -97,9 +103,10 @@ async function writeSession(s: DocumentSession, target: string): Promise<boolean
   // Flattened annotations are now page content: pdf.js must draw the saved
   // pages, and the annotations leave the session, so reload as after a page change.
   s.markExplanationsSaved(explanations)
+  s.markBookmarksSaved(bookmarks)
   if (plan || upserts.some((a) => a.flattened)) {
     if (!samePath(target, s.path)) s.setPath(target)
-    await reloadSaved(s, before, pages, explanationsAtStart)
+    await reloadSaved(s, before, pages, explanationsAtStart, bookmarksAtStart)
     return true
   }
 
@@ -135,6 +142,7 @@ async function reloadSaved(
   before: Map<string, Annotation>,
   pages: DocumentSession['pages'],
   explanations: PageExplanations,
+  bookmarks: PageBookmarks,
 ): Promise<void> {
   const { store, history } = s
   let loaded: Awaited<ReturnType<DocumentSession['loadSaved']>>
@@ -154,6 +162,7 @@ async function reloadSaved(
   const removed = [...before.keys()].filter((id) => !store.get(id))
   const pagesChanged = s.pages !== pages
   const liveExplanations = s.explanations
+  const liveBookmarks = s.bookmarks
   s.applyReload(loaded)
   // A page operation since the save started is not in the file: the edits
   // made then cannot be placed on the reloaded pages (the page change itself
@@ -166,9 +175,14 @@ async function reloadSaved(
   const explanationEdits = new Map(
     liveExplanations.flatMap((e, i) => (e !== explanations[i] && e !== s.explanations[i] ? [[i, e] as const] : [])),
   )
-  if (changed.length === 0 && removed.length === 0 && explanationEdits.size === 0) return
+  // Bookmarks toggled meanwhile, the same way.
+  const bookmarkEdits = new Map(
+    liveBookmarks.flatMap((b, i) => (b !== bookmarks[i] && b !== s.bookmarks[i] ? [[i, b] as const] : [])),
+  )
+  if (changed.length === 0 && removed.length === 0 && explanationEdits.size === 0 && bookmarkEdits.size === 0) return
   const parts: Command[] = []
   if (explanationEdits.size) parts.push(setExplanations(s, explanationEdits))
+  if (bookmarkEdits.size) parts.push(setBookmarks(s, bookmarkEdits, 'Bookmark page'))
   const gone = removed.flatMap((id) => store.get(id) ?? [])
   if (gone.length) parts.push(deleteAnnotations(gone))
   for (const a of changed) {

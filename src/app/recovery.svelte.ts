@@ -4,6 +4,7 @@ import {
 import { addAnnotations, compositeCommand, deleteAnnotations, updateAnnotation } from '../core/session/commands'
 import { normalizeRotation } from '../core/geometry/textLayout'
 import { annotationKinds } from '../core/registry/annotationKinds'
+import { bookmarkSlots, setBookmarks, type PageBookmarks } from '../core/session/bookmarks'
 import { explanationSlots, setExplanations, type PageExplanations } from '../core/session/explanations'
 import type { Command } from '../core/session/history.svelte'
 import type { Annotation, Explanation } from '../core/session/model'
@@ -57,11 +58,15 @@ export interface RecoverySnapshot {
    * has any; absent in snapshots of older versions and when there are none.
    */
   explanations?: (Explanation | null)[]
+  /** The page bookmarks (one flag per page), when the file or the session has any (see bookmarksToSave). */
+  bookmarks?: boolean[]
 }
 
 /** The parts of a DocumentSession recovery uses. */
 export type RecoverableSession = Pick<
-  DocumentSession, 'id' | 'path' | 'store' | 'history' | 'dirty' | 'broken' | 'pages' | 'explanations' | 'explanationsToSave'
+  DocumentSession,
+  'id' | 'path' | 'store' | 'history' | 'dirty' | 'broken' | 'pages' | 'explanations' | 'explanationsToSave' | 'bookmarks'
+  | 'bookmarksToSave'
 > & {
   doc: { numPages: number }
   untitled?: boolean
@@ -104,6 +109,7 @@ export function buildSnapshot(
     return { ...a, image: { ...a.image, png: '' } }
   })
   const explanations = s.explanationsToSave()
+  const bookmarks = s.bookmarksToSave()
   const snapshot: RecoverySnapshot = {
     ...base,
     pagesChanged,
@@ -113,6 +119,7 @@ export function buildSnapshot(
     orders: s.store.pageOrders(),
     images,
     ...(explanations ? { explanations: [...explanations] } : {}),
+    ...(bookmarks ? { bookmarks: [...bookmarks] } : {}),
   }
   return { snapshot, newImages }
 }
@@ -325,6 +332,7 @@ export function parseSnapshot(value: unknown): RecoverySnapshot | null {
     typeof v.images === 'object' &&
     v.images !== null &&
     (v.explanations === undefined || Array.isArray(v.explanations)) &&
+    (v.bookmarks === undefined || Array.isArray(v.bookmarks)) &&
     (v.pages === undefined || (Array.isArray(v.pages) && v.pages.every(isPageEntry)))
   return ok ? (v as RecoverySnapshot) : null
 }
@@ -413,6 +421,12 @@ export function recoveryCommand(s: RecoverableSession, snap: RecoverySnapshot, e
     })
     if (changes.size) parts.push(setExplanations(s, changes, 'Restore explanations'))
   }
+  // Bookmarks the same way.
+  if (!restored && snap.bookmarks && snap.bookmarks.length === pageCount) {
+    const flags = bookmarkSlots(snap.bookmarks, pageCount)
+    const changes = new Map(flags.flatMap((b, i) => (b !== (s.bookmarks[i] === true) ? [[i, b] as const] : [])))
+    if (changes.size) parts.push(setBookmarks(s, changes, 'Restore bookmarks'))
+  }
   return parts.length ? compositeCommand('Restore unsaved changes', parts) : null
 }
 
@@ -463,18 +477,25 @@ function restoredPages(
     snap.explanations && snap.explanations.length === pages.length
       ? explanationSlots(snap.explanations, pages.length)
       : pages.map((p) => (p.kind === 'source' ? (fileSlots[p.source] ?? null) : null))
-  let before: { pages: PageEntry[]; explanations: PageExplanations } | null = null
+  const fileFlags = s.bookmarks
+  const bookmarks: PageBookmarks =
+    snap.bookmarks && snap.bookmarks.length === pages.length
+      ? bookmarkSlots(snap.bookmarks, pages.length)
+      : pages.map((p) => p.kind === 'source' && fileFlags[p.source] === true)
+  let before: { pages: PageEntry[]; explanations: PageExplanations; bookmarks: PageBookmarks } | null = null
   const command: Command = {
     label: 'Restore pages',
     do: () => {
-      before = { pages: s.pages, explanations: s.explanations }
+      before = { pages: s.pages, explanations: s.explanations, bookmarks: s.bookmarks }
       s.pages = pages
       s.explanations = explanations
+      s.bookmarks = bookmarks
     },
     undo: () => {
       if (!before) return
       s.pages = before.pages
       s.explanations = before.explanations
+      s.bookmarks = before.bookmarks
     },
   }
   return { command, pages, shifts }

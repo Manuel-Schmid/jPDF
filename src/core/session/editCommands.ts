@@ -3,7 +3,7 @@ import { keybindings as defaultKeybindings, type KeybindingRegistry } from '../r
 import { bindShortcut } from '../registry/shortcuts'
 import type { DocumentSession } from './session.svelte'
 
-/** Registers edit.undo / edit.redo for the active session. */
+/** Registers edit.undo / edit.redo and page.bookmark (an undoable edit too) for the active session. */
 export function registerEditCommands(
   active: () => DocumentSession | null,
   commands: CommandRegistry = defaultCommands,
@@ -21,6 +21,12 @@ export function registerEditCommands(
       title: 'Redo',
       can: (s: DocumentSession) => s.history.canRedo,
       run: (s: DocumentSession) => s.history.redo(),
+    },
+    {
+      id: 'page.bookmark',
+      title: 'Bookmark page',
+      can: (s: DocumentSession) => s.pages.length > 0,
+      run: (s: DocumentSession) => s.toggleBookmarks([s.currentPage - 1]),
     },
   ]
   const disposers = defs.flatMap((d) => [
