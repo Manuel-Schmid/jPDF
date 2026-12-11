@@ -11,6 +11,7 @@ import { AnnotationStore } from '../../../src/core/session/store.svelte'
 import { registerTextLayer } from '../../../src/core/viewer/textLayers'
 import { settings as appSettings } from '../../../src/core/settings/settings.svelte'
 import { toasts } from '../../../src/ui/toasts.svelte'
+import { UNMARK_COLOR, UNMARK_OPACITY } from '../../../src/tools/shared/unmark'
 
 const red: TextLineSettings = { color: [1, 0, 0] }
 
@@ -246,5 +247,108 @@ describe('underline and strikethrough tools', () => {
     handler.onDeactivate!()
     selectIn(el.firstElementChild!, 5)
     expect(executed).toHaveLength(0)
+  })
+})
+
+describe('pen re-marking with the same colour (#356)', () => {
+  /** A pointer event of `pointerType` (jsdom has no PointerEvent). */
+  function pointer(type: string, pointerType: string) {
+    const e = new MouseEvent(type, { button: 0, bubbles: true })
+    Object.defineProperty(e, 'pointerType', { value: pointerType })
+    Object.defineProperty(e, 'pointerId', { value: 7 })
+    return e
+  }
+  /** "one two three" as three words on one line, `two` at x 40..60. */
+  function words() {
+    const el = layer(0, [
+      { text: 'one', rect: [10, 100, 30, 110] },
+      { text: 'two', rect: [40, 100, 60, 110] },
+      { text: 'three', rect: [70, 100, 100, 110] },
+    ])
+    return [...el.children]
+  }
+  const base = { page: 0, sourceRef: null, modifiedAt: 'old', author: 'A' }
+  /** An underline from client x1..x2 on the words' line. */
+  const underline = (id: string, x1: number, x2: number, color: TextLineAnnotation['color'] = [1, 0, 0]): TextLineAnnotation => ({
+    ...base, id, kind: 'underline', color, quads: [[x1, 900, x2, 900, x1, 890, x2, 890]],
+  })
+  /** Drags with `pointerType` from the start of `from` to the end of `to`, previewing once, then lifts. */
+  function stroke(pointerType: string, from: Element, to: Element = from) {
+    from.dispatchEvent(pointer('pointerdown', pointerType))
+    const range = document.createRange()
+    range.setStart(from.firstChild!, 0)
+    range.setEnd(to.firstChild!, to.textContent!.length)
+    window.getSelection()!.removeAllRanges()
+    window.getSelection()!.addRange(range)
+    document.dispatchEvent(new Event('selectionchange'))
+    runFrames()
+    window.dispatchEvent(pointer('pointerup', pointerType))
+  }
+  const quadsOf = (a: Annotation) => (a as TextLineAnnotation).quads
+
+  it('a pen over text all underlined in that colour cuts it out, leaving two separate underlines; one undo restores it', () => {
+    const [, two] = words()
+    const old = underline('old', 10, 100)
+    const { store, executed } = setup('underline', red, [old])
+    stroke('pen', two)
+    expect(executed).toHaveLength(1)
+    const list = store.byPage(0)
+    expect(list.map(quadsOf)).toEqual([[[10, 900, 40, 900, 10, 890, 40, 890]], [[60, 900, 100, 900, 60, 890, 100, 890]]])
+    expect(list[0].id).toBe('old')
+    expect(list[1].id).not.toBe('old')
+    executed[0].undo(store)
+    expect(store.byPage(0)).toEqual([old])
+  })
+
+  it('previews the cut in the unmark tint, and the line again once the pen reaches unmarked text', () => {
+    const [, two, three] = words()
+    const { previews } = setup('strikeout', red, [{ ...underline('old', 10, 60), kind: 'strikeout' }])
+    two.dispatchEvent(pointer('pointerdown', 'pen'))
+    drag(two, 3)
+    runFrames()
+    expect(previews.at(-1)).toEqual([expect.objectContaining({ kind: 'highlight', color: UNMARK_COLOR, opacity: UNMARK_OPACITY })])
+    const range = document.createRange()
+    range.setStart(two.firstChild!, 0)
+    range.setEnd(three.firstChild!, 5)
+    window.getSelection()!.removeAllRanges()
+    window.getSelection()!.addRange(range)
+    document.dispatchEvent(new Event('selectionchange'))
+    runFrames()
+    expect(previews.at(-1)).toEqual([expect.objectContaining({ kind: 'strikeout', color: [1, 0, 0] })])
+    window.dispatchEvent(pointer('pointerup', 'pen'))
+    expect(previews.at(-1)).toEqual([])
+  })
+
+  it('a pen from inside an underline onto unmarked text extends it instead', () => {
+    const [, two, three] = words()
+    const { store } = setup('underline', red, [underline('old', 10, 60)])
+    stroke('pen', two, three)
+    expect(store.byPage(0).map((a) => a.id)).toEqual(['old'])
+    // Merged into the old underline (the word gap is wider than the merge joins across).
+    expect(quadsOf(store.get('old')!)).toEqual([
+      [10, 900, 60, 900, 10, 890, 60, 890],
+      [70, 900, 100, 900, 70, 890, 100, 890],
+    ])
+  })
+
+  it('a pen over an underline of another colour replaces it as before', () => {
+    const [, two] = words()
+    const { store, previews } = setup('underline', red, [underline('blue', 10, 100, [0, 0, 1])])
+    stroke('pen', two)
+    expect(previews.flat().some((a) => a.kind === 'highlight')).toBe(false)
+    expect(store.byPage(0).map((a) => (a as TextLineAnnotation).color)).toEqual([[0, 0, 1], [0, 0, 1], [1, 0, 0]])
+  })
+
+  it.each(['mouse', 'touch'])('a %s drag over the same underline leaves it as it is', (pointerType) => {
+    const finger = appSettings.data.preferences.drawWithFinger
+    appSettings.data.preferences.drawWithFinger = true
+    cleanup.push(() => (appSettings.data.preferences.drawWithFinger = finger))
+    const [, two] = words()
+    const old = underline('old', 10, 100)
+    const { store, previews } = setup('underline', red, [old])
+    stroke(pointerType, two)
+    expect(previews.flat().some((a) => a.kind === 'highlight')).toBe(false)
+    expect(store.byPage(0).map((a) => a.id)).toEqual(['old'])
+    expect(quadsOf(store.get('old')!)).toEqual(old.quads)
   })
 })

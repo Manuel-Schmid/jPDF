@@ -283,6 +283,8 @@ function pressLayer(e: PointerEvent, t: Node): [Element, TextLayerPage] | null {
  * a left-button press inside a text layer (the overlay does not see that
  * pointerup: it lets input through to the text layer). The selection is
  * cleared when `commit` returns true. Returns the detach function.
+ * `commit` and `preview` also get the gesture's PointerEvent.pointerType
+ * (a pen re-marking marked text unmarks it, see penRemarkCommand).
  *
  * Mouse and pen presses near text drag the selection out themselves (see
  * startTextDrag); touch, Shift+click and double/triple clicks (word and
@@ -302,8 +304,8 @@ function pressLayer(e: PointerEvent, t: Node): [Element, TextLayerPage] | null {
  * gestures clear it. Either way no uncommitted selection is left behind.
  */
 export function listenForTextSelection(
-  commit: (sel: Selection) => boolean,
-  preview?: (sel: Ranges | null) => void,
+  commit: (sel: Selection, pointerType: string) => boolean,
+  preview?: (sel: Ranges | null, pointerType: string) => void,
   active: () => boolean = () => true,
 ): () => void {
   // Only a selection dragged out inside a text layer counts: Ctrl+A followed by a
@@ -327,7 +329,7 @@ export function listenForTextSelection(
   function stopPreview() {
     if (frame !== null) cancelAnimationFrame(frame)
     frame = null
-    if (previewing) preview?.(null)
+    if (previewing) preview?.(null, pointerType)
     previewing = false
   }
   function onSelectionChange() {
@@ -338,7 +340,7 @@ export function listenForTextSelection(
       previewing = true
       const sel = currentSelection()
       const next = sel && isMultiClick ? trimmedRanges(sel) : sel
-      preview!(next && next.rangeCount > 0 ? next : null)
+      preview!(next && next.rangeCount > 0 ? next : null, pointerType)
     })
   }
   function onPointerDown(e: PointerEvent) {
@@ -395,11 +397,12 @@ export function listenForTextSelection(
   function finish(x?: number, y?: number) {
     const fromText = startedInText
     const multiClick = isMultiClick
+    const type = pointerType
     startedInText = false
-    pointerType = ''
     isMultiClick = false
     endDrag(x, y)
     stopPreview()
+    pointerType = ''
     if (!fromText) return
     const sel = currentSelection()
     if (!sel) return
@@ -409,7 +412,7 @@ export function listenForTextSelection(
       for (let i = 0; i < trimmed.rangeCount; i++) sel.addRange(trimmed.getRangeAt(i))
       if (sel.isCollapsed || sel.rangeCount === 0) return
     }
-    if (commit(sel)) sel.removeAllRanges()
+    if (commit(sel, type)) sel.removeAllRanges()
   }
   function onPointerCancel(e: PointerEvent) {
     if (otherPointer(e)) return
