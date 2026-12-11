@@ -202,15 +202,7 @@
       {/if}
       <span class="actions">
       {#if ontextsize && mode === 'open' && !asking}
-        <button
-          type="button"
-          aria-label="Bigger text"
-          title="Bigger text"
-          disabled={textSize >= TEXT_SIZE.max}
-          onclick={() => ontextsize(1)}
-        >
-          <TextSizeIcon dir={1} />
-        </button>
+        <!-- Smaller left, bigger right, as beside the text boxes' font size. -->
         <button
           type="button"
           aria-label="Smaller text"
@@ -219,6 +211,15 @@
           onclick={() => ontextsize(-1)}
         >
           <TextSizeIcon dir={-1} />
+        </button>
+        <button
+          type="button"
+          aria-label="Bigger text"
+          title="Bigger text"
+          disabled={textSize >= TEXT_SIZE.max}
+          onclick={() => ontextsize(1)}
+        >
+          <TextSizeIcon dir={1} />
         </button>
       {/if}
       {#if ai}
