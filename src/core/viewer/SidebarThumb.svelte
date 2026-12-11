@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { PageViewport } from 'pdfjs-dist'
+  import Bookmark from '@lucide/svelte/icons/bookmark'
   import { annotationKinds } from '../registry/annotationKinds'
   import type { Annotation } from '../session/model'
   import type { PageEntry } from '../session/pages'
@@ -20,7 +21,9 @@
     box,
     renderBox,
     current,
+    bookmarked = false,
     onopen,
+    onbookmark,
   }: {
     session: DocumentSession
     /** 0-based position in the page list. */
@@ -41,7 +44,11 @@
     renderBox: number
     /** The page the viewer shows. */
     current: boolean
+    /** Whether the page is bookmarked: its bookmark (in the preview's corner) then always shows, filled. */
+    bookmarked?: boolean
     onopen: (i: number) => void
+    /** Toggles the page's bookmark (without the bookmark button when not given). */
+    onbookmark?: (i: number) => void
   } = $props()
 
   /** Edits reach the preview this long after the last change (never mid-edit). */
@@ -137,12 +144,12 @@
   })
 </script>
 
+<!-- The bookmark button sits beside the tile button (a button cannot hold another). -->
+<div class="thumb" class:bookmarked style:top="{top}px" style:height="{height}px">
 <button
   type="button"
   class="tile"
   class:current
-  style:top="{top}px"
-  style:height="{height}px"
   aria-label="Page {index + 1}"
   aria-current={current ? 'page' : undefined}
   onclick={() => onopen(index)}
@@ -166,12 +173,31 @@
   </span>
   <span class="label">{index + 1}</span>
 </button>
+{#if onbookmark}
+  <!-- In the preview's top-right corner (the preview is centred in the tile): a small icon, no box. -->
+  <button
+    type="button"
+    class="mark"
+    style:left="calc(50% + {size.w / 2 - 22}px)"
+    aria-label={bookmarked ? `Remove bookmark from page ${index + 1}` : `Bookmark page ${index + 1}`}
+    aria-pressed={bookmarked}
+    title={bookmarked ? 'Remove bookmark' : 'Bookmark page'}
+    onclick={() => onbookmark(index)}
+  >
+    <Bookmark size={16} />
+  </button>
+{/if}
+</div>
 
 <style>
-  .tile {
+  .thumb {
     position: absolute;
     left: 8px;
     right: 8px;
+  }
+  .tile {
+    position: absolute;
+    inset: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -238,5 +264,46 @@
   .tile.current .label {
     color: var(--accent-text);
     font-weight: 600;
+  }
+  /*
+   * Shown on hover or focus, always when bookmarked. No box: a soft shadow
+   * keeps the icon readable on light and dark pages alike.
+   */
+  .mark {
+    position: absolute;
+    top: 10px;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-sm);
+    color: #fff;
+    cursor: pointer;
+    opacity: 0;
+  }
+  .mark :global(svg) {
+    fill: rgba(0, 0, 0, 0.35);
+    filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.6));
+  }
+  .thumb:hover .mark,
+  .mark:focus-visible,
+  .bookmarked .mark {
+    opacity: 1;
+  }
+  .bookmarked .mark {
+    color: var(--accent);
+  }
+  .bookmarked .mark :global(svg) {
+    fill: currentColor;
+  }
+  .mark:hover :global(svg) {
+    transform: scale(1.15);
+  }
+  .mark:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 1px;
   }
 </style>

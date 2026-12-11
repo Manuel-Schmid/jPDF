@@ -18,6 +18,9 @@ export interface PageMenuActions {
   hasExplanation?(i: number): boolean
   addExplanation?(i: number): void
   removeExplanation?(i: number): void
+  /** Page bookmarks (optional: without them the menu has no bookmark item). */
+  isBookmarked?(i: number): boolean
+  toggleBookmarks?(indices: number[]): void
 }
 
 /** Pasting onto the page: the clipboard image ("Insert image") and copied annotations ("Paste annotation"). */
@@ -227,6 +230,7 @@ export function pageMenuItems(
     ...clipboardItems(page, attempt, clipboard),
     { label: 'Rotate right', icon: actionIcons.rotateRight, run: attempt('rotate', () => actions.rotatePage(i, 90)) },
     { label: 'Rotate left', icon: actionIcons.rotateLeft, run: attempt('rotate', () => actions.rotatePage(i, -90)) },
+    ...bookmarkItems(page, actions, attempt),
     ...menuGroup('Flatten', actionIcons.flatten, flattenItems),
     ...menuGroup('Explanation', actionIcons.explanation, explanationItems(i, actions, attempt, ai)),
     {
@@ -237,6 +241,21 @@ export function pageMenuItems(
       run: attempt('delete', () => actions.deletePage(i)),
     },
   ]
+}
+
+/** "Bookmark page N" or "Remove bookmark" for page `page` (1-based), if the actions support bookmarks. */
+function bookmarkItems(
+  page: number,
+  actions: PageMenuActions,
+  attempt: (what: string, op: () => void | Promise<unknown>, failure?: string) => () => void,
+): MenuItem[] {
+  const { isBookmarked, toggleBookmarks } = actions
+  if (!isBookmarked || !toggleBookmarks) return []
+  const on = isBookmarked.call(actions, page - 1)
+  const run = attempt('bookmark', () => toggleBookmarks.call(actions, [page - 1]), 'Could not change the bookmark')
+  return on
+    ? [{ label: 'Remove bookmark', icon: actionIcons.removeBookmark, run }]
+    : [{ label: `Bookmark page ${page}`, icon: actionIcons.bookmark, run }]
 }
 
 /** "Add explanation field" (to write in by hand; "Generate explanation with AI" next to it while AI is on) or "Remove explanation" for page `i`, if the actions support them. */

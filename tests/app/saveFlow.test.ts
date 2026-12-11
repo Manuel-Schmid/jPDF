@@ -66,6 +66,11 @@ function fakeSession(path = 'C:\\docs\\a.pdf', loaded: InkAnnotation[] = [], unt
     toSave: undefined as (Explanation | null)[] | undefined,
     explanationsToSave: vi.fn(() => s.toSave),
     markExplanationsSaved: vi.fn(),
+    /** Bookmark flags; `bookmarksToSend` is what bookmarksToSave() returns. */
+    bookmarks: [] as boolean[],
+    bookmarksToSend: undefined as boolean[] | undefined,
+    bookmarksToSave: vi.fn(() => s.bookmarksToSend),
+    markBookmarksSaved: vi.fn(),
     /** What loadSaved() reads from the saved file. */
     reloaded: [] as InkAnnotation[],
     loadSaved: vi.fn(async () => ({ annotations: s.reloaded })),
@@ -267,6 +272,53 @@ describe('saving explanations', () => {
     write.resolve({ refs: {} })
     await saving
     expect(s.explanations[0]?.text).toBe('typed while saving')
+    expect(s.history.canUndo).toBe(true)
+  })
+})
+
+describe('saving bookmarks', () => {
+  it('sends none when neither the file nor the session has any', async () => {
+    const s = fakeSession()
+    s.history.execute(addAnnotations([ink('a')]))
+    h.savePdf.mockResolvedValue({ refs: {} })
+    await saveSession(s)
+    expect(h.savePdf.mock.calls[0]).toHaveLength(4)
+    expect(s.markBookmarksSaved).toHaveBeenCalledWith(undefined)
+  })
+
+  it('sends the flags (with or without explanations) and records them as saved', async () => {
+    const s = fakeSession()
+    s.bookmarksToSend = [true, false]
+    h.savePdf.mockResolvedValue({ refs: {} })
+    expect(await saveSession(s)).toBe(true)
+    expect(h.savePdf).toHaveBeenCalledWith(s.path, s.path, [], [], undefined, [], undefined, s.bookmarksToSend)
+    expect(s.markBookmarksSaved).toHaveBeenCalledWith(s.bookmarksToSend)
+    const t = fakeSession()
+    t.toSave = [null, null]
+    t.bookmarksToSend = [false, true]
+    h.savePdf.mockClear()
+    await saveSession(t)
+    expect(h.savePdf.mock.calls[0].slice(6)).toEqual([t.toSave, t.bookmarksToSend])
+  })
+
+  it('keeps bookmarks toggled while a page save reloads the file', async () => {
+    const s = fakeSession()
+    s.plan = [{ kind: 'source', index: 0, rotate: 0 }]
+    s.bookmarks = [false]
+    s.bookmarksToSend = s.bookmarks
+    const write = deferred<{ refs: Record<string, string> }>()
+    h.savePdf.mockReturnValueOnce(write.promise)
+    s.applyReload.mockImplementation(() => {
+      s.store.load([])
+      s.history.reset()
+      s.bookmarks = [false]
+    })
+    const saving = saveSession(s)
+    await vi.waitFor(() => expect(h.savePdf).toHaveBeenCalled())
+    s.bookmarks = [true]
+    write.resolve({ refs: {} })
+    await saving
+    expect(s.bookmarks).toEqual([true])
     expect(s.history.canUndo).toBe(true)
   })
 })

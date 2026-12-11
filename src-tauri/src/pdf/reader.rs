@@ -10,7 +10,7 @@ use lopdf::{Dictionary, Document, Object, decode_text_string};
 use super::date::iso_from_pdf_date;
 use super::appearance::turned_bounds;
 use super::dto::{AnnotationDto, Background, Blend, Common, DocumentData, Fill, ImageData, InkRole, ShapeKind, Stroke, TextAlign};
-use super::explanations::read_explanations;
+use super::explanations::{read_bookmarks, read_explanations};
 use super::image::{encode_base64, png_size};
 use super::winansi::Face;
 use super::{annotation_nm, annotation_refs, format_source_ref, load_document, nm_owners};
@@ -22,10 +22,14 @@ pub fn read_annotations(bytes: &[u8]) -> Result<Vec<AnnotationDto>, AppError> {
     Ok(annotations_of(&load_document(bytes)?))
 }
 
-/// The annotations and page explanations of a file, read from one parse.
+/// The annotations, page explanations and page bookmarks of a file, read from one parse.
 pub fn read_document(bytes: &[u8]) -> Result<DocumentData, AppError> {
     let doc = load_document(bytes)?;
-    Ok(DocumentData { annotations: annotations_of(&doc), explanations: read_explanations(&doc) })
+    Ok(DocumentData {
+        annotations: annotations_of(&doc),
+        explanations: read_explanations(&doc),
+        bookmarks: read_bookmarks(&doc),
+    })
 }
 
 fn annotations_of(doc: &Document) -> Vec<AnnotationDto> {

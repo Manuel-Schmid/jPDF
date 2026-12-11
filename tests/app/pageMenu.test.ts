@@ -609,3 +609,26 @@ describe('pageMenuItems page clipboard', () => {
     err.mockRestore()
   })
 })
+
+describe('pageMenuItems bookmarks', () => {
+  function withBookmarks(on: boolean) {
+    return { ...actions(), isBookmarked: vi.fn(() => on), toggleBookmarks: vi.fn() }
+  }
+
+  it('offers "Bookmark page N" for a page without one, and "Remove bookmark" for a bookmarked page', async () => {
+    const a = withBookmarks(false)
+    const add = pageMenuItems(2, a).find((i) => i.label === 'Bookmark page 2')!
+    expect(add.icon).toBe(actionIcons.bookmark)
+    add.run()
+    await vi.waitFor(() => expect(a.toggleBookmarks).toHaveBeenCalledWith([1]))
+    const b = withBookmarks(true)
+    const remove = pageMenuItems(3, b).find((i) => i.label === 'Remove bookmark')!
+    expect(remove.icon).toBe(actionIcons.removeBookmark)
+    remove.run()
+    await vi.waitFor(() => expect(b.toggleBookmarks).toHaveBeenCalledWith([2]))
+  })
+
+  it('has no bookmark item without bookmark actions', () => {
+    expect(pageMenuItems(1, actions()).some((i) => /bookmark/i.test(i.label))).toBe(false)
+  })
+})

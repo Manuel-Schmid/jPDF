@@ -1,6 +1,10 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { isPrimaryPress } from '../platform'
+  import Bookmark from '@lucide/svelte/icons/bookmark'
+  import GalleryVertical from '@lucide/svelte/icons/gallery-vertical'
+  import TableOfContents from '@lucide/svelte/icons/table-of-contents'
+  import { bookmarkedPages, hasAnyBookmark } from '../session/bookmarks'
   import { firstOccurrences } from '../session/pages'
   import type { DocumentSession } from '../session/session.svelte'
   import { type Layout, visibleRange } from './layout'
@@ -17,7 +21,8 @@
    * column is laid out from the page sizes (thumbnailList.ts) and only the
    * tiles in view (plus a few) are mounted, so a long document costs no more
    * than a short one. Mounted only while open. A PDF with an outline gets a
-   * second tab with its table of contents (SidebarContents).
+   * tab with its table of contents (SidebarContents); a document with
+   * bookmarked pages a tab listing only those, in the same column.
    *
    * The edge facing the pages resizes it: `width` is its width now (also the
    * grid column the parent gives it), `renderWidth` the settled width the
@@ -46,14 +51,31 @@
   /** Tiles mounted beyond each end of the view. */
   const OVERSCAN = 3
 
+  /** Icons with their name as tooltip: three tabs fit at any sidebar width. */
   const TABS = [
-    { id: 'pages', label: 'Pages' },
-    { id: 'contents', label: 'Contents' },
+    { id: 'pages', label: 'Pages', Icon: GalleryVertical },
+    { id: 'contents', label: 'Contents', Icon: TableOfContents },
+    { id: 'bookmarks', label: 'Bookmarks', Icon: Bookmark },
   ] as const
 
   // The sidebar is mounted anew for each document.
   const view = untrack(() => sidebarState(session))
   const contents = $derived(view.tab === 'contents' && view.chapters.length > 0)
+  // Stays while open after the last bookmark is removed (an empty hint, not a vanishing tab).
+  const bookmarksTab = $derived(view.tab === 'bookmarks')
+  const tabs = $derived(
+    TABS.filter(
+      (t) =>
+        t.id === 'pages' ||
+        (t.id === 'contents' && view.chapters.length > 0) ||
+        (t.id === 'bookmarks' && (bookmarksTab || hasAnyBookmark(session.bookmarks))),
+    ),
+  )
+  const bookmarkCount = $derived(session.bookmarks.filter(Boolean).length)
+  /** The pages the column lists (indices into session.pages): all, or the bookmarked ones. */
+  const listed = $derived(
+    bookmarksTab ? bookmarkedPages(session.bookmarks) : Array.from(session.pages, (_, i) => i),
+  )
   // Read only once the sidebar is open (the tab shows only if there is an
   // outline) and the pages have rendered.
   $effect(() => {
@@ -68,7 +90,9 @@
 
   const box = $derived(tileBox(width))
   const renderBox = $derived(tileBox(renderWidth))
-  const layout = $derived(thumbnailLayout(session.pageSizes, box))
+  const layout = $derived(
+    thumbnailLayout(bookmarksTab ? listed.map((i) => session.pageSizes[i]) : session.pageSizes, box),
+  )
   const firsts = $derived(firstOccurrences(session.pages))
   const range = $derived(visibleRange(layout, scrollTop, viewH, OVERSCAN))
   const shown = $derived(
@@ -135,10 +159,13 @@
   // not whenever any prop is set.
   const currentIndex = $derived(session.currentPage - 1)
   const pageSizes = $derived(session.pageSizes)
+  // Its row in the column (-1: not listed, e.g. not bookmarked).
+  const currentRow = $derived(listed.indexOf(currentIndex))
   $effect(() => {
-    const i = currentIndex
+    const i = currentRow
     const h = viewH
     void pageSizes
+    if (i < 0) return
     untrack(() => {
       const to = scrollToShow(layout, i, scroller.scrollTop, h)
       if (to === null) return
@@ -205,31 +232,49 @@
       onkeydown={onHandleKey}
     ></div>
   {/if}
-  {#if view.chapters.length > 0}
+  {#if tabs.length > 1}
     <div class="tabs" role="tablist" aria-label="Sidebar">
-      {#each TABS as t (t.id)}
-        <button type="button" role="tab" aria-selected={view.tab === t.id} onclick={() => (view.tab = t.id)}>{t.label}</button>
+      {#each tabs as t (t.id)}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view.tab === t.id}
+          aria-label={t.label}
+          title={t.label}
+          onclick={() => (view.tab = t.id)}
+        >
+          <t.Icon size={16} />
+          {#if t.id === 'bookmarks' && bookmarkCount > 0}
+            <span class="count">{bookmarkCount}</span>
+          {/if}
+        </button>
       {/each}
     </div>
   {/if}
   {#if contents}
     <SidebarContents {session} {view} />
   {/if}
+  {#if bookmarksTab && listed.length === 0}
+    <p class="empty">No bookmarks yet. Point at a page in <em>Pages</em> and click its bookmark.</p>
+  {/if}
   <!-- Hidden rather than removed: without a height it mounts no tiles. -->
   <div class="scroller" class:hidden={contents} bind:this={scroller} onscroll={() => (scrollTop = scroller.scrollTop)}>
     <div class="column" style:height="{layout.totalHeight}px">
-      {#each shown as i (i)}
+      {#each shown as row (listed[row])}
+        {@const i = listed[row]}
         <SidebarThumb
           {session}
           index={i}
           entry={session.pages[i]}
           first={firsts[i]}
-          top={layout.tops[i]}
-          height={layout.heights[i]}
+          top={layout.tops[row]}
+          height={layout.heights[row]}
           {box}
           {renderBox}
           current={session.currentPage === i + 1}
+          bookmarked={session.bookmarks[i] === true}
           onopen={open}
+          onbookmark={(k) => session.toggleBookmarks([k])}
         />
       {/each}
     </div>
@@ -258,8 +303,13 @@
     border-bottom: 1px solid var(--border);
   }
   .tabs button {
-    flex: 1 1 auto;
-    height: 24px;
+    flex: 1 1 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-width: 0;
+    height: 26px;
     padding: 0 2px;
     background: transparent;
     border: 0;
@@ -269,6 +319,9 @@
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
+  }
+  .count {
+    font-variant-numeric: tabular-nums;
   }
   .tabs button:hover {
     background: var(--surface-hover);
@@ -280,6 +333,15 @@
   .tabs button:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: -2px;
+  }
+  .empty {
+    flex: none;
+    margin: 0;
+    padding: 16px 12px;
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 1.5;
+    text-align: center;
   }
   .scroller.hidden {
     display: none;
