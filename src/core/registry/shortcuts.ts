@@ -287,6 +287,23 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
     defaultChords: ['Ctrl+Shift+>'],
     context: 'Text boxes selected',
   },
+  // Clicks with modifier keys, handled by the select and lasso tools themselves.
+  {
+    id: 'select.toggleClick',
+    group: 'selection',
+    label: 'Add to or remove from the selection',
+    defaultChords: ['Ctrl+Click', 'Alt+Click'],
+    context: 'Select and lasso tools',
+    fixed: true,
+  },
+  {
+    id: 'select.addClick',
+    group: 'selection',
+    label: 'Add to the selection',
+    defaultChords: ['Shift+Click'],
+    context: 'Select and lasso tools',
+    fixed: true,
+  },
 
   // Tools (the tool letters come from the toolbar, see the tab)
   {
