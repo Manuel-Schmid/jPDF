@@ -3,7 +3,7 @@ import Icon from './Icon.svelte'
 import Options from './Options.svelte'
 import { createFreehandHandler, straightLine } from './freehand'
 import { MARKER_PRESETS, type MarkerSettings } from './settings'
-import { listenForTextSelection, noteFreehandFallback } from './textMode'
+import { listenForTextSelection, noteNoText } from './textMode'
 import { listenForUnmark } from '../shared/unmark'
 import { textReach, type TextReach } from '../shared/textDrag'
 import { textLayerFor } from '../../core/viewer/textLayers'
@@ -17,10 +17,11 @@ const CLICK_PX = 3
  * Picks a sub-handler per gesture from the current mode. In text mode the
  * native selection on the text layer is committed as highlights on pointerup
  * (see textMode.ts). Without SmartMark the overlay lets all input through on
- * pages with text, and only pages without text reach the handler, which then
- * draws freehand (noted once with a hint). With SmartMark a press within
- * reach of text selects it (the overlay lets it through, see passThroughAt)
- * and a press anywhere else draws freehand.
+ * pages with text, and only pages without text reach the handler, where a
+ * press draws nothing (text mode only highlights text) and a throttled hint
+ * says why. With SmartMark a press within reach of text selects it (the
+ * overlay lets it through, see passThroughAt) and a press anywhere else,
+ * a page without text included, draws freehand.
  */
 export function createMarkerHandler(ctx: ToolContext, settings: () => MarkerSettings): ToolHandler {
   const freehand = createFreehandHandler(ctx, settings)
@@ -41,17 +42,18 @@ export function createMarkerHandler(ctx: ToolContext, settings: () => MarkerSett
   /** SmartMark blank-space stroke: where it started (screen), until it moves past CLICK_PX. */
   let clickAt: [number, number] | null = null
 
-  /** Null: the press is near text, where the text drag takes it (a press the overlay took anyway, e.g. touch). */
+  /**
+   * Null: the press does nothing here, either because it is near text, where
+   * the text drag takes it (a press the overlay took anyway, e.g. touch), or
+   * because it is on a page without text in text mode without SmartMark.
+   */
   function pick(e: PagePointerEvent): ToolHandler | null {
     if (settings().mode !== 'text') return freehand
     if (!smart()) {
-      noteFreehandFallback()
-      return freehand
+      noteNoText()
+      return null
     }
-    const reach = reachAt(e)
-    if (reach === 'near') return null
-    if (reach === 'none') noteFreehandFallback()
-    return freehand
+    return reachAt(e) === 'near' ? null : freehand
   }
 
   return {

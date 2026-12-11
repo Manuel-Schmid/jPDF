@@ -295,7 +295,7 @@
     if (viewport) return
     const s = scale
     const shows = entryOf(pageNumber, entry)
-    // An empty page: no pdf.js page and no text (the marker draws freehand).
+    // An empty page: no pdf.js page and no text (marker text mode highlights nothing there).
     if (shows.kind === 'blank') {
       loaded = blankViewport(shows.width, shows.height, s, shows.rotate)
       hasText = false
@@ -308,8 +308,8 @@
         if (!p) return
         // The page's own rotation plus the page list's extra rotation.
         if (!cancelled) loaded = sourceViewport(p.page, shows, s)
-        // A page of another file has no text layer (see TextLayer): the marker draws freehand there.
-        // Unreadable text content: treat as a page without text (freehand fallback).
+        // A page of another file has no text layer (see TextLayer), even if it shows text: no selectable text.
+        // Unreadable text content: treat as a page without text.
         const text = shows.kind === 'source' && (await pageHasText(p.page).catch(() => false))
         if (!cancelled) hasText = text
       })

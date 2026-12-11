@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMarkerHandler } from '../../../src/tools/marker'
-import { FALLBACK_MESSAGE } from '../../../src/tools/marker/textMode'
+import { NO_TEXT_HINT_MS, NO_TEXT_MESSAGE } from '../../../src/tools/marker/textMode'
 import type { MarkerSettings } from '../../../src/tools/marker/settings'
 import type { PagePointerEvent, ToolContext } from '../../../src/core/registry/tools'
 import type { Annotation, HighlightAnnotation, Point } from '../../../src/core/session/model'
@@ -332,25 +332,56 @@ describe('marker text mode preview', () => {
   })
 })
 
-describe('marker text mode fallback (page without text)', () => {
+describe('marker text mode on a page without text', () => {
   function ev(pdf: Point): PagePointerEvent {
-    return { page: 2, pdf, screen: [0, 0], vp: { scale: 1 } as never, native: {} as PointerEvent, toPdf: (x, y) => [x, y] }
+    return { page: 2, pdf, screen: pdf, vp: { scale: 1 } as never, native: {} as PointerEvent, toPdf: (x, y) => [x, y] }
   }
-
+  // The hint's throttle is module state: start every test well past the last hint.
+  let clock = 0
   beforeEach(() => {
-    delete appSettings.data.hints.markerFallback
+    vi.useFakeTimers()
+    clock += 10 * NO_TEXT_HINT_MS
+    vi.setSystemTime(clock)
   })
   afterEach(() => {
-    delete appSettings.data.hints.markerFallback
+    vi.useRealTimers()
   })
 
-  it('draws freehand, shows the hint once and persists it', () => {
+  it('without SmartMark draws nothing and shows the hint', () => {
     const show = vi.spyOn(toasts, 'show').mockReturnValue(0)
-    // Persistence itself is covered by the settings store tests.
-    const setHint = vi.spyOn(appSettings, 'setHint').mockImplementation((key) => {
-      appSettings.data.hints[key] = true
-    })
-    const { executed, handler, committed } = setup()
+    const { executed, previews, handler } = setup()
+    cleanup.push(() => handler.onDeactivate!())
+
+    handler.onPointerDown!(ev([0, 0]))
+    handler.onPointerMove!(ev([5, 5]))
+    handler.onPointerUp!(ev([10, 0]))
+    expect(executed).toEqual([])
+    expect(previews.flat()).toEqual([])
+    expect(show).toHaveBeenCalledExactlyOnceWith(NO_TEXT_MESSAGE)
+  })
+
+  it('throttles the hint: once per interval however often it is pressed', () => {
+    const show = vi.spyOn(toasts, 'show').mockReturnValue(0)
+    const { handler } = setup()
+    cleanup.push(() => handler.onDeactivate!())
+    const press = () => {
+      handler.onPointerDown!(ev([0, 0]))
+      handler.onPointerUp!(ev([0, 0]))
+    }
+
+    press()
+    press()
+    vi.advanceTimersByTime(NO_TEXT_HINT_MS - 1)
+    press()
+    expect(show).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(1)
+    press()
+    expect(show).toHaveBeenCalledTimes(2)
+  })
+
+  it('with SmartMark draws freehand silently', () => {
+    const show = vi.spyOn(toasts, 'show').mockReturnValue(0)
+    const { executed, handler, committed } = setup({ ...textSettings, smartMark: true })
     cleanup.push(() => handler.onDeactivate!())
 
     handler.onPointerDown!(ev([0, 0]))
@@ -358,31 +389,17 @@ describe('marker text mode fallback (page without text)', () => {
     handler.onPointerUp!(ev([10, 0]))
     expect(executed).toHaveLength(1)
     expect(committed()[0]).toMatchObject({ kind: 'ink', role: 'marker', blend: 'multiply', page: 2 })
-    expect(show).toHaveBeenCalledExactlyOnceWith(FALLBACK_MESSAGE)
-    expect(setHint).toHaveBeenCalledWith('markerFallback')
-    expect(appSettings.data.hints.markerFallback).toBe(true)
-
-    handler.onPointerDown!(ev([0, 0]))
-    handler.onPointerUp!(ev([0, 0]))
-    expect(show).toHaveBeenCalledOnce()
-  })
-
-  it('stays silent when the hint was already shown in an earlier run', () => {
-    appSettings.data.hints.markerFallback = true
-    const show = vi.spyOn(toasts, 'show').mockReturnValue(0)
-    const { handler } = setup()
-    cleanup.push(() => handler.onDeactivate!())
-    handler.onPointerDown!(ev([0, 0]))
-    handler.onPointerCancel!(ev([0, 0]))
     expect(show).not.toHaveBeenCalled()
   })
 
-  it('freehand mode never shows the hint', () => {
+  it('freehand mode draws and never shows the hint', () => {
     const show = vi.spyOn(toasts, 'show').mockReturnValue(0)
-    const { handler } = setup({ ...textSettings, mode: 'freehand' })
+    const { executed, handler } = setup({ ...textSettings, mode: 'freehand' })
     cleanup.push(() => handler.onDeactivate!())
     handler.onPointerDown!(ev([0, 0]))
-    handler.onPointerCancel!(ev([0, 0]))
+    handler.onPointerMove!(ev([5, 5]))
+    handler.onPointerUp!(ev([10, 0]))
+    expect(executed).toHaveLength(1)
     expect(show).not.toHaveBeenCalled()
   })
 })
@@ -408,16 +425,11 @@ describe('marker SmartMark (text mode): per press on a page with text', () => {
   }
 
   beforeEach(() => {
-    delete appSettings.data.hints.markerFallback
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
       const [left, top, right, bottom] = (this as HTMLElement).dataset?.rect?.split(',').map(Number) ?? [0, 0, 0, 0]
       return { left, top, right, bottom, width: right - left, height: bottom - top, x: left, y: top } as DOMRect
     })
   })
-  afterEach(() => {
-    delete appSettings.data.hints.markerFallback
-  })
-
   it('lets input through near text only; not at all in freehand mode or with SmartMark off', () => {
     const overlay = page()
     const text = setup(smart)
