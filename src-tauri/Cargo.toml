@@ -1,6 +1,6 @@
 [package]
 name = "juliepdf"
-version = "1.5.5"
+version = "1.5.6"
 description = "JuliePDF PDF annotator"
 authors = ["JuliePDF"]
 edition = "2024"
