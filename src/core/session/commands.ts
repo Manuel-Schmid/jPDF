@@ -1,12 +1,17 @@
-import type { Command } from './history.svelte'
+import type { ChangeTarget, Command } from './history.svelte'
 import type { Annotation } from './model'
 import type { AnnotationStore } from './store.svelte'
+
+/** Undo/redo targets for these annotations (see Command.targets). */
+const shown = (list: readonly Annotation[]): ChangeTarget[] =>
+  list.map((annotation) => ({ kind: 'annotation', annotation }))
 
 export function addAnnotations(list: Annotation[]): Command {
   return {
     label: 'Add annotation',
     do: (s) => list.forEach((a) => s.add(a)),
     undo: (s) => [...list].reverse().forEach((a) => s.remove(a.id)),
+    targets: () => shown(list),
   }
 }
 
@@ -16,6 +21,7 @@ export function addAnnotationsAbove(id: string, list: Annotation[]): Command {
     label: 'Add annotation',
     do: (s) => list.forEach((a, i) => s.add(a, s.byPage(a.page).findIndex((x) => x.id === id) + 1 + i)),
     undo: (s) => [...list].reverse().forEach((a) => s.remove(a.id)),
+    targets: () => shown(list),
   }
 }
 
@@ -24,6 +30,8 @@ export function updateAnnotation(before: Annotation, after: Annotation): Command
     label: 'Edit annotation',
     do: (s) => s.update(before.id, after),
     undo: (s) => s.update(before.id, before),
+    // Where it is after the step: moved back to `before` on undo (another page, maybe).
+    targets: (phase) => shown([phase === 'undo' ? before : after]),
   }
 }
 
@@ -41,6 +49,7 @@ export function deleteAnnotations(list: Annotation[]): Command {
       const sorted = slots.slice().sort((x, y) => x.a.page - y.a.page || x.index - y.index)
       for (const { a, index } of sorted) s.add(a, index < 0 ? undefined : index)
     },
+    targets: () => shown(list),
   }
 }
 
@@ -120,6 +129,7 @@ export function reorderAnnotations(list: readonly Annotation[], how: ZOrder): Co
     undo: (s) => {
       for (const { page, before } of changes) s.reorder(page, before)
     },
+    targets: () => shown(list),
   }
 }
 
@@ -129,6 +139,7 @@ export function compositeCommand(label: string, parts: Command[]): Command {
     label,
     do: (s) => parts.forEach((c) => c.do(s)),
     undo: (s) => [...parts].reverse().forEach((c) => c.undo(s)),
+    targets: (phase) => parts.flatMap((c) => c.targets?.(phase) ?? []),
   }
 }
 

@@ -65,6 +65,7 @@ export function setExplanations(
     undo: () => {
       setSlots(host, before)
     },
+    targets: () => [...all.keys()].map((page) => ({ kind: 'explanation', page })),
     extend: (page, explanation) => {
       all.set(page, explanation)
       setSlots(host, apply(host.explanations, [[page, explanation]]))
