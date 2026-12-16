@@ -20,6 +20,12 @@ export interface ToolInstance {
   settings: unknown
   /** Set once the user toggles the lock; absent: the tool's defaultLocked. */
   locked?: boolean
+  /**
+   * AI tools only: whether the user dragged it to where it is. Turning AI on
+   * keeps such a place and puts the others below the main tools
+   * (toolbar/aiTools.ts). Absent in toolbars saved before this was recorded.
+   */
+  moved?: boolean
 }
 
 /**
@@ -107,6 +113,7 @@ export function toolbarFromPreset(preset: ToolPreset): ToolInstance[] {
   return preset.toolbar.map((t) => {
     const i = inst(t.type, presetSettings(t))
     if (t.locked !== undefined) i.locked = t.locked
+    if (t.moved !== undefined) i.moved = t.moved
     return i
   })
 }
@@ -274,7 +281,9 @@ export class SettingsStore {
       const existing = this.data.toolbar.find((i) => i.type === type)
       if (existing) return existing
     }
-    this.data.toolbar.push(inst(type, clone(def.defaultSettings)))
+    const added = inst(type, clone(def.defaultSettings))
+    if (def.requiresAi) added.moved = false
+    this.data.toolbar.push(added)
     this.scheduleSave()
     return this.data.toolbar[this.data.toolbar.length - 1]
   }
@@ -304,9 +313,11 @@ export class SettingsStore {
     this.scheduleSave()
   }
 
-  move(instanceId: string, toIndex: number): void {
+  /** `byUser`: whether the user chose the place, which an AI tool then keeps (see `ToolInstance.moved`). */
+  move(instanceId: string, toIndex: number, byUser = true): void {
     const idx = this.indexOf(instanceId)
     const [item] = this.data.toolbar.splice(idx, 1)
+    if (this.registry.list().some((d) => d.type === item.type && d.requiresAi)) item.moved = byUser
     const to = Math.max(0, Math.min(toIndex, this.data.toolbar.length))
     this.data.toolbar.splice(to, 0, item)
     this.scheduleSave()

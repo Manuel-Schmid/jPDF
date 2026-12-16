@@ -32,7 +32,8 @@
   import { defaultPreferences } from '../core/settings/preferences'
   import PaletteEditor from './PaletteEditor.svelte'
   import ToolbarCode from './ToolbarCode.svelte'
-  import { TOOL_PRESETS, matchesPreset, type ToolPreset } from '../core/settings/toolPresets'
+  import { matchesPreset, type ToolPreset } from '../core/settings/toolPresets'
+  import { presetsFor, shownTools } from '../toolbar/aiTools'
   import { toasts } from './toasts.svelte'
   import Modal from './Modal.svelte'
   import './settings.css'
@@ -114,8 +115,13 @@
     { value: 'unmark', label: 'Unmark text' },
   ]
 
+  // With the AI tools while AI is on.
+  const presets = $derived(presetsFor(store.data.preferences))
   /** The preset the toolbar is exactly (unchanged since it was applied), if any. */
-  const current = $derived(TOOL_PRESETS.find((p) => matchesPreset(store.data.toolbar, p))?.id)
+  const current = $derived.by(() => {
+    const shown = shownTools(store.data)
+    return presets.find((p) => matchesPreset(shown, p))?.id
+  })
 
   // Replaces the toolbar at once; the toast's Undo puts the old one back, so
   // a customised toolbar is never lost to a stray click.
@@ -294,7 +300,7 @@
         <h4 class="settings-heading" id="presets-label">Tool presets</h4>
         <p class="settings-heading-hint">Applying a preset replaces your toolbar. The notification lets you undo it.</p>
         <div class="presets" role="group" aria-labelledby="presets-label">
-          {#each TOOL_PRESETS as p (p.id)}
+          {#each presets as p (p.id)}
             <button type="button" class="preset" aria-pressed={p.id === current} onclick={() => apply(p)}>
               <span class="name">{p.name}</span>
               <span class="count">{p.toolbar.length} tools</span>

@@ -5,6 +5,8 @@ export interface PresetTool {
   type: string
   settings: unknown
   locked?: boolean
+  /** Only on an AI tool added to a preset (toolbar/aiTools.ts), see `ToolInstance.moved`. */
+  moved?: boolean
 }
 
 /**
