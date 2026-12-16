@@ -41,18 +41,18 @@ const attrs = (el: Element | null) => el && ['x', 'y', 'width', 'height'].map((k
 afterEach(() => vi.restoreAllMocks())
 
 describe('Overlay group selection', () => {
-  it('outlines each selected annotation and their common box, with only the rotate handle', () => {
+  it('outlines each selected annotation and their common box, with the rotate and resize handles', () => {
     const { container } = mount({ selection: ['a', 'b'] }, [sq('a', 10, 70), sq('b', 40, 50), sq('c', 80, 10)])
     // a → screen [20, 40, 40, 60], b → [80, 80, 100, 100]: common box [20, 40, 100, 100].
     expect(attrs(container.querySelector('.selection-box'))).toEqual([20, 40, 80, 60])
     expect(container.querySelectorAll('.member-box')).toHaveLength(2)
     const handles = [...container.querySelectorAll('.handle')]
-    expect(handles.map((h) => h.getAttribute('data-handle'))).toEqual(['rotate'])
+    expect(handles.map((h) => h.getAttribute('data-handle'))).toEqual(['rotate', 'nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'])
     // Above the top edge: the box is too high for the bar above, so the bar goes below.
     expect(['cx', 'cy'].map((k) => Number(handles[0].getAttribute(k)))).toEqual([60, 18])
   })
 
-  it('offers no rotate handle when a selected annotation cannot turn (text markup)', () => {
+  it('offers no handles when a selected annotation can neither turn nor scale (text markup)', () => {
     const hl: Annotation = {
       id: 'h', page: 0, sourceRef: null, modifiedAt: '', author: '', kind: 'highlight',
       quads: [[0, 10, 10, 10, 0, 0, 10, 0]], color: [1, 1, 0], opacity: 0.4,
@@ -77,6 +77,17 @@ describe('Overlay group selection', () => {
     await fireEvent.click(getByRole('button', { name: /Flatten/ }))
     await fireEvent.click(getByRole('button', { name: /Delete/ }))
     expect(run.mock.calls.map((c) => c[0])).toEqual(['edit.duplicate', 'edit.flatten', 'edit.delete'])
+  })
+
+  it('places the resize handles on the common box', () => {
+    const { container } = mount({ selection: ['a', 'b'] }, [sq('a', 10, 70), sq('b', 40, 50)])
+    const se = container.querySelector('[data-handle="se"]')!
+    expect(['cx', 'cy'].map((k) => Number(se.getAttribute(k)))).toEqual([100, 100])
+  })
+
+  it('hides the handles while the group is dragged', () => {
+    const { container } = mount({ selection: ['a'], hidden: new Set(['a']), previews: [sq('a', 20, 70)] }, [sq('a', 10, 70)])
+    expect(container.querySelectorAll('.handle')).toHaveLength(0)
   })
 
   it('hides the actions while the group is dragged, and follows the previews', () => {

@@ -333,6 +333,22 @@ describe('Overlay: the pen lasso selection', () => {
     expect(penLasso.kinds()).toEqual(['down'])
   })
 
+  it('a finger on a resize handle, also just outside the box, goes to the pen lasso', async () => {
+    const { svg, penLasso } = mountGroup()
+    await fireEvent.pointerDown(svg, touch({ clientX: 64, clientY: 84 }))
+    expect(penLasso.kinds()).toEqual(['down'])
+  })
+
+  it('shows the resize cursor over a resize handle and while resizing', async () => {
+    const { svg, rerender } = mountGroup({ penButtons: { side: 'lasso', end: 'eraser' } })
+    const at = { clientX: 60, clientY: 80 }
+    await fireEvent.pointerMove(svg, pen({ button: -1, buttons: 0, ...at }))
+    expect(svg.style.cursor).toBe('nwse-resize')
+    await fireEvent.pointerDown(svg, pen(at))
+    await rerender({ hidden: new Set(['s']), previews: [{ ...square, rect: [10, 50, 40, 80] }] })
+    expect(svg.style.cursor).toBe('nwse-resize')
+  })
+
   it('the pen tip on it moves it too; outside it the tip draws with the tool', async () => {
     const { svg, page, tool, penLasso, ontoolpress } = mountGroup()
     const down = new PointerEvent('pointerdown', { ...pen(), bubbles: true, cancelable: true })

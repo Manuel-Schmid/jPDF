@@ -47,6 +47,17 @@ export function handlesFor(a: Annotation): readonly Handle[] {
   }
 }
 
+/**
+ * Handles of a group selection's common box: all of them, for a text box
+ * alone (lassoed) its width only; none when the group holds an annotation
+ * that cannot be resized (text markup, which follows its text), like the
+ * rotate handle.
+ */
+export function groupHandles(list: readonly Annotation[]): readonly Handle[] {
+  if (list.length === 0 || list.some((a) => handlesFor(a).length === 0)) return NO_HANDLES
+  return list.length === 1 && turnAngle(list[0]) === 0 ? handlesFor(list[0]) : ALL_HANDLES
+}
+
 export const HANDLE_CURSORS: Record<Handle, string> = {
   nw: 'nwse-resize',
   se: 'nwse-resize',
@@ -68,27 +79,31 @@ export function handlePoint(r: Rect, h: Handle): Point {
 
 /**
  * `r` (y-down) with the edges of handle `h` moved by dx/dy; an edge never
- * moves closer than `minSize` to the opposite edge (the opposite edge stays put).
+ * moves closer than `minSize` (one for both axes, or [width, height]) to the
+ * opposite edge (the opposite edge stays put).
  */
-export function resizeRect(r: Rect, h: Handle, dx: number, dy: number, minSize: number): Rect {
+export function resizeRect(r: Rect, h: Handle, dx: number, dy: number, minSize: number | Point): Rect {
   let [x1, y1, x2, y2] = r
-  if (h.includes('w')) x1 = Math.min(x1 + dx, x2 - minSize)
-  if (h.includes('e')) x2 = Math.max(x2 + dx, x1 + minSize)
-  if (h.includes('n')) y1 = Math.min(y1 + dy, y2 - minSize)
-  if (h.includes('s')) y2 = Math.max(y2 + dy, y1 + minSize)
+  const [minW, minH] = perAxis(minSize)
+  if (h.includes('w')) x1 = Math.min(x1 + dx, x2 - minW)
+  if (h.includes('e')) x2 = Math.max(x2 + dx, x1 + minW)
+  if (h.includes('n')) y1 = Math.min(y1 + dy, y2 - minH)
+  if (h.includes('s')) y2 = Math.max(y2 + dy, y1 + minH)
   return [x1, y1, x2, y2]
 }
+
+const perAxis = (size: number | Point): Point => (typeof size === 'number' ? [size, size] : size)
 
 /**
  * `r`, the result of dragging corner handle `h` of `box` (both y-down), with
  * the aspect ratio of `box`: scaled by the larger of the two factors, anchored
- * at the opposite corner, and at least `minSize` on both sides. Growing stops
+ * at the opposite corner, and at least `minSize` on both sides (see resizeRect). Growing stops
  * where the box would leave `bounds`; that limit never forces it below its
  * current size (a box already reaching past an edge keeps its size), and it
  * does not apply when the anchor corner itself lies beyond that edge. Edge
  * handles return `r` unchanged.
  */
-export function keepAspect(box: Rect, r: Rect, h: Handle, bounds: Rect, minSize: number): Rect {
+export function keepAspect(box: Rect, r: Rect, h: Handle, bounds: Rect, minSize: number | Point): Rect {
   if (h.length !== 2) return r
   const w0 = box[2] - box[0]
   const h0 = box[3] - box[1]
@@ -101,7 +116,8 @@ export function keepAspect(box: Rect, r: Rect, h: Handle, bounds: Rect, minSize:
   const limit = (d: number, size: number) => (d <= 0 ? Infinity : Math.max(d / size, 1))
   const roomX = limit(west ? ax - bounds[0] : bounds[2] - ax, w0)
   const roomY = limit(north ? ay - bounds[1] : bounds[3] - ay, h0)
-  const kMin = minSize / Math.min(w0, h0)
+  const [minW, minH] = perAxis(minSize)
+  const kMin = Math.max(minW / w0, minH / h0)
   const k = Math.max(kMin, Math.min(Math.max((r[2] - r[0]) / w0, (r[3] - r[1]) / h0), roomX, roomY))
   const w = w0 * k
   const hh = h0 * k
