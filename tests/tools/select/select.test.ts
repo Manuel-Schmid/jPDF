@@ -630,6 +630,40 @@ describe('select tool: markup on a text box', () => {
 })
 
 
+describe('select tool: Shift while resizing', () => {
+  /** Selects `a` (clicked at `on`) and drags its handle from `from` to `to` with Shift held. */
+  function shiftResize(a: Annotation, on: Point, from: Point, to: Point) {
+    const t = setup([a])
+    t.click(on)
+    t.h.onPointerDown!(ev(from, 0, { shiftKey: true }))
+    t.h.onPointerMove!(ev(to, 0, { shiftKey: true }))
+    t.h.onPointerUp!(ev(to, 0, { shiftKey: true }))
+    return t
+  }
+  const shape = (border: ShapeAnnotation['border']): ShapeAnnotation => ({
+    ...base, id: 's', kind: 'shape', shape: 'rect', rect: [20, 50, 60, 70], border, fill: { color: [0, 1, 0], opacity: 1 },
+  })
+
+  it('a corner keeps the aspect ratio of a shape, also with a border', () => {
+    const t = shiftResize(shape({ color: [0, 0, 0], width: 4, opacity: 1 }), [40, 60], [62, 48], [102, 48])
+    rectOf(t.store, 's').forEach((v, i) => expect(v).toBeCloseTo([20, 30, 100, 70][i]))
+    expect(t.state.selection).toEqual(['s'])
+    t.history.undo()
+    expect(rectOf(t.store, 's')).toEqual([20, 50, 60, 70])
+  })
+
+  it('a corner keeps the aspect ratio of ink', () => {
+    const t = shiftResize(ink('i', [[[20, 50], [60, 70]]]), [40, 60], [61, 49], [101, 49])
+    const [p, q] = (t.store.get('i') as InkAnnotation).strokes[0]
+    ;[...p, ...q].forEach((v, i) => expect(v).toBeCloseTo([20, 30, 100, 70][i]))
+  })
+
+  it('an edge still stretches', () => {
+    const t = shiftResize(shape(null), [40, 60], [60, 60], [100, 60])
+    rectOf(t.store, 's').forEach((v, i) => expect(v).toBeCloseTo([20, 50, 100, 70][i]))
+  })
+})
+
 describe('select tool: multi-select with modifier clicks', () => {
   // Two boxes side by side, and one on the second page.
   const two = () => [box('a', [10, 10, 40, 30]), box('b', [60, 10, 90, 30])]

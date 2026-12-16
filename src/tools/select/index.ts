@@ -120,7 +120,7 @@ function sessionLinks(ctx: ToolContext): SelectLinks {
  * The default tool. A stationary click selects the topmost annotation under
  * the pointer; only the selected annotation moves when dragged, and its
  * handles resize it (text boxes in width, ink, shapes and images in any
- * direction; image corners keep the aspect ratio), and the rotate handle
+ * direction; corners keep the aspect ratio with Shift, an image's always), and the rotate handle
  * under the box (see rotateHandlePoint) turns it around the box's centre (all but text markup;
  * Shift snaps to ROTATION_SNAP degrees; a turned box resizes along its own
  * sides). A drag that starts on an
@@ -339,13 +339,20 @@ export function createSelectHandler(
     const from = kind.scaleFrame?.(flat) ?? inset(bounds, pad)
     const m = [from[0] - bounds[0], from[1] - bounds[1], bounds[2] - from[2], bounds[3] - from[3]]
     const min = (INK_MIN_SIZE + Math.max(m[0] + m[2], m[1] + m[3])) * vp.scale
-    let r = resizeRect(box, handle, dx, dy, min)
-    // Image corners keep the aspect ratio (edges stretch); a turned one is
-    // not held back by the page edges, which do not run along its sides.
-    const room: Rect = turn === 0 ? [0, 0, vp.width, vp.height] : [-Infinity, -Infinity, Infinity, Infinity]
-    if (a.kind === 'image') r = keepAspect(box, r, handle, room, min)
+    const r = resizeRect(box, handle, dx, dy, min)
     const to = toPdfRect(r, vp)
-    const target: Rect = [to[0] + m[0], to[1] + m[1], to[2] - m[2], to[3] - m[3]]
+    let target: Rect = [to[0] + m[0], to[1] + m[1], to[2] - m[2], to[3] - m[3]]
+    // Corners keep the aspect ratio with Shift, an image's always (edges
+    // stretch): that of the outline or points, without the stroke around them.
+    if (a.kind === 'image' || e.native.shiftKey) {
+      const inner = toScreenRect(from, vp)
+      // A turned box is not held back by the page edges, which do not run along its sides.
+      const room: Rect =
+        turn === 0
+          ? [inner[0] - box[0], inner[1] - box[1], vp.width - (box[2] - inner[2]), vp.height - (box[3] - inner[3])]
+          : [-Infinity, -Infinity, Infinity, Infinity]
+      target = toPdfRect(keepAspect(inner, toScreenRect(target, vp), handle, room, INK_MIN_SIZE * vp.scale), vp)
+    }
     const scaled = kind.scale(flat, from, target)
     if (turn === 0 || !('rect' in scaled) || !('rect' in a)) return { ...scaled, modifiedAt: now() }
     const [ddx, ddy] = reanchorShift(a.rect, scaled.rect, turn)
@@ -417,7 +424,7 @@ export function createSelectHandler(
       const how = selectionModifier(e)
       const g = groupGrab(e)
       const t = targetAt(e)
-      // A handle keeps its drag with a modifier held (Shift snaps a turn or keeps a group's aspect ratio); elsewhere a modifier changes the selection.
+      // A handle keeps its drag with a modifier held (Shift snaps a turn or keeps the aspect ratio); elsewhere a modifier changes the selection.
       if (how && g?.kind !== 'handle' && !t?.handle) {
         const hit = modifierTarget(e)
         if (hit) {
