@@ -21,6 +21,9 @@ const GLYPHS: Record<string, string> = {
 
 const GLYPH_W = 5
 const GLYPH_H = 8
+/** The drawn left and right edge of the glyphs that don't fill their box's width. */
+const INK: Record<string, readonly [number, number]> = { '1': [0.9, 2.9], '2': [0.2, 5], '3': [0.2, 5], '5': [0.2, 5] }
+const inkOf = (ch: string | undefined) => INK[ch ?? ''] ?? [0, GLYPH_W]
 /** Space between two digits, in glyph units. */
 const GAP = 1.6
 
@@ -37,8 +40,9 @@ export interface DigitRun {
 }
 
 /**
- * Lays out the digits of `label` centred on (cx, cy), `height` tall, drawn
- * with strokes `strokeWidth` wide (both in icon units). A run wider than
+ * Lays out the digits of `label` centred on (cx, cy) by what is drawn, not by
+ * their boxes (a leading "1" would push the number right), `height` tall,
+ * drawn with strokes `strokeWidth` wide (both in icon units). A run wider than
  * `maxWidth` is scaled down as a whole. Characters other than 0–9 are skipped.
  */
 export function layoutDigits(
@@ -56,7 +60,9 @@ export function layoutDigits(
   // The stroke overhangs the glyph box by half its width on either side.
   const k = Math.min(height / GLYPH_H, (maxWidth - strokeWidth) / Math.max(units, 1))
   const top = cy - (GLYPH_H * k) / 2
-  let x = cx - (units * k) / 2
+  const left = inkOf(glyphs[0])[0]
+  const right = units - GLYPH_W + inkOf(glyphs[glyphs.length - 1])[1]
+  let x = cx - ((left + right) / 2) * k
   const digits = glyphs.map((ch) => {
     const placed = { d: GLYPHS[ch], transform: `translate(${round(x)} ${round(top)}) scale(${round(k)})` }
     x += (GLYPH_W + GAP) * k
