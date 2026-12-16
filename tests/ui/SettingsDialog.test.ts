@@ -2,10 +2,11 @@
 import { readFileSync } from 'node:fs'
 import { fireEvent, render, screen, within } from '@testing-library/svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createToolRegistry } from '../../src/core/registry/tools'
+import { createToolRegistry, toolRegistry } from '../../src/core/registry/tools'
 import { SettingsStore } from '../../src/core/settings/settings.svelte'
 import SettingsDialog, { type SettingsCategory, type UpdateControls } from '../../src/ui/SettingsDialog.svelte'
 import { toasts } from '../../src/ui/toasts.svelte'
+import { fakeTool } from '../toolbar/fakeTools'
 
 function setup(category: SettingsCategory = 'appearance', updates?: UpdateControls) {
   const save = vi.fn(async (_v: unknown) => {})
@@ -164,6 +165,25 @@ describe('SettingsDialog', () => {
     expect(counts).toEqual(['7 tools', '14 tools', '9 tools', '10 tools', '6 tools'])
     await vi.runAllTimersAsync()
     expect(screen.getByRole('button', { name: /^Default/ }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('the presets have the AI tool while AI is on, and stay marked when AI is switched', async () => {
+    if (!toolRegistry.list().some((d) => d.requiresAi)) toolRegistry.register(fakeTool('explain', { requiresAi: true, allowMultipleInstances: false }))
+    const { store } = setup('toolbar')
+    await store.load()
+    store.setPreference('aiEnabled', true)
+    await vi.runAllTimersAsync()
+    const group = screen.getByRole('group', { name: 'Tool presets' })
+    const counts = [...group.querySelectorAll('.count')].map((n) => n.textContent)
+    expect(counts).toEqual(['8 tools', '15 tools', '10 tools', '11 tools', '7 tools'])
+    const minimal = screen.getByRole('button', { name: /^Minimal/ })
+    await fireEvent.click(minimal)
+    expect(store.data.toolbar.map((i) => i.type).slice(0, 4)).toEqual(['select', 'lasso', 'eraser', 'explain'])
+    expect(minimal.getAttribute('aria-pressed')).toBe('true')
+    store.setPreference('aiEnabled', false)
+    await vi.runAllTimersAsync()
+    expect(minimal.getAttribute('aria-pressed')).toBe('true')
+    expect(minimal.textContent).toContain('6 tools')
   })
 
   it('offers sharing the toolbar as a code below the presets', () => {
