@@ -139,9 +139,9 @@ Once that is set up, only release builds made by GitHub Actions from a version
 tag in this repository will be signed, and each one needs an approver's manual
 approval.
 
-- **Committers and reviewers:** [Manuel-Schmid](https://github.com/Manuel-Schmid),
-  [agreitmann](https://github.com/agreitmann)
-- **Approver:** [Manuel-Schmid](https://github.com/Manuel-Schmid)
+- **Committer, reviewer and approver:**
+  [Manuel-Schmid](https://github.com/Manuel-Schmid), who also reviews every
+  pull request from other contributors before it is merged
 
 ### Privacy
 
