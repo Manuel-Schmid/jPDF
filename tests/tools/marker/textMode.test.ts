@@ -490,7 +490,7 @@ describe('marker text mode: pen re-marking with the same colour (#356)', () => {
     quads: [[x1, 900, x2, 900, x1, 890, x2, 890]], color: textSettings.color, opacity: textSettings.opacity,
   })
 
-  function run(pointerType: string) {
+  function run(pointerType: string, fromGap = false) {
     const a = layer(0, [
       { text: 'one', rect: [10, 100, 30, 110] },
       { text: 'two', rect: [40, 100, 60, 110] },
@@ -511,13 +511,18 @@ describe('marker text mode: pen re-marking with the same colour (#356)', () => {
     cleanup.push(() => handler.onDeactivate!())
     const two = a.el.children[1]
     two.dispatchEvent(pointer('pointerdown', pointerType))
-    select(two.firstChild!, 0, two.firstChild!, 3)
+    if (fromGap) select(a.el.children[0].firstChild!, 3, two.firstChild!, 3)
+    else select(two.firstChild!, 0, two.firstChild!, 3)
     window.dispatchEvent(pointer('pointerup', pointerType))
     return store.byPage(0) as HighlightAnnotation[]
   }
 
   it('a pen over text all highlighted in that colour and opacity unhighlights it', () => {
     expect(run('pen').map((h) => h.quads)).toEqual([[[10, 900, 40, 900, 10, 890, 40, 890]]])
+  })
+
+  it('unhighlights the space beside the word too when the pen drag reached it', () => {
+    expect(run('pen', true).map((h) => h.quads)).toEqual([[[10, 900, 30, 900, 10, 890, 30, 890]]])
   })
 
   it('a mouse drag over it leaves the highlight as it is', () => {

@@ -241,6 +241,47 @@ describe('text markup of only the space between words', () => {
   })
 })
 
+describe('a selection that starts or ends on the gap beside a word', () => {
+  function exist() {
+    const el = document.createElement('div')
+    const a = span('exist', 0)
+    const b = span('among', 58)
+    el.append(a, document.createElement('br'), b)
+    document.body.append(el)
+    return { el, a: a.firstChild!, b: b.firstChild! }
+  }
+  const info: TextLayerPage = { page: 0, toPdf }
+  const unmark = (range: Range, el: Element) =>
+    xExtent(
+      (
+        markupFromSelection(
+          { rangeCount: 1, getRangeAt: () => range },
+          (page, quads) => ({ page, quads }) as never,
+          [[el, info]],
+          { spaces: true },
+        )[0] as unknown as { quads: Quad[] }
+      ).quads,
+    )
+
+  it('marks only the word', () => {
+    const { el, a, b } = exist()
+    expect(xExtent(mark(rangeOver(a, 5, 5, b), el, info))).toEqual([58, 108])
+    expect(xExtent(mark(rangeOver(a, 0, 0, b), el, info))).toEqual([0, 50])
+  })
+
+  it('unmarks (spaces) the word and the gap', () => {
+    const { el, a, b } = exist()
+    expect(unmark(rangeOver(a, 5, 5, b), el)).toEqual([50, 108])
+    expect(unmark(rangeOver(a, 0, 0, b), el)).toEqual([0, 58])
+  })
+
+  it('unmarks (spaces) no gap the selection stops short of', () => {
+    const { el, a, b } = exist()
+    expect(unmark(rangeOver(b, 0, 5), el)).toEqual([58, 108])
+    expect(unmark(rangeOver(a, 0, 5), el)).toEqual([0, 50])
+  })
+})
+
 describe('text markup on a layer of text boxes', () => {
   it('makes one annotation per box, linked to it (hostId), with unique ids', () => {
     const el = document.createElement('div')
