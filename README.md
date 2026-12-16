@@ -127,6 +127,42 @@ computer uses.
 Saving appends to the file (incremental update), so the original page content
 is never rewritten.
 
+## Code signing policy
+
+Windows releases are not code-signed yet. We plan to sign them through the
+SignPath Foundation ([#77](https://github.com/Manuel-Schmid/jPDF/issues/77)):
+
+> Free code signing provided by [SignPath.io](https://about.signpath.io),
+> certificate by [SignPath Foundation](https://signpath.org)
+
+Once that is set up, only release builds made by GitHub Actions from a version
+tag in this repository will be signed, and each one needs an approver's manual
+approval.
+
+- **Committers and reviewers:** [Manuel-Schmid](https://github.com/Manuel-Schmid),
+  [agreitmann](https://github.com/agreitmann)
+- **Approver:** [Manuel-Schmid](https://github.com/Manuel-Schmid)
+
+### Privacy
+
+JuliePDF has no accounts, analytics or telemetry, and your PDFs stay on your
+computer unless you use the AI explanations. It connects to the internet, or
+starts a program that does, only for:
+
+- **Updates:** it asks GitHub for the latest version shortly after it starts,
+  and downloads an update from there if you accept it. This sends no document
+  data. Turn the automatic check off in **Settings → Check for updates**.
+  ([GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement))
+- **AI explanations**, which are off until you turn them on in **Settings →
+  AI**. JuliePDF then runs the Claude Code or Codex tool installed on your
+  computer, for example to list its models. When you ask for an explanation,
+  it passes on text from the document, which can be all of it, and pictures of
+  some or all pages; the tool sends them to its provider. With **any AI chat**
+  instead, you paste the prompt into the chat and attach the PDF yourself.
+  (Privacy policies: [Anthropic](https://www.anthropic.com/legal/privacy),
+  [OpenAI](https://openai.com/policies/privacy-policy/))
+- **Links** you click, which open in your browser.
+
 ## Building from source
 
 Needs [Node.js](https://nodejs.org/) and [Rust](https://rustup.rs/) (plus the
@@ -185,6 +221,11 @@ repository secrets `TAURI_SIGNING_PRIVATE_KEY` and
 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Keep a backup of the private key: if
 it's lost, installed copies can't update any more and have to be reinstalled
 by hand once (with a new key).
+
+## License
+
+[MIT](LICENSE). The bundled symbol fonts are based on DejaVu and keep
+[their own license](src-tauri/fonts/LICENSE-DejaVu.txt).
 
 Built with Tauri 2, Svelte 5 and TypeScript, pdf.js for rendering, and Rust
 with `lopdf` for writing annotations.
