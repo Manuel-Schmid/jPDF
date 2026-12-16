@@ -47,6 +47,38 @@ afterEach(() => {
 })
 
 describe('Viewer', () => {
+  it('a toolbar over the right edge narrows the scroll area, not the page layout', async () => {
+    const size = (name: string, of: (el: HTMLElement) => number) =>
+      vi.spyOn(HTMLElement.prototype, name as 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+        return of(this)
+      })
+    // The page area is 1000 wide; the viewer gives up 52 of it while covered, and 10 for its scrollbar.
+    const viewerW = (el: HTMLElement) => (el.classList.contains('covered-right') ? 948 : 1000)
+    size('offsetWidth', viewerW)
+    for (const [prop, of] of [
+      ['clientWidth', (el: HTMLElement) => (el.classList.contains('viewer') ? viewerW(el) - 10 : 1000)],
+      ['clientHeight', () => 600],
+    ] as const) {
+      Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get(this: HTMLElement) { return of(this) } })
+    }
+    const { doc } = fakeRenderDoc(1)
+    mocks.doc = doc
+    const session = await DocumentSession.open('C:/docs/v.pdf')
+    await session.pageSizesLoaded
+    try {
+      const r = render(Viewer, { props: { session } })
+      await tick()
+      expect(session.viewportW).toBe(990)
+      await r.rerender({ covered: 'right' })
+      expect(r.container.querySelector('.viewer')!.classList.contains('covered-right')).toBe(true)
+      expect(session.viewportW).toBe(990)
+    } finally {
+      delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientWidth
+      delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientHeight
+      await session.dispose()
+    }
+  })
+
   it("erasing with the right button shows the cursor of the toolbar eraser's settings", async () => {
     const { doc } = fakeRenderDoc(1)
     mocks.doc = doc

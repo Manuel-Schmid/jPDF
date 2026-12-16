@@ -54,6 +54,23 @@ describe('shellLayout', () => {
   })
 })
 
+describe('shellLayout in fullscreen with the toolbar pinned', () => {
+  const pinned = { fullscreen: true, toolbar: true, sidebar: true }
+
+  it('is the page area and the toolbar at its edge, nothing else', () => {
+    const areas = TOOLBAR_POSITIONS.map((p) => grid(shellLayout(p, pinned).areas))
+    expect(areas).toEqual([[['viewer', 'tools']], [['tools', 'viewer']], [['tools'], ['viewer']], [['viewer'], ['tools']]])
+  })
+
+  it('the builder still takes the whole window', () => {
+    expect(shellLayout('right', { ...pinned, building: true }).areas).toBe('"viewer"')
+  })
+
+  it('outside fullscreen the pin changes nothing', () => {
+    for (const p of TOOLBAR_POSITIONS) expect(shellLayout(p, { toolbar: true })).toEqual(shellLayout(p))
+  })
+})
+
 describe('shellLayout with the thumbnail sidebar', () => {
   const side = (p: (typeof TOOLBAR_POSITIONS)[number]) => grid(shellLayout(p, { sidebar: true }).areas)
 

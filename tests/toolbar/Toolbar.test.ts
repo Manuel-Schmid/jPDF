@@ -2,6 +2,7 @@
 import { fireEvent, render, within } from '@testing-library/svelte'
 import { tick } from 'svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { FullscreenToolbar } from '../../src/app/fullscreenToolbar.svelte'
 import Toolbar from '../../src/toolbar/Toolbar.svelte'
 import { fakeSetup, fakeTool } from './fakeTools'
 import { LONG_PRESS_MS, trackLongPress } from '../../src/ui/longPress'
@@ -34,6 +35,44 @@ describe('Toolbar', () => {
     // Icons receive the instance's own settings (colour-aware).
     expect([...r.container.querySelectorAll('.fake-icon')].map((i) => i.getAttribute('data-color')))
       .toEqual(['1,0,0', '0,0,1', null])
+  })
+
+  it('has a pin only in fullscreen, and reports when a popup is open', async () => {
+    const setup = fakeSetup()
+    const toggle = vi.fn()
+    const onbusy = vi.fn()
+    const r = render(Toolbar, { props: { registry: setup.registry, store: setup.store, onbusy } })
+    expect(r.queryByRole('button', { name: 'Keep toolbar visible' })).toBeNull()
+    await r.rerender({ pin: { pinned: false, toggle } })
+    const pin = r.getByRole('button', { name: 'Keep toolbar visible' })
+    expect(pin.getAttribute('aria-pressed')).toBe('false')
+    await fireEvent.click(pin)
+    expect(toggle).toHaveBeenCalledOnce()
+    await r.rerender({ pin: { pinned: true, toggle } })
+    expect(pin.getAttribute('aria-pressed')).toBe('true')
+
+    // Once so far: showing the pin is not a change of busy.
+    expect(onbusy.mock.calls).toEqual([[false]])
+    await fireEvent.click(r.getByRole('button', { name: 'Pen' }))
+    expect(onbusy).toHaveBeenLastCalledWith(true)
+    await fireEvent.click(r.getByRole('button', { name: 'Pen' }))
+    expect(onbusy).toHaveBeenLastCalledWith(false)
+  })
+
+  it('reports busy only when it changes, not when state its listener reads does', async () => {
+    const setup = fakeSetup()
+    const bar = new FullscreenToolbar()
+    const reports: boolean[] = []
+    const onbusy = (busy: boolean) => {
+      reports.push(busy)
+      bar.busy = busy
+    }
+    render(Toolbar, { props: { registry: setup.registry, store: setup.store, onbusy } })
+    bar.reveal()
+    await tick()
+    vi.advanceTimersByTime(1000)
+    expect(reports).toEqual([false])
+    expect(bar.revealed).toBe(true)
   })
 
   it('hides instances of unregistered tool types', () => {

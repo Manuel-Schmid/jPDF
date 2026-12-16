@@ -3,6 +3,13 @@
   import { commands } from '../core/registry/commands'
   import { withShortcut } from '../core/registry/shortcuts'
 
+  let {
+    besideToolbar = false,
+  }: {
+    /** The toolbar shows at the right edge: the button goes left of it. */
+    besideToolbar?: boolean
+  } = $props()
+
   /** How long a tap on the top edge (pen, touch: no hover) keeps the button shown. */
   const TAP_REVEAL_MS = 3000
 
@@ -28,7 +35,7 @@
 </script>
 
 <div class="edge" aria-hidden="true" onpointerdown={onEdgeDown}></div>
-<div class="zone" class:tapped>
+<div class="zone" class:tapped class:beside={besideToolbar}>
   <button
     type="button"
     aria-label="Leave fullscreen"
@@ -65,7 +72,13 @@
     z-index: 23;
     opacity: 0;
     pointer-events: none;
-    transition: opacity var(--transition);
+    /* Stays for a moment, so the pointer can cut the corner from the edge over the toolbar. */
+    transition:
+      opacity var(--transition) 300ms,
+      pointer-events 0s 300ms allow-discrete;
+  }
+  .zone.beside {
+    right: var(--toolstrip-w);
   }
   .edge:hover + .zone,
   .zone:hover,
@@ -73,6 +86,7 @@
   .zone.tapped {
     opacity: 1;
     pointer-events: auto;
+    transition-delay: 0s;
   }
   button {
     display: flex;

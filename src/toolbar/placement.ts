@@ -44,21 +44,22 @@ type Row = string[] | string
  * left/right edge the strip runs between the title bar and the status bar;
  * at the top it sits below the title bar, at the bottom just above the
  * status bar. The sidebar sits beside the page area (sidebarSide), between
- * the strips. Fullscreen shows the viewer alone; the Document Builder
- * (`building`) takes the toolbar's and the sidebar's place too.
+ * the strips. Fullscreen shows the viewer alone, or with the toolbar when it
+ * is pinned (`toolbar`); the Document Builder (`building`) takes the toolbar's and the sidebar's place too.
  */
 export function shellLayout(
   position: ToolbarPosition,
-  mode: { fullscreen?: boolean; building?: boolean; sidebar?: boolean } = {},
+  mode: { fullscreen?: boolean; toolbar?: boolean; building?: boolean; sidebar?: boolean } = {},
 ): ShellLayout {
-  if (mode.fullscreen) return { areas: '"viewer"', rows: '1fr', columns: '1fr' }
+  const pinned = mode.fullscreen && mode.toolbar && !mode.building
+  if (mode.fullscreen && !pinned) return { areas: '"viewer"', rows: '1fr', columns: '1fr' }
   if (mode.building) {
     return { areas: '"title" "viewer" "status"', rows: `${ROW.title} 1fr ${ROW.status}`, columns: '1fr' }
   }
   const vertical = toolbarAxis(position) === 'vertical'
   // The middle row, left to right, with each column's track.
   const mid: [string, string][] = [['viewer', vertical ? '1fr' : FILL]]
-  if (mode.sidebar) {
+  if (mode.sidebar && !pinned) {
     const side: [string, string] = ['side', 'var(--sidebar-w)']
     if (sidebarSide(position) === 'left') mid.unshift(side)
     else mid.push(side)
@@ -66,9 +67,13 @@ export function shellLayout(
   if (position === 'right') mid.push(['tools', 'var(--toolstrip-w)'])
   if (position === 'left') mid.unshift(['tools', 'var(--toolstrip-w)'])
 
-  const rows: [Row, string][] = [['title', ROW.title], [mid.map(([a]) => a), '1fr'], ['status', ROW.status]]
-  if (position === 'top') rows.splice(1, 0, ['tools', ROW.strip])
-  if (position === 'bottom') rows.splice(2, 0, ['tools', ROW.strip])
+  const rows: [Row, string][] = [[mid.map(([a]) => a), '1fr']]
+  if (position === 'top') rows.unshift(['tools', ROW.strip])
+  if (position === 'bottom') rows.push(['tools', ROW.strip])
+  if (!pinned) {
+    rows.unshift(['title', ROW.title])
+    rows.push(['status', ROW.status])
+  }
   const areas = rows
     .map(([r]) => `"${(typeof r === 'string' ? mid.map(() => r) : r).join(' ')}"`)
     .join(' ')

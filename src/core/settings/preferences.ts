@@ -104,6 +104,8 @@ function oneOf<T extends string>(values: readonly T[], fallback: T): Preference<
 export const PREFERENCES = {
   theme: oneOf(THEMES, 'dark'),
   toolbarPosition: oneOf(TOOLBAR_POSITIONS, 'right'),
+  /** Whether the toolbar stays visible in fullscreen (the pin at its end, not the dialog); otherwise it shows at its edge. */
+  fullscreenToolbar: flag(false),
   reopenAt: oneOf(REOPEN_AT, 'last'),
   /** Reopen the tabs open at the last quit when JuliePDF starts (Settings → Files; after an update they always reopen). */
   restoreTabs: flag(false),
