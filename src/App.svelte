@@ -39,6 +39,7 @@
   import { getVersion } from '@tauri-apps/api/app'
   import { toasts } from './ui/toasts.svelte'
   import { fullscreen, registerFullscreenCommands } from './app/fullscreen.svelte'
+  import { fullscreenToolbar } from './app/fullscreenToolbar.svelte'
   import FullscreenExit from './app/FullscreenExit.svelte'
   import { rememberWindowState } from './app/windowState'
   import { rememberView, restoreAfterResize, restoreView } from './app/keepView'
@@ -322,9 +323,26 @@
   /** The page thumbnail sidebar (F4, status bar): shown beside the viewer, never in fullscreen or the builder. */
   const thumbnailsOpen = $derived(settings.data.preferences.thumbnails)
   const sidebarShown = $derived(settingsLoaded && thumbnailsOpen && !!tabs.active && !building && !fullscreen.active)
+  /** In fullscreen the toolbar is pinned beside the page, or shows over it at its edge (never in the builder). */
+  const toolbarPinned = $derived(settings.data.preferences.fullscreenToolbar)
   const layout = $derived(
-    shellLayout(toolbarPosition, { fullscreen: fullscreen.active, building, sidebar: sidebarShown }),
+    shellLayout(toolbarPosition, { fullscreen: fullscreen.active, toolbar: toolbarPinned, building, sidebar: sidebarShown }),
   )
+  let toolbarRegion = $state<HTMLElement>()
+  $effect(() => {
+    if (!fullscreen.active || toolbarPinned || building) return
+    return fullscreenToolbar.start({ position: () => toolbarPosition, region: () => toolbarRegion })
+  })
+
+  /** Pins or unpins the toolbar in fullscreen; the page keeps its place in the resized page area. */
+  function toggleToolbarPin() {
+    const anchor = tabs.active?.anchorView()
+    const pinned = !settings.data.preferences.fullscreenToolbar
+    settings.setPreference('fullscreenToolbar', pinned)
+    // The pointer is still on the pin: the toolbar goes once it leaves.
+    if (!pinned) fullscreenToolbar.reveal()
+    if (anchor) void restoreAfterResize(anchor)
+  }
 
   // Moving the toolbar or opening/closing the sidebar resizes the page area
   // once, like resizing the window: keep the current page and zoom in place
@@ -651,6 +669,8 @@
   class="shell"
   class:fullscreen={fullscreen.active}
   class:building
+  class:toolbar-pinned={toolbarPinned}
+  class:toolbar-revealed={fullscreenToolbar.revealed}
   data-toolbar={toolbarPosition}
   style:grid-template-areas={layout.areas}
   style:grid-template-rows={layout.rows}
@@ -715,8 +735,13 @@
       {/key}
     </div>
   {/if}
-  <aside class="toolbar-region">
-    {#if settingsLoaded}<Toolbar />{/if}
+  <aside class="toolbar-region" bind:this={toolbarRegion}>
+    {#if settingsLoaded}
+      <Toolbar
+        pin={fullscreen.active ? { pinned: toolbarPinned, toggle: toggleToolbarPin } : undefined}
+        onbusy={(busy) => (fullscreenToolbar.busy = busy)}
+      />
+    {/if}
   </aside>
   <div class="statusbar-region">
     <StatusBar
@@ -771,14 +796,51 @@
     background: var(--bg);
   }
   /* Toasts stay clear of a toolbar at the bottom edge. */
-  .shell[data-toolbar='bottom']:not(.fullscreen, .building) {
+  .shell[data-toolbar='bottom']:not(.fullscreen, .building),
+  .shell[data-toolbar='bottom'].fullscreen:is(.toolbar-pinned, .toolbar-revealed):not(.building) {
     --toast-lift: var(--toolstrip-w);
   }
-  /* Fullscreen: only the viewer remains (the chrome stays mounted, just hidden). */
+  /* Fullscreen: only the viewer remains, and the toolbar while pinned or revealed (the chrome stays mounted, just hidden). */
   .shell.fullscreen .titlebar-region,
-  .shell.fullscreen .toolbar-region,
+  .shell.fullscreen:not(.toolbar-pinned, .toolbar-revealed) .toolbar-region,
   .shell.fullscreen .statusbar-region {
     display: none;
+  }
+  /*
+   * Revealed, not pinned: over the page, which doesn't move. Above the
+   * selection bar (20), below the "Leave fullscreen" button (22).
+   */
+  .shell.fullscreen.toolbar-revealed:not(.toolbar-pinned) .toolbar-region {
+    position: fixed;
+    z-index: 21;
+    box-shadow: var(--shadow-soft);
+    /* Ends without a transform: the toolbar's popups are fixed-positioned inside it. */
+    animation: reveal 140ms ease-out;
+  }
+  .shell.toolbar-revealed[data-toolbar='right'] .toolbar-region {
+    inset: 0 0 0 auto;
+    width: var(--toolstrip-w);
+    --from: 100%, 0;
+  }
+  .shell.toolbar-revealed[data-toolbar='left'] .toolbar-region {
+    inset: 0 auto 0 0;
+    width: var(--toolstrip-w);
+    --from: -100%, 0;
+  }
+  .shell.toolbar-revealed[data-toolbar='top'] .toolbar-region {
+    inset: 0 0 auto;
+    height: var(--toolstrip-w);
+    --from: 0, -100%;
+  }
+  .shell.toolbar-revealed[data-toolbar='bottom'] .toolbar-region {
+    inset: auto 0 0;
+    height: var(--toolstrip-w);
+    --from: 0, 100%;
+  }
+  @keyframes reveal {
+    from {
+      transform: translate(var(--from));
+    }
   }
   .titlebar-region {
     grid-area: title;

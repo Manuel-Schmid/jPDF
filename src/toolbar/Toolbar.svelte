@@ -1,8 +1,10 @@
 <script lang="ts">
-  import { tick } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { isPrimaryPress } from '../core/platform'
   import Lock from '@lucide/svelte/icons/lock'
   import LockOpen from '@lucide/svelte/icons/lock-open'
+  import Pin from '@lucide/svelte/icons/pin'
+  import PinOff from '@lucide/svelte/icons/pin-off'
   import Plus from '@lucide/svelte/icons/plus'
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal'
   import { actionIcons } from '../ui/actionIcons'
@@ -21,9 +23,15 @@
   let {
     registry = toolRegistry,
     store = settings,
+    pin,
+    onbusy,
   }: {
     registry?: ToolRegistry
     store?: SettingsStore
+    /** The pin that keeps the toolbar visible; only given in fullscreen. */
+    pin?: { pinned: boolean; toggle(): void }
+    /** Whether a popup is open or a button is dragged: the toolbar must not be hidden then. */
+    onbusy?(busy: boolean): void
   } = $props()
 
   // Instances of unregistered tool types, and AI tools while AI is off, stay in
@@ -284,6 +292,13 @@
   })
   $effect(() => () => clearTimeout(settleTimer))
 
+  const busy = $derived(!!flyoutEntry || !!menuEntry || pickerOpen || dragging)
+  // Only a change of `busy` reports, not state the callback happens to read.
+  $effect(() => {
+    const now = busy
+    untrack(() => onbusy?.(now))
+  })
+
   /** A horizontal strip scrolls sideways with the mouse wheel (it has no vertical overflow). */
   function onWheel(e: WheelEvent) {
     if (vertical || e.deltaY === 0 || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return
@@ -334,6 +349,21 @@
   <button type="button" class="add" aria-label="Add tool" title="Add tool" onclick={() => (pickerOpen = true)}>
     <Plus size={20} />
   </button>
+  {#if pin}
+    <button
+      type="button"
+      class="add pin"
+      class:pinned={pin.pinned}
+      aria-label="Keep toolbar visible"
+      aria-pressed={pin.pinned}
+      title={pin.pinned
+        ? 'Pinned: the toolbar stays visible in fullscreen. Click to unpin.'
+        : 'Click to keep the toolbar visible in fullscreen. Unpinned, it shows when you move to this edge.'}
+      onclick={pin.toggle}
+    >
+      {#if pin.pinned}<PinOff size={18} />{:else}<Pin size={18} />{/if}
+    </button>
+  {/if}
 </div>
 
 {#if flyout && flyoutEntry}
@@ -432,6 +462,12 @@
     background: var(--surface-hover);
     color: var(--accent-text);
   }
+  .pin {
+    margin-top: 0;
+  }
+  .pin.pinned {
+    color: var(--accent-text);
+  }
   /* Horizontal strip (top/bottom edge): the same parts, laid out in a row. */
   .toolbar.horizontal {
     flex-direction: row;
@@ -451,6 +487,13 @@
   }
   .horizontal .add {
     margin: 0 8px 0 6px;
+  }
+  .horizontal .pin {
+    margin-left: 0;
+  }
+  /* At the top, the end of the strip is under the "Leave fullscreen" button (FullscreenExit). */
+  .toolbar[data-position='top'] .pin {
+    margin-right: 56px;
   }
   .lock {
     display: grid;

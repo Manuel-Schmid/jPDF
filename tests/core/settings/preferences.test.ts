@@ -13,7 +13,7 @@ const EXPLAIN = { explanationTextSize: 13 }
 
 describe('preferences', () => {
   it('defaults: dark theme, toolbar on the right, reopen where left off, original page colours, thumbnails closed, update checks on, drawWithFinger off', () => {
-    expect(defaultPreferences()).toEqual({ theme: 'dark', toolbarPosition: 'right', reopenAt: 'last', restoreTabs: false, pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, ...PEN, ...AI, ...COLOURS, ...KEYS, ...EXPLAIN })
+    expect(defaultPreferences()).toEqual({ theme: 'dark', toolbarPosition: 'right', fullscreenToolbar: false, reopenAt: 'last', restoreTabs: false, pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, ...PEN, ...AI, ...COLOURS, ...KEYS, ...EXPLAIN })
   })
 
   it('every default is a value its preference accepts', () => {
@@ -21,21 +21,21 @@ describe('preferences', () => {
   })
 
   it('reads every valid theme and drops unknown keys', () => {
-    for (const theme of THEMES) expect(readPreferences({ theme, other: 1 })).toEqual({ theme, toolbarPosition: 'right', reopenAt: 'last', restoreTabs: false, pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, ...PEN, ...AI, ...COLOURS, ...KEYS, ...EXPLAIN })
+    for (const theme of THEMES) expect(readPreferences({ theme, other: 1 })).toEqual({ theme, toolbarPosition: 'right', fullscreenToolbar: false, reopenAt: 'last', restoreTabs: false, pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, ...PEN, ...AI, ...COLOURS, ...KEYS, ...EXPLAIN })
   })
 
   it('falls back per field for missing or invalid values', () => {
     for (const stored of [undefined, null, 7, 'light', [], {}, { theme: 'Light' }, { theme: null }]) {
-      expect(readPreferences(stored)).toEqual({ theme: 'dark', toolbarPosition: 'right', reopenAt: 'last', restoreTabs: false, pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, ...PEN, ...AI, ...COLOURS, ...KEYS, ...EXPLAIN })
+      expect(readPreferences(stored)).toEqual({ theme: 'dark', toolbarPosition: 'right', fullscreenToolbar: false, reopenAt: 'last', restoreTabs: false, pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, ...PEN, ...AI, ...COLOURS, ...KEYS, ...EXPLAIN })
     }
   })
 
   it('reads every toolbar position; an unknown one falls back to right', () => {
     for (const toolbarPosition of TOOLBAR_POSITIONS) {
-      expect(readPreferences({ toolbarPosition, reopenAt: 'last', restoreTabs: false, pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, ...AI, ...COLOURS, ...KEYS, ...EXPLAIN })).toEqual({ theme: 'dark', toolbarPosition, reopenAt: 'last', restoreTabs: false, pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, ...PEN, ...AI, ...COLOURS, ...KEYS, ...EXPLAIN })
+      expect(readPreferences({ toolbarPosition, reopenAt: 'last', restoreTabs: false, pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, ...AI, ...COLOURS, ...KEYS, ...EXPLAIN })).toEqual({ theme: 'dark', toolbarPosition, fullscreenToolbar: false, reopenAt: 'last', restoreTabs: false, pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, ...PEN, ...AI, ...COLOURS, ...KEYS, ...EXPLAIN })
     }
     for (const toolbarPosition of ['Top', 'center', 1, null]) {
-      expect(readPreferences({ theme: 'light', toolbarPosition, reopenAt: 'last', restoreTabs: false, pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, ...AI, ...COLOURS, ...KEYS, ...EXPLAIN })).toEqual({ theme: 'light', toolbarPosition: 'right', reopenAt: 'last', restoreTabs: false, pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, ...PEN, ...AI, ...COLOURS, ...KEYS, ...EXPLAIN })
+      expect(readPreferences({ theme: 'light', toolbarPosition, reopenAt: 'last', restoreTabs: false, pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, ...AI, ...COLOURS, ...KEYS, ...EXPLAIN })).toEqual({ theme: 'light', toolbarPosition: 'right', fullscreenToolbar: false, reopenAt: 'last', restoreTabs: false, pageColors: 'original', thumbnails: false, thumbnailWidth: 160, checkUpdates: true, drawWithFinger: false, ...PEN, ...AI, ...COLOURS, ...KEYS, ...EXPLAIN })
     }
   })
 })

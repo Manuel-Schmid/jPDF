@@ -242,7 +242,7 @@ Each instance remembers its last settings.
 ### 5.5 Fullscreen
 - **F11** or status-bar button toggles. Hides title bar/tabs, tool strip and status bar; the document fills the screen; Windows fullscreen (no taskbar).
 - **Esc** or F11 exits. Tool shortcuts keep working in fullscreen, and the active tool keeps working.
-- *My call:* no hover-to-reveal in MVP (can be added later as a setting).
+- The toolbar shows over the page when the pointer rests at its edge (pen/touch: tap the edge) and hides again when it leaves; a pin keeps it visible beside the page (#399).
 
 ### 5.6 Keyboard shortcuts (MVP)
 Ctrl+O open · Ctrl+S save · Ctrl+Shift+S save as · Ctrl+W close tab · Ctrl+Tab / Ctrl+Shift+Tab switch tab · Ctrl+Z undo · Ctrl+Y / Ctrl+Shift+Z redo · Delete remove selection · Esc deselect / close flyout / exit fullscreen · F11 fullscreen · Ctrl+wheel / Ctrl+± / Ctrl+0 zoom · ← / → previous / next page, fitted to the view (without a selection; with one they nudge it) · Space (hold) pan · V select · H hand · M marker · P pen · T text · E eraser (letter shortcuts pick the first instance of that tool type; pressing again cycles instances; Shift + the letter cycles them backwards, starting at the last).
@@ -396,7 +396,7 @@ Each milestone ends with a runnable app and is committed. A detailed step-by-ste
 - Shift = straight line for freehand marker; Space/middle-mouse = temporary pan.
 - Text box font: Helvetica (standard PDF font) in MVP.
 - Annotation author default "JuliePDF"; annotations printable.
-- No hover-reveal in fullscreen; encrypted PDFs show "not supported yet".
+- Encrypted PDFs show "not supported yet".
 - Single app instance; opening another file adds a tab.
 - Exact Deep Ocean secondary shades and Amber `#FFC107` as listed in §7.1.
 
