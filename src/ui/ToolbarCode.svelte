@@ -13,9 +13,9 @@
     type SharedToolbar,
   } from '../core/settings/toolbarCode'
   import { fileNameOf } from '../core/session/session.svelte'
-  import { findTool } from '../toolbar/activeTool.svelte'
   import { rgbToHex } from './color'
   import { toasts } from './toasts.svelte'
+  import ToolIcons from './ToolIcons.svelte'
   import { onMount, tick } from 'svelte'
 
   // Settings → Toolbar: share the toolbar and the colour palettes (#294) as
@@ -195,15 +195,10 @@
     <button type="button" class="settings-button" onclick={openFile}>Open file…</button>
   </div>
   {#if shared}
-    <ul class="preview" role="list" aria-label="Toolbar in the code">
-      {#each shared.toolbar as t, i (i)}
-        <!-- As the toolbar will show it: an AI tool stays hidden while AI is off (it's kept, and shows once AI is on). -->
-        {@const def = findTool(registry, t.type, store.data.preferences)}
-        {#if def}
-          <li aria-label={def.displayName} title={def.displayName}><def.Icon settings={t.settings} size={20} /></li>
-        {/if}
-      {/each}
-    </ul>
+    <div class="preview">
+      <!-- As the toolbar will show it: an AI tool stays hidden while AI is off (it's kept, and shows once AI is on). -->
+      <ToolIcons tools={shared.toolbar} prefs={store.data.preferences} label="Toolbar in the code" {registry} />
+    </div>
     {#if palettes.length}
       <div class="palettes">
         {#each palettes as p (p.label)}
@@ -272,21 +267,9 @@
     background: var(--accent-soft);
   }
   .preview {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    margin: 0;
     padding: 6px;
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
-    list-style: none;
-  }
-  .preview li {
-    display: grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    color: var(--text);
   }
   .palettes {
     display: grid;

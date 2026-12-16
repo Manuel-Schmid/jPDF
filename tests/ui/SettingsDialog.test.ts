@@ -2,11 +2,12 @@
 import { readFileSync } from 'node:fs'
 import { fireEvent, render, screen, within } from '@testing-library/svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createToolRegistry, toolRegistry } from '../../src/core/registry/tools'
+import { createToolRegistry } from '../../src/core/registry/tools'
 import { SettingsStore } from '../../src/core/settings/settings.svelte'
+import { TOOL_PRESETS } from '../../src/core/settings/toolPresets'
+import '../../src/tools'
 import SettingsDialog, { type SettingsCategory, type UpdateControls } from '../../src/ui/SettingsDialog.svelte'
 import { toasts } from '../../src/ui/toasts.svelte'
-import { fakeTool } from '../toolbar/fakeTools'
 
 function setup(category: SettingsCategory = 'appearance', updates?: UpdateControls) {
   const save = vi.fn(async (_v: unknown) => {})
@@ -14,6 +15,12 @@ function setup(category: SettingsCategory = 'appearance', updates?: UpdateContro
   const onclose = vi.fn()
   render(SettingsDialog, { props: { store, onclose, category, updates } })
   return { store, save, onclose }
+}
+
+/** The tool names a preset's icon row shows, in order. */
+const presetTools = (name: string) => {
+  const button = screen.getByRole('button', { name: new RegExp(`^${name}`) })
+  return within(button).getAllByRole('listitem').map((i) => i.getAttribute('aria-label'))
 }
 
 const selectedTab = () =>
@@ -161,21 +168,19 @@ describe('SettingsDialog', () => {
     const group = screen.getByRole('group', { name: 'Tool presets' })
     const names = [...group.querySelectorAll('.name')].map((n) => n.textContent)
     expect(names).toEqual(['Default', 'Taking lecture notes', 'Proofreading', 'Sketching and diagrams', 'Minimal'])
-    const counts = [...group.querySelectorAll('.count')].map((n) => n.textContent)
-    expect(counts).toEqual(['7 tools', '14 tools', '9 tools', '10 tools', '6 tools'])
     await vi.runAllTimersAsync()
     expect(screen.getByRole('button', { name: /^Default/ }).getAttribute('aria-pressed')).toBe('true')
   })
 
   it('the presets have the AI tool while AI is on, and stay marked when AI is switched', async () => {
-    if (!toolRegistry.list().some((d) => d.requiresAi)) toolRegistry.register(fakeTool('explain', { requiresAi: true, allowMultipleInstances: false }))
     const { store } = setup('toolbar')
     await store.load()
     store.setPreference('aiEnabled', true)
     await vi.runAllTimersAsync()
-    const group = screen.getByRole('group', { name: 'Tool presets' })
-    const counts = [...group.querySelectorAll('.count')].map((n) => n.textContent)
-    expect(counts).toEqual(['8 tools', '15 tools', '10 tools', '11 tools', '7 tools'])
+    for (const p of TOOL_PRESETS) {
+      expect(presetTools(p.name).slice(0, 4)).toEqual(['Select', 'Lasso', 'Eraser', 'AI Explain'])
+      expect(presetTools(p.name)).toHaveLength(p.toolbar.length + 1)
+    }
     const minimal = screen.getByRole('button', { name: /^Minimal/ })
     await fireEvent.click(minimal)
     expect(store.data.toolbar.map((i) => i.type).slice(0, 4)).toEqual(['select', 'lasso', 'eraser', 'explain'])
@@ -183,7 +188,20 @@ describe('SettingsDialog', () => {
     store.setPreference('aiEnabled', false)
     await vi.runAllTimersAsync()
     expect(minimal.getAttribute('aria-pressed')).toBe('true')
-    expect(minimal.textContent).toContain('6 tools')
+    expect(presetTools('Minimal')).toEqual(['Select', 'Lasso', 'Eraser', 'Marker', 'Pen', 'Text'])
+  })
+
+  it('each preset shows its tools as icons, and a click on one applies the preset', async () => {
+    const { store } = setup('toolbar')
+    await store.load()
+    for (const p of TOOL_PRESETS) expect(presetTools(p.name)).toHaveLength(p.toolbar.length)
+    expect(presetTools('Proofreading')).toEqual([
+      'Select', 'Lasso', 'Eraser', 'Strikethrough', 'Underline', 'Marker', 'Text', 'Pen', 'Shape',
+    ])
+    const proofreading = screen.getByRole('button', { name: /^Proofreading/ })
+    await fireEvent.click(within(proofreading).getAllByRole('listitem')[3].querySelector('svg')!)
+    expect(proofreading.getAttribute('aria-pressed')).toBe('true')
+    expect(store.data.toolbar).toHaveLength(9)
   })
 
   it('offers sharing the toolbar as a code below the presets', () => {

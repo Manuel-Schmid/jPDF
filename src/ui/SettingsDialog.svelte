@@ -32,6 +32,7 @@
   import { defaultPreferences } from '../core/settings/preferences'
   import PaletteEditor from './PaletteEditor.svelte'
   import ToolbarCode from './ToolbarCode.svelte'
+  import ToolIcons from './ToolIcons.svelte'
   import { matchesPreset, type ToolPreset } from '../core/settings/toolPresets'
   import { presetsFor, shownTools } from '../toolbar/aiTools'
   import { toasts } from './toasts.svelte'
@@ -303,12 +304,14 @@
           {#each presets as p (p.id)}
             <button type="button" class="preset" aria-pressed={p.id === current} onclick={() => apply(p)}>
               <span class="name">{p.name}</span>
-              <span class="count">{p.toolbar.length} tools</span>
               <!-- At the end, so the names line up with the labels above whether or not one is marked. -->
               <span class="mark" aria-hidden="true">
                 {#if p.id === current}<Check size={16} />{/if}
               </span>
               <span class="description">{p.description}</span>
+              <span class="tools">
+                <ToolIcons tools={p.toolbar} prefs={store.data.preferences} label="Tools" />
+              </span>
             </button>
           {/each}
         </div>
@@ -558,7 +561,7 @@
   }
   .preset {
     display: grid;
-    grid-template-columns: 1fr auto 16px;
+    grid-template-columns: 1fr 16px;
     gap: 2px 12px;
     align-items: center;
     padding: 10px;
@@ -579,8 +582,8 @@
     cursor: default;
   }
   .mark {
-    grid-column: 3;
-    grid-row: 1 / span 2;
+    grid-column: 2;
+    grid-row: 1 / span 3;
     display: grid;
     place-items: center;
     color: var(--accent-text);
@@ -589,13 +592,13 @@
     color: var(--text-strong);
   }
   .description {
-    grid-column: 1 / span 2;
+    grid-column: 1;
     font-size: var(--font-size-dialog-hint);
     line-height: 1.4;
   }
-  .count {
-    color: var(--text-muted);
-    font-size: var(--font-size-dialog-hint);
-    white-space: nowrap;
+  .tools {
+    grid-column: 1;
+    /* The icons are centred in wider cells: the first one lines up with the text. */
+    margin: 2px 0 0 -6px;
   }
 </style>
