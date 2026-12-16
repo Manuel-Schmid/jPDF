@@ -143,3 +143,44 @@ describe('textMarkupCommand: markup on text boxes', () => {
     expect(quadsOf(store, 'other')).toEqual([q(10, 50, 100, 110)])
   })
 })
+
+describe('textMarkupCommand: neighbouring words in the same style', () => {
+  const left = q(10, 50, 100, 110)
+  const space = q(50, 53, 100, 110)
+  const right = q(53, 90, 100, 110)
+  const kinds = {
+    highlight: (id: string, quad: Quad) => hl(id, [quad]),
+    underline: (id: string, quad: Quad) => line(id, 'underline', [quad]),
+    strikeout: (id: string, quad: Quad) => line(id, 'strikeout', [quad]),
+  }
+
+  for (const [kind, mark] of Object.entries(kinds)) {
+    it(`${kind}: stay two annotations, in either marking order`, () => {
+      for (const [first, second] of [[left, right], [right, left]]) {
+        const store = new AnnotationStore()
+        textMarkupCommand(store, [mark('a', first)]).do(store)
+        textMarkupCommand(store, [mark('b', second)]).do(store)
+        expect(ids(store.byPage(0))).toEqual(['a', 'b'])
+        expect(quadsOf(store, 'a')).toEqual([first])
+        expect(quadsOf(store, 'b')).toEqual([second])
+      }
+    })
+
+    it(`${kind}: marking the space between them joins them`, () => {
+      const store = new AnnotationStore()
+      store.load([mark('a', left), mark('b', right)])
+      textMarkupCommand(store, [mark('gap', space)]).do(store)
+      expect(ids(store.byPage(0))).toEqual(['a'])
+      expect(quadsOf(store, 'a')).toEqual([q(10, 90, 100, 110)])
+    })
+  }
+
+  it('extending one leaves the other alone', () => {
+    const store = new AnnotationStore()
+    store.load([hl('a', [q(30, 50, 100, 110)]), hl('b', [right])])
+    textMarkupCommand(store, [hl('new', [q(10, 35, 100, 110)])]).do(store)
+    expect(ids(store.byPage(0))).toEqual(['a', 'b'])
+    expect(quadsOf(store, 'a')).toEqual([left])
+    expect(quadsOf(store, 'b')).toEqual([right])
+  })
+})

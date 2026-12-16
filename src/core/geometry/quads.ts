@@ -16,8 +16,8 @@ const MAX_GAP_PX = 4
  * the shorter one's height. pdf.js splits a line into separate text items
  * where the style changes (bold, italic) and leaves the word space between
  * them as a bare gap, not a character the selection covers (issue #234).
- * The same rule as for saved highlights (HIGHLIGHT_WORD_GAP_RATIO and
- * HIGHLIGHT_HEIGHT_RATIO in merge.ts); a column gutter is wider.
+ * Only within one selection: separate markings a word space apart stay
+ * separate (merge.ts). A column gutter is wider.
  */
 const WORD_GAP_RATIO = 0.6
 const WORD_GAP_HEIGHT_RATIO = 0.3
@@ -30,7 +30,7 @@ const height = (r: ScreenRect) => r.bottom - r.top
 export type GapLimit = number | ((a: ScreenRect, b: ScreenRect) => number)
 
 /** Whether two rects lie on the same line within `tol`, `maxGap`, and optional `heightRatio`. */
-export function rectsJoinable(
+function rectsJoinable(
   a: ScreenRect,
   b: ScreenRect,
   tol: number,
