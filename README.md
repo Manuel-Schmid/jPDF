@@ -117,7 +117,7 @@ with the arrow keys (1 pt; 10 pt with `Shift`).
 | `←` / `→` | Previous / next page (nothing selected) |
 | `H` / `Q` | Hide annotations / memory mode |
 | `Space` + drag | Pan |
-| `F11` | Fullscreen |
+| `F11` | Fullscreen (the toolbar shows at its edge, or pin it there) |
 
 On a Mac, `⌘` takes the place of `Ctrl` (`⌘S` saves, `⌘Z` undoes), tabs switch
 with `⌃Tab` (⌘Tab switches apps), and fullscreen is `⌃⌘F`. Zoom by pinching on

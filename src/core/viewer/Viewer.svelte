@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import type { LassoPath, PageFrame, TextEdit, ToolHandler } from '../registry/tools'
   import type { Annotation } from '../session/model'
   import { firstOccurrences } from '../session/pages'
@@ -46,6 +46,7 @@
     onstyle,
     search = null,
     toolHint = null,
+    covered = null,
   }: {
     session: DocumentSession
     /** Active tool's handler (see ToolRouter); page overlays forward pointer input to it. */
@@ -87,6 +88,8 @@
     search?: SearchView | null
     /** Tooltip of the active tool on a page (see ToolContext.hint). */
     toolHint?: { page: number; text: string } | null
+    /** A toolbar lies over this edge of the page area (fullscreen): the scrollbar there goes beside it. */
+    covered?: 'right' | 'bottom' | null
   } = $props()
 
   const WHEEL_COMMIT_MS = 150
@@ -475,12 +478,26 @@
     return p.pan.x === 0 && p.pan.y === 0 ? scale : `translate(${p.pan.x}px, ${p.pan.y}px) ${scale}`
   }
 
+  /**
+   * Records the page area's size. The strip a toolbar covers (`covered`) counts
+   * as page area: the pages stay where they are and nothing is laid out again.
+   */
+  function measure() {
+    const area = el.parentElement
+    const coveredW = covered === 'right' && area ? area.clientWidth - el.offsetWidth : 0
+    const coveredH = covered === 'bottom' && area ? area.clientHeight - el.offsetHeight : 0
+    session.setViewport(el.clientWidth + coveredW, el.clientHeight + coveredH)
+    // Fit width needs a real viewport; layout may not have settled on mount.
+    if (el.clientWidth > 0 && el.clientHeight > 0) session.initView()
+  }
+  // Unpinning the toolbar swaps the space it took for the strip it covers: the
+  // scroll container keeps its size, so its ResizeObserver stays silent.
+  $effect(() => {
+    void covered
+    untrack(measure)
+  })
+
   onMount(() => {
-    const measure = () => {
-      session.setViewport(el.clientWidth, el.clientHeight)
-      // Fit width needs a real viewport; layout may not have settled on mount.
-      if (el.clientWidth > 0 && el.clientHeight > 0) session.initView()
-    }
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(el)
@@ -544,11 +561,13 @@
 
 <div
   class="viewer"
+  class:covered-right={covered === 'right'}
+  class:covered-bottom={covered === 'bottom'}
   style:cursor={panning ? 'grabbing' : spaceHeld ? 'grab' : undefined}
   bind:this={el}
   onscroll={onScroll}
 >
-  <div class="content" style:width="{width}px" style:height="{layout.totalHeight}px">
+  <div class="content" style:--w="{width}px" style:--h="{layout.totalHeight}px">
     <div
       class="pages"
       bind:this={pagesEl}
@@ -640,9 +659,25 @@
     /* Keep clientWidth stable whether or not the vertical scrollbar shows. */
     scrollbar-gutter: stable;
     background: var(--bg);
+    --covered-w: 0px;
+    --covered-h: 0px;
+  }
+  /*
+   * A toolbar lies over this edge: the scrollbar moves beside it. The content
+   * shrinks by the same strip, so the scroll range and the pages stay put.
+   */
+  .covered-right {
+    --covered-w: var(--toolstrip-w);
+    margin-right: var(--toolstrip-w);
+  }
+  .covered-bottom {
+    --covered-h: var(--toolstrip-w);
+    height: calc(100% - var(--toolstrip-w));
   }
   .content {
     position: relative;
+    width: calc(var(--w) - var(--covered-w));
+    height: calc(var(--h) - var(--covered-h));
     /* A CSS-scaled preview must not grow the scrollable area. */
     overflow: clip;
     /* A short document still fills the view, so a zoom preview is not clipped below it. */
