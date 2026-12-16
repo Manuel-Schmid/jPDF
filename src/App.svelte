@@ -334,6 +334,13 @@
     return fullscreenToolbar.start({ position: () => toolbarPosition, region: () => toolbarRegion })
   })
 
+  /** The edge of the page area the revealed toolbar covers, if its scrollbar is there (see Viewer). */
+  const toolbarCovers = $derived(
+    fullscreenToolbar.revealed && !toolbarPinned && (toolbarPosition === 'right' || toolbarPosition === 'bottom')
+      ? toolbarPosition
+      : null,
+  )
+
   /** Pins or unpins the toolbar in fullscreen; the page keeps its place in the resized page area. */
   function toggleToolbarPin() {
     const anchor = tabs.active?.anchorView()
@@ -707,6 +714,7 @@
           onpageclick={onPageClick}
           onstyle={editStyle}
           search={find.viewFor(tabs.active)}
+          covered={toolbarCovers}
         />
       {/key}
     {:else if startMerge}
@@ -766,7 +774,7 @@
 <RestorePrompt />
 <UpdatePrompt />
 {#if fullscreen.active}
-  <FullscreenExit />
+  <FullscreenExit besideToolbar={toolbarPosition === 'right' && !building && (toolbarPinned || fullscreenToolbar.revealed)} />
 {/if}
 {#if settingsOpen}
   <SettingsDialog store={settings} updates={updateControls} category={settingsCategory} onclose={() => (settingsOpen = false)} />

@@ -3,6 +3,12 @@ import type { ToolbarPosition } from '../core/settings/preferences'
 /** How close (CSS px) to the toolbar's edge the pointer counts as at it; a finger needs more to hit. */
 export const EDGE_PX = 4
 export const TOUCH_EDGE_PX = 16
+/**
+ * While the toolbar shows, how far (CSS px) from its edge the pointer may be
+ * without it hiding: the toolbar (52), the scrollbar beside it (10) and room
+ * to miss it by.
+ */
+export const KEEP_PX = 100
 /** How long the pointer rests at the edge before the toolbar shows: passing by, or going for the scrollbar, doesn't open it. */
 export const REVEAL_MS = 250
 /** How long the toolbar stays once the pointer left it, so a small slip doesn't close it. */
@@ -52,7 +58,7 @@ export class FullscreenToolbar {
   private hideTimer: ReturnType<typeof setTimeout> | undefined
   /** Set by a press (a stroke, the scrollbar) until the pointer is away from the edge again. */
   private pressed = false
-  /** Whether the pointer was last seen on the toolbar or at its edge, and on which element. */
+  /** Whether the pointer was last seen at (or, with the toolbar shown, near) its edge, and on which element. */
   private atEdge = false
   private over: Node | null = null
   private region: () => HTMLElement | undefined = () => undefined
@@ -87,7 +93,7 @@ export class FullscreenToolbar {
     const onMove = (e: PointerEvent) => {
       // A finger has no hover, and a pressed pointer is drawing or dragging.
       if (e.pointerType === 'touch' || e.buttons !== 0) return
-      this.atEdge = near(e)
+      this.atEdge = near(e, this.revealed ? KEEP_PX : EDGE_PX)
       this.over = e.target as Node | null
       if (!this.atEdge) this.pressed = false
       if (this.revealed) {
@@ -108,9 +114,12 @@ export class FullscreenToolbar {
       const el = e.target as Element | null
       if (this.revealed) {
         this.over = el
-        this.atEdge = false
-        // A press on the page puts it away at once (an open popup closes first, then `busy` ends).
-        if (!this.isBusy && !this.onToolbar() && !near(e)) this.hide()
+        this.atEdge = near(e, KEEP_PX)
+        // A press on the page puts it away at once (an open popup closes first,
+        // then `busy` ends); one on the scrollbar beside it keeps it, however
+        // far the drag strays.
+        if (this.onToolbar()) this.cancelHide()
+        else if (!this.isBusy) this.hide()
         return
       }
       if (e.pointerType === 'mouse' || !near(e, e.pointerType === 'touch' ? TOUCH_EDGE_PX : EDGE_PX) || modalOpen(target)) return

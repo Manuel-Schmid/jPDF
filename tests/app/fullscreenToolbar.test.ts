@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { atToolbarEdge, FullscreenToolbar, HIDE_MS, REVEAL_MS } from '../../src/app/fullscreenToolbar.svelte'
+import { atToolbarEdge, FullscreenToolbar, HIDE_MS, KEEP_PX, REVEAL_MS } from '../../src/app/fullscreenToolbar.svelte'
 import type { ToolbarPosition } from '../../src/core/settings/preferences'
 
 let bar: FullscreenToolbar
@@ -91,6 +91,22 @@ describe('FullscreenToolbar', () => {
     move('page', W - 1)
     vi.advanceTimersByTime(1000)
     expect(bar.revealed).toBe(true)
+  })
+
+  it('stays while the pointer is near it, and while the scrollbar beside it is dragged', () => {
+    bar.reveal()
+    move('page', W - KEEP_PX)
+    vi.advanceTimersByTime(1000)
+    expect(bar.revealed).toBe(true)
+    // Slipped off, back to the scrollbar just in time, then dragging strays off it.
+    move('page', W - KEEP_PX - 1)
+    down('page', W - 58)
+    move('page', 300, { buttons: 1 })
+    vi.advanceTimersByTime(1000)
+    expect(bar.revealed).toBe(true)
+    move('page', 300)
+    vi.advanceTimersByTime(HIDE_MS)
+    expect(bar.revealed).toBe(false)
   })
 
   it('stays while a popup is open, then hides if the pointer is elsewhere', () => {

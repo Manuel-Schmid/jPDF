@@ -29,6 +29,14 @@ describe('FullscreenExit', () => {
     expect(run).toHaveBeenCalledOnce()
   })
 
+  it('goes beside a toolbar at the right edge', async () => {
+    const r = render(FullscreenExit, { props: { besideToolbar: true } })
+    const zone = r.container.querySelector('.zone')!
+    expect(zone.classList.contains('beside')).toBe(true)
+    await r.rerender({ besideToolbar: false })
+    expect(zone.classList.contains('beside')).toBe(false)
+  })
+
   it('a pen or finger tap on the top edge shows the button for a moment; the mouse uses hover', async () => {
     vi.useFakeTimers()
     const { edge, zone } = mount()
