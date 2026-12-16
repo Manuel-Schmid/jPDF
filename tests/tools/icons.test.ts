@@ -160,8 +160,20 @@ describe('pen icon', () => {
 })
 
 describe('icon digits', () => {
+  it('centres what is drawn: a "1" fills only part of its cell', () => {
+    // The drawn left and right edges of the glyphs, in the 5-unit cell.
+    const ink: Record<string, [number, number]> = { 0: [0, 5], 1: [0.9, 2.9], 5: [0.2, 5] }
+    for (const label of ['1', '10', '11', '15', '51', '100', '50']) {
+      const { digits } = layoutDigits(label, { cx: 12, cy: 12, height: 8, strokeWidth: 2 })
+      const x = digits.map((d) => Number(/translate\(([\d.]+)/.exec(d.transform)![1]))
+      const left = x[0] + ink[label[0]][0]
+      const right = x[x.length - 1] + ink[label[label.length - 1]][1]
+      expect((left + right) / 2, label).toBeCloseTo(12)
+    }
+  })
+
   it('centres the run on the given point at the given height', () => {
-    const run = layoutDigits('12', { cx: 12, cy: 12, height: 8, strokeWidth: 2 })
+    const run = layoutDigits('80', { cx: 12, cy: 12, height: 8, strokeWidth: 2 })
     expect(run.digits).toHaveLength(2)
     // Scale 1: two 5-wide glyphs and a 1.6 gap make 11.6, so the run starts at 6.2.
     expect(run.digits[0].transform).toBe('translate(6.2 8) scale(1)')
