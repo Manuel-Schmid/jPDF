@@ -6,13 +6,15 @@ import { updateAnnotations } from '../../core/session/commands'
 import { grabbed, withLinkedMarkup, withMovedMarkup, withUnlinkedMarkup } from '../../core/session/linked'
 import { isEditable, type Annotation, type Point } from '../../core/session/model'
 import {
-  frameCentre, grabAt, HANDLE_TOLERANCE_PX, inRect, isRotatable, ROTATE_CURSOR, screenPage, toPdfRect, toScreenRect, type ScreenFrame,
+  frameCentre, grabAt, grabCursor, groupHandles, HANDLE_PILL, HANDLE_TOLERANCE_PX, inRect, isRotatable, ROTATE_CURSOR, screenPage, toPdfRect,
+  toScreenRect, type Grab, type Handle, type ScreenFrame,
 } from '../select/handles'
 import { clampShift } from '../select/crossPage'
 import { dragTurn, turnAll } from '../select/rotate'
 import { LiveRotation } from '../select/rotating.svelte'
 import Icon from './Icon.svelte'
 import { groupBounds, lassoed } from './geometry'
+import { groupResize, resizedFrame, resizeGroup, type GroupResize } from './resize'
 import { modifiedSelection, selectionModifier } from '../select/modifiers'
 
 /** Screen pixels around an annotation that still count as clicking it. */
@@ -58,7 +60,22 @@ interface Turn {
   result: Annotation[] | null
 }
 
-type Gesture = Lasso | Move | Turn
+/** The selection being resized with a handle of its box. */
+interface Resize {
+  kind: 'resize'
+  page: number
+  vp: PageViewport
+  startScreen: Point
+  handle: Handle
+  /** The group at the press. */
+  group: GroupResize
+  /** The annotations resized together, as they were at the press, with the text boxes' linked markup. */
+  targets: Annotation[]
+  moved: boolean
+  result: Annotation[] | null
+}
+
+type Gesture = Lasso | Move | Turn | Resize
 
 const now = () => new Date().toISOString()
 
@@ -76,13 +93,15 @@ function screenOf(e: PagePointerEvent): Point {
  * selection's box, moves the whole selection together on its page, committed
  * as one undo step on release; the rotate handle under the box (see rotateHandlePoint) turns it
  * around the box's centre (Shift snaps to ROTATION_SNAP degrees), offered
- * when every selected annotation can turn (text markup cannot). The selection always lies on a single page;
+ * when every selected annotation can turn (text markup cannot). Its other handles
+ * resize the selection as a whole (see resizeGroup; offered unless it holds text
+ * markup): corners keep the aspect ratio with Shift. The selection always lies on a single page;
  * the overlay shows the selection actions (duplicate, flatten, delete) next
  * to it, and a right-click on an annotation selects it (or keeps the group
  * it belongs to) for the context menu. Flattened annotations are page
  * content to be: never selected. `cancel` drops a gesture in progress
- * (keeping the selection), for the select tool, which moves its group
- * selections with this handler.
+ * (keeping the selection), for the select tool, which moves, turns
+ * and resizes its group selections with this handler.
  */
 export function createLassoHandler(ctx: ToolContext): ToolHandler & { cancel(): void } {
   let gesture: Gesture | null = null
@@ -99,14 +118,16 @@ export function createLassoHandler(ctx: ToolContext): ToolHandler & { cancel(): 
 
   /**
    * The selection on `e`'s page with its box on screen, when `e` is on the
-   * box's rotate handle (every member must be rotatable).
+   * box's rotate handle (every member must be rotatable) or one of its
+   * resize handles (see groupHandles).
    */
-  function rotateHandleAt(e: PagePointerEvent): { sel: Annotation[]; frame: ScreenFrame } | null {
+  function handleAt(e: PagePointerEvent): { sel: Annotation[]; frame: ScreenFrame; handle: Grab } | null {
     const sel = selectedOn(e.page)
     const box = groupBounds(sel)
-    if (!box || !sel.every(isRotatable)) return null
+    if (!box) return null
     const frame: ScreenFrame = { rect: toScreenRect(box, e.vp), angle: 0 }
-    return grabAt(frame, screenOf(e), HANDLE_TOLERANCE_PX, [], true, 0, screenPage(e.vp)) === 'rotate' ? { sel, frame } : null
+    const handle = grabAt(frame, screenOf(e), HANDLE_TOLERANCE_PX, groupHandles(sel), sel.every(isRotatable), HANDLE_PILL, screenPage(e.vp))
+    return handle && { sel, frame, handle }
   }
 
   /**
@@ -130,6 +151,12 @@ export function createLassoHandler(ctx: ToolContext): ToolHandler & { cancel(): 
     const [px, py] = g.vp.convertToPdfPoint(c[0], c[1])
     rotation.frame = { page: g.page, rect: toPdfRect(g.frame.rect, g.vp), angle: deg }
     return turnAll(g.targets, [px, py], deg, now())
+  }
+
+  /** The targets resized with the group by the drag to `e`; Shift keeps the aspect ratio. */
+  function resized(g: Resize, e: PagePointerEvent): Annotation[] {
+    const to = resizedFrame(g.group, g.handle, g.startScreen, screenOf(e), e.native.shiftKey, g.vp)
+    return resizeGroup(g.targets, g.group.from, to, g.vp.rotation, now())
   }
 
   function end(): void {
@@ -181,7 +208,7 @@ export function createLassoHandler(ctx: ToolContext): ToolHandler & { cancel(): 
     ctx.selection.set([...kept, ...caught.filter((id) => !kept.includes(id))])
   }
 
-  function finishMove(g: Move | Turn): void {
+  function finishDrag(g: Move | Turn | Resize): void {
     if (!g.moved || !g.result) return
     const changes = g.result.flatMap((after) => {
       const before = ctx.session.store.get(after.id)
@@ -190,7 +217,9 @@ export function createLassoHandler(ctx: ToolContext): ToolHandler & { cancel(): 
     if (changes.length === 0) return
     // A turn re-lays out the boxes' text: their markup lets go of it (see withUnlinkedMarkup).
     const store = ctx.session.store
-    if (g.kind === 'turn') ctx.execute(updateAnnotations('Rotate annotations', withUnlinkedMarkup(store, changes)))
+    // A resize already says what becomes of the markup (see resizeGroup).
+    if (g.kind === 'resize') ctx.execute(updateAnnotations('Resize annotations', changes))
+    else if (g.kind === 'turn') ctx.execute(updateAnnotations('Rotate annotations', withUnlinkedMarkup(store, changes)))
     else ctx.execute(updateAnnotations('Move annotations', withMovedMarkup(store, changes)))
   }
 
@@ -199,19 +228,23 @@ export function createLassoHandler(ctx: ToolContext): ToolHandler & { cancel(): 
 
     rotatingFrame: () => rotation.frame,
 
-    // The cursor tells what a press does: turn, move, or lasso (the tool's crosshair).
+    // The cursor tells what a press does: turn, resize, move, or lasso (the tool's crosshair).
     onHover(e) {
-      ctx.cursor.set(rotateHandleAt(e) ? ROTATE_CURSOR : onSelection(e) ? 'move' : null)
+      const grab = handleAt(e)
+      ctx.cursor.set(grab ? grabCursor(grab.handle) : onSelection(e) ? 'move' : null)
     },
 
     onPointerDown(e) {
       if (gesture) end()
-      const turn = rotateHandleAt(e)
-      if (turn) {
-        gesture = {
-          kind: 'turn', page: e.page, vp: e.vp, startScreen: screenOf(e), frame: turn.frame, targets: turn.sel, moved: false, result: null,
-        }
-        ctx.cursor.set(ROTATE_CURSOR)
+      const grab = handleAt(e)
+      if (grab) {
+        const { sel, frame, handle } = grab
+        const start = { page: e.page, vp: e.vp, startScreen: screenOf(e), moved: false, result: null }
+        gesture =
+          handle === 'rotate'
+            ? { kind: 'turn', ...start, frame, targets: sel }
+            : { kind: 'resize', ...start, handle, group: groupResize(sel, e.vp), targets: withLinkedMarkup(ctx.session.store, sel) }
+        ctx.cursor.set(grabCursor(handle))
         return
       }
       const how = selectionModifier(e)
@@ -255,9 +288,9 @@ export function createLassoHandler(ctx: ToolContext): ToolHandler & { cancel(): 
         if (Math.hypot(p[0] - g.startScreen[0], p[1] - g.startScreen[1]) <= DRAG_THRESHOLD_PX) return
         g.moved = true
         ctx.hidden.set(g.targets.map((a) => a.id))
-        ctx.cursor.set(g.kind === 'turn' ? ROTATE_CURSOR : 'move')
+        ctx.cursor.set(g.kind === 'turn' ? ROTATE_CURSOR : g.kind === 'resize' ? grabCursor(g.handle) : 'move')
       }
-      g.result = g.kind === 'turn' ? turned(g, e) : moved(g, e)
+      g.result = g.kind === 'turn' ? turned(g, e) : g.kind === 'resize' ? resized(g, e) : moved(g, e)
       ctx.pagePreviews?.set(g.result)
     },
 
@@ -266,7 +299,7 @@ export function createLassoHandler(ctx: ToolContext): ToolHandler & { cancel(): 
       if (!g) return
       end()
       if (g.kind === 'lasso') finishLasso(g)
-      else finishMove(g)
+      else finishDrag(g)
     },
 
     onContextMenu(e) {
@@ -296,7 +329,7 @@ export function createLassoHandler(ctx: ToolContext): ToolHandler & { cancel(): 
 export const lassoTool: ToolDefinition<Record<string, never>> = {
   type: 'lasso',
   displayName: 'Lasso',
-  description: 'Lasso annotations to move, duplicate, flatten or delete them together',
+  description: 'Lasso annotations to move, resize, duplicate, flatten or delete them together',
   shortcut: 'L',
   Icon,
   defaultSettings: {},

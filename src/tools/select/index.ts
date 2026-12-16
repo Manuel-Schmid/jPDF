@@ -9,8 +9,8 @@ import type { Annotation, Point, Rect } from '../../core/session/model'
 import { isEditable } from '../../core/session/model'
 import { createTextEditing, resizeFreeText } from '../text/editing'
 import {
-  frameCentre, grabAt, grabCursor, HANDLE_PILL, HANDLE_TOLERANCE_PX, handlesFor, inRect, intoFrame, isRotatable, keepAspect, screenPage,
-  resizeRect, selectionFrame, toPdfRect, toScreenRect, turnAngle, unturnedBounds, type Grab, type Handle, type ScreenFrame,
+  frameCentre, grabAt, grabCursor, groupHandles, HANDLE_PILL, HANDLE_TOLERANCE_PX, handlesFor, inRect, intoFrame, isRotatable, keepAspect,
+  screenPage, resizeRect, selectionFrame, toPdfRect, toScreenRect, turnAngle, unturnedBounds, type Grab, type Handle, type ScreenFrame,
 } from './handles'
 import { reanchorShift } from '../../core/geometry/rotation'
 import { dragTurn, turnAll } from './rotate'
@@ -142,7 +142,7 @@ function sessionLinks(ctx: ToolContext): SelectLinks {
  * modifier, a press on blank space keeps the selection. Several selected
  * annotations are a group, handled as the lasso tool does (its handler is
  * reused): a drag on a member or inside their box moves them all, the box's
- * rotate handle turns them, and a click on a member without dragging selects
+ * handles resize and turn them together, and a click on a member without dragging selects
  * just that one.
  */
 export function createSelectHandler(
@@ -164,11 +164,11 @@ export function createSelectHandler(
   let pending: { target: Annotation; client: Point; screen: Point } | null = null
   /** The selection box while rotating (see ToolHandler.rotatingFrame). */
   const rotation = new LiveRotation()
-  /** Moves and turns a group selection (several annotations) as the lasso tool does. */
+  /** Moves, turns and resizes a group selection (several annotations) as the lasso tool does. */
   const group = createLassoHandler(ctx)
   /**
    * A press passed to `group`: `member` is the selected annotation pressed
-   * (none on the rotate handle or between members), selected alone when the
+   * (none on a handle or between members), selected alone when the
    * press is released without dragging.
    */
   let groupPress: { member: Annotation | null; screen: Point; moved: boolean } | null = null
@@ -202,18 +202,18 @@ export function createSelectHandler(
 
   /**
    * What a press at `e` grabs of a group selection, as the lasso's press
-   * would: its box's rotate handle, a member (a box's mark gives way to the
+   * would: a handle of its box, a member (a box's mark gives way to the
    * box, see grabbed), or blank space inside the box. Null elsewhere, and on
    * an annotation that is not in the group.
    */
-  function groupGrab(e: PagePointerEvent): { kind: 'rotate' | 'member' | 'box'; member: Annotation | null } | null {
+  function groupGrab(e: PagePointerEvent): { kind: 'handle' | 'member' | 'box'; member: Annotation | null } | null {
     const sel = groupOn(e.page)
     const box = groupBounds(sel)
     if (!box) return null
     const rect = toScreenRect(box, e.vp)
     const p = screenOf(e)
-    if (sel.every(isRotatable) && grabAt({ rect, angle: 0 }, p, HANDLE_TOLERANCE_PX, [], true, 0, screenPage(e.vp)) === 'rotate') {
-      return { kind: 'rotate', member: null }
+    if (grabAt({ rect, angle: 0 }, p, HANDLE_TOLERANCE_PX, groupHandles(sel), sel.every(isRotatable), HANDLE_PILL, screenPage(e.vp))) {
+      return { kind: 'handle', member: null }
     }
     const hits = hitsAt(e)
     const hit = grabbed(hits, () => !sel.some((a) => a.id === hits[0].id))
@@ -417,8 +417,8 @@ export function createSelectHandler(
       const how = selectionModifier(e)
       const g = groupGrab(e)
       const t = targetAt(e)
-      // A handle keeps its drag with a modifier held (Shift snaps a turn); elsewhere a modifier changes the selection.
-      if (how && g?.kind !== 'rotate' && !t?.handle) {
+      // A handle keeps its drag with a modifier held (Shift snaps a turn or keeps a group's aspect ratio); elsewhere a modifier changes the selection.
+      if (how && g?.kind !== 'handle' && !t?.handle) {
         const hit = modifierTarget(e)
         if (hit) {
           modifySelection(hit, how)

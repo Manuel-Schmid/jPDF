@@ -145,7 +145,7 @@
   import { clientToPdf as mapClientToPdf } from './viewerMath'
   import TextEditor from '../../annotations/freetext/Editor.svelte'
   import {
-    frameBounds, frameCentre, grabAt, HANDLE_PILL, HANDLE_PILL_WIDTH, HANDLE_RADIUS, HANDLE_TOLERANCE_PX, handlesFor,
+    frameBounds, frameCentre, grabAt, grabCursor, groupHandles, HANDLE_PILL, HANDLE_PILL_WIDTH, HANDLE_RADIUS, HANDLE_TOLERANCE_PX, handlesFor,
     inRect, isCorner, isRotatable, ROTATE_CURSOR, ROTATE_RADIUS, rotateHandlePoint, screenPage, selectionFrame, shownHandlePoint, toScreenRect, type Grab, type Handle,
     type ScreenFrame,
   } from '../../tools/select/handles'
@@ -400,13 +400,15 @@
       Math.max(...boxes.map((b) => b[3])),
     ]
     const moving = selection.some((id) => hidden?.has(id))
-    // Rotatable as a whole when every member is (text markup is not).
-    const rotatable = selection.every((id) => {
+    const members = selection.flatMap((id) => {
       const a = store.get(id)
-      return !a || a.page !== pageNumber - 1 || isRotatable(a)
+      return a && a.page === pageNumber - 1 ? [a] : []
     })
+    // Rotatable and resizable as a whole when every member is (text markup is not).
+    const rotatable = members.every(isRotatable)
+    const handles = groupHandles(members)
     const frame: ScreenFrame = rotating ?? { rect, angle: 0 }
-    return { boxes, rect, moving, rotatable, frame }
+    return { boxes, rect, moving, rotatable, handles, frame }
   })
 
   /** The lasso outline as SVG polygon points (viewport px). */
@@ -505,21 +507,23 @@
   const LASSO_CURSOR = lassoTool.cursor!({})
   /**
    * What a press of the hovering pen would do to the group selection under
-   * it: turn it, move it, or nothing (null). The tip does it on the pen
+   * it: turn it, resize it, move it, or nothing (null). The tip does it on the pen
    * lasso's selection (see onPenGroupPress), a button mapped to Lasso, held,
    * on any group selection. Shown as the cursor (see overlayCursor).
    */
-  let penOver = $state<'rotate' | 'move' | null>(null)
+  let penOver = $state<Grab | 'move' | null>(null)
   /**
    * The cursor tells what a press does. A pen lasso gesture: the lasso's
-   * crosshair, the move or rotate cursor once it moves or turns the
+   * crosshair, the move, rotate or resize cursor once it moves, turns or resizes the
    * selection; a pen eraser gesture: the eraser's; the pen hovering a
-   * selection it would move or turn (penOver): move or rotate; else the tool's.
+   * selection it would move, turn or resize (penOver): that cursor; else the tool's.
    */
   const overlayCursor = $derived.by(() => {
-    if (erasing && isLasso(erasing)) return rotating ? ROTATE_CURSOR : group?.moving ? 'move' : LASSO_CURSOR
+    // A resize keeps the cursor of the handle it was pressed on (penOver stays as hovered during a gesture).
+    const over = penOver && penOver !== 'move' ? grabCursor(penOver) : 'move'
+    if (erasing && isLasso(erasing)) return rotating ? ROTATE_CURSOR : group?.moving ? over : LASSO_CURSOR
     if (erasing) return eraserCursor
-    if (penOver) return penOver === 'rotate' ? ROTATE_CURSOR : 'move'
+    if (penOver) return over
     return tool ? cursor : undefined
   })
   /** Elements where a right click keeps its native behaviour (text box editor). */
@@ -648,7 +652,7 @@
 
   /**
    * A finger or the pen tip on the pen lasso's selection (inside its box, or
-   * on its rotate handle) moves or turns it with the pen lasso, whatever the
+   * on one of its handles) moves, turns or resizes it with the pen lasso, whatever the
    * tool and whether or not finger drawing is on (capture phase, so it also
    * works while the overlay passes input through). The press is not
    * reported (ontoolpress), so the selection stays and the tool does not
@@ -866,7 +870,7 @@
   function handleUnder(p: Point): Grab | null {
     const page = vp ? screenPage(vp) : undefined
     if (selected) return grabAt(selected.frame, p, HANDLE_TOLERANCE_PX, selected.handles, selected.rotatable, HANDLE_PILL, page)
-    if (group?.rotatable) return grabAt(group.frame, p, HANDLE_TOLERANCE_PX, [], true, 0, page)
+    if (group) return grabAt(group.frame, p, HANDLE_TOLERANCE_PX, group.handles, group.rotatable, HANDLE_PILL, page)
     return null
   }
 
@@ -881,11 +885,10 @@
     return pen?.action === 'lasso'
   }
 
-  /** What a pen lasso press at `p` (viewport px) does to the group selection: turn, move, or nothing. */
-  function groupGrabAt(p: Point): 'rotate' | 'move' | null {
+  /** What a pen lasso press at `p` (viewport px) does to the group selection: turn, resize, move, or nothing. */
+  function groupGrabAt(p: Point): Grab | 'move' | null {
     if (!group) return null
-    if (handleUnder(p) === 'rotate') return 'rotate'
-    return inRect(group.rect, p) ? 'move' : null
+    return handleUnder(p) ?? (inRect(group.rect, p) ? 'move' : null)
   }
 
   function onPageLeave() {
@@ -1096,6 +1099,9 @@
           {#if group.rotatable && !group.moving}
             {@render rotateHandle(group.frame, screenPage(vp))}
           {/if}
+          {#if !group.moving}
+            {@render resizeHandles(group.frame, group.handles, screenPage(vp))}
+          {/if}
         </g>
       </g>
     {/if}
@@ -1119,32 +1125,35 @@
         {#if selected.rotatable}
           {@render rotateHandle(selected.frame, screenPage(vp))}
         {/if}
-        {#each selected.handles as h (h)}
-          <!-- Kept inside the page when the box reaches its edge, which would cut it off. -->
-          {@const [hx, hy] = shownHandlePoint(selected.frame, h, screenPage(vp))}
-          {#if isCorner(h)}
-            <circle class="handle" class:hover={hoverHandle === h} data-handle={h} cx={hx} cy={hy} r={HANDLE_RADIUS} />
-          {:else}
-            <!-- A pill lying along its edge. -->
-            {@const along = h === 'n' || h === 's'}
-            {@const w = along ? HANDLE_PILL : HANDLE_PILL_WIDTH}
-            {@const ht = along ? HANDLE_PILL_WIDTH : HANDLE_PILL}
-            <rect
-              class="handle"
-              class:hover={hoverHandle === h}
-              data-handle={h}
-              x={hx - w / 2}
-              y={hy - ht / 2}
-              width={w}
-              height={ht}
-              rx={HANDLE_PILL_WIDTH / 2}
-            />
-          {/if}
-        {/each}
+        {@render resizeHandles(selected.frame, selected.handles, screenPage(vp))}
       </g>
     {/if}
   {/if}
 </svg>
+{#snippet resizeHandles(f: ScreenFrame, handles: readonly Handle[], page: Rect)}
+  {#each handles as h (h)}
+    <!-- Kept inside the page when the box reaches its edge, which would cut it off. -->
+    {@const [hx, hy] = shownHandlePoint(f, h, page)}
+    {#if isCorner(h)}
+      <circle class="handle" class:hover={hoverHandle === h} data-handle={h} cx={hx} cy={hy} r={HANDLE_RADIUS} />
+    {:else}
+      <!-- A pill lying along its edge. -->
+      {@const along = h === 'n' || h === 's'}
+      {@const w = along ? HANDLE_PILL : HANDLE_PILL_WIDTH}
+      {@const ht = along ? HANDLE_PILL_WIDTH : HANDLE_PILL}
+      <rect
+        class="handle"
+        class:hover={hoverHandle === h}
+        data-handle={h}
+        x={hx - w / 2}
+        y={hy - ht / 2}
+        width={w}
+        height={ht}
+        rx={HANDLE_PILL_WIDTH / 2}
+      />
+    {/if}
+  {/each}
+{/snippet}
 {#snippet rotateHandle(f: ScreenFrame, page: Rect)}
   <!-- A circle on a stem from the middle of the bottom (or top) edge, away from the selection bar. -->
   {@const { at: [hx, hy], from: [, ey] } = rotateHandlePoint(f, page)}

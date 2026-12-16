@@ -701,6 +701,24 @@ describe('select tool: multi-select with modifier clicks', () => {
     expect(rectOf(t.store, 'b')).toEqual([60, 10, 90, 30])
   })
 
+  it('dragging a handle of the group box resizes the group as one undo step', () => {
+    const t = setup(two())
+    t.click([20, 20])
+    t.modClick([70, 20], { ctrlKey: true })
+    // Group box [10, 10, 90, 30].
+    t.h.onHover!(ev([90, 20]))
+    expect(t.state.cursor).toBe('ew-resize')
+    t.drag([90, 20], [100, 20], [170, 20])
+    // Text boxes: wider, their tops in place, their heights fitted to the text.
+    const [a, b] = [rectOf(t.store, 'a'), rectOf(t.store, 'b')]
+    expect([a[0], a[2], a[3]]).toEqual([10, 70, 30])
+    expect([b[0], b[2], b[3]]).toEqual([110, 170, 30])
+    expect(t.state.selection).toEqual(['a', 'b'])
+    t.history.undo()
+    expect(rectOf(t.store, 'a')).toEqual([10, 10, 40, 30])
+    expect(rectOf(t.store, 'b')).toEqual([60, 10, 90, 30])
+  })
+
   it('dragging blank space inside the group box moves the group too', () => {
     const t = setup(two())
     t.click([20, 20])

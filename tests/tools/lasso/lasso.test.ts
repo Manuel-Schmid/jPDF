@@ -165,8 +165,8 @@ describe('lasso tool', () => {
     expect(t.state.cursor).toBe('move')
     t.h.onHover!(ev([40, 25]))
     expect(t.state.cursor).toBe('move')
-    // 1pt (2px on screen) left of the box: still on `a` by its hit tolerance.
-    t.h.onHover!(ev([19, 25]))
+    // 1pt (2px on screen) above the box, between its handles: still on `a` by its hit tolerance.
+    t.h.onHover!(ev([28, 31]))
     expect(t.state.cursor).toBe('move')
     // Elsewhere, even on an unselected annotation: the tool's crosshair.
     t.h.onHover!(ev([155, 75]))
@@ -298,6 +298,58 @@ describe('lasso group rotation', () => {
     t.state.selection = ['a', 'h']
     t.h.onHover!(ev(at(80, 182)))
     expect(t.state.cursor).toBeNull()
+  })
+})
+
+describe('lasso group resize', () => {
+  // Group box [20, 20, 60, 30] on screen: [40, 140, 120, 160].
+  const group = () => {
+    const t = setup([sq('a', 20, 20), sq('b', 50, 20)])
+    t.state.selection = ['a', 'b']
+    return t
+  }
+
+  it('a handle resizes the whole selection, previewed live, as one undo step', () => {
+    const t = group()
+    t.h.onHover!(ev([60, 20]))
+    expect(t.state.cursor).toBe('nwse-resize')
+    t.h.onPointerDown!(ev([60, 20]))
+    t.h.onPointerMove!(ev([100, 10]))
+    expect(t.state.hidden).toEqual(['a', 'b'])
+    expect(t.state.cursor).toBe('nwse-resize')
+    expect(t.state.previews.map((a) => (a as ShapeAnnotation).rect)).toEqual([[20, 10, 40, 30], [80, 10, 100, 30]])
+    expect(rectOf(t.store, 'a')).toEqual([20, 20, 30, 30])
+    t.h.onPointerUp!(ev([100, 10]))
+    expect(rectOf(t.store, 'a')).toEqual([20, 10, 40, 30])
+    expect(rectOf(t.store, 'b')).toEqual([80, 10, 100, 30])
+    expect(t.state.previews).toEqual([])
+    expect(t.state.hidden).toEqual([])
+    expect(t.state.selection).toEqual(['a', 'b'])
+    t.history.undo()
+    expect(rectOf(t.store, 'a')).toEqual([20, 20, 30, 30])
+    expect(rectOf(t.store, 'b')).toEqual([50, 20, 60, 30])
+    expect(t.history.canUndo).toBe(false)
+  })
+
+  it('Shift keeps the aspect ratio', () => {
+    const t = group()
+    t.h.onPointerDown!(ev([60, 20], { shift: true }))
+    t.h.onPointerMove!(ev([100, 20], { shift: true }))
+    t.h.onPointerUp!(ev([100, 20], { shift: true }))
+    expect(rectOf(t.store, 'a')).toEqual([20, 10, 40, 30])
+    expect(rectOf(t.store, 'b')).toEqual([80, 10, 100, 30])
+  })
+
+  it('a click on a handle or a cancelled drag changes nothing', () => {
+    const t = group()
+    t.h.onPointerDown!(ev([60, 20]))
+    t.h.onPointerUp!(ev([60, 20]))
+    t.h.onPointerDown!(ev([60, 20]))
+    t.h.onPointerMove!(ev([100, 10]))
+    t.h.onPointerCancel!(ev([100, 10]))
+    expect(t.history.canUndo).toBe(false)
+    expect(t.state.selection).toEqual(['a', 'b'])
+    expect(t.state.hidden).toEqual([])
   })
 })
 

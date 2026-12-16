@@ -71,8 +71,9 @@ export interface ToolHandler {
   onContextMenu?(e: PagePointerEvent): boolean
   /**
    * The selection may hold several annotations (lasso): the overlay outlines
-   * each one and their common box, without resize handles, and shows the
-   * selection actions (duplicate, flatten, delete) next to it.
+   * each one and their common box, whose handles resize and turn all of them
+   * together, and shows the selection actions (duplicate, flatten, delete)
+   * next to it.
    */
   groupSelection?: boolean
   /**
