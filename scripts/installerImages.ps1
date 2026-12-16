@@ -1,11 +1,16 @@
 # Generates the NSIS installer banners in src-tauri/icons/ from icon.png:
-#   installer-sidebar.bmp  164x314  Welcome and Finish pages
-#   installer-header.bmp   150x57   inner wizard pages
+#   installer-sidebar.bmp  164x314 x $scale  Welcome and Finish pages
+#   installer-header.bmp   150x57  x $scale  inner wizard pages
+# The installer is DPI-aware and resizes the images to its controls, so they
+# are drawn larger than the classic NSIS sizes: shrunk they stay sharp on
+# scaled displays, while the classic sizes had to be enlarged and blurred.
 # Both use the app's dark background (--bg, --accent and --text-strong in
 # src/theme/tokens.css) with the logo and the "JuliePDF" wordmark. NSIS needs
 # uncompressed 24-bit BMPs, which System.Drawing writes by default.
 # Run from the repo root after changing the icon:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/installerImages.ps1
+
+param([int]$scale = 3)
 
 Add-Type -AssemblyName System.Drawing
 
@@ -18,14 +23,17 @@ $text = [System.Drawing.ColorTranslator]::FromHtml('#eeffff')
 $accent = [System.Drawing.ColorTranslator]::FromHtml('#ffc107')
 $muted = [System.Drawing.ColorTranslator]::FromHtml('#8f93a2')
 
+# A canvas of $w x $h layout units; everything drawn on it is scaled by $scale.
 function New-Canvas([int]$w, [int]$h) {
-  $bmp = New-Object System.Drawing.Bitmap $w, $h, ([System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+  $bmp = New-Object System.Drawing.Bitmap ($w * $scale), ($h * $scale), ([System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   $g.SmoothingMode = 'HighQuality'
   $g.InterpolationMode = 'HighQualityBicubic'
   $g.PixelOffsetMode = 'HighQuality'
-  # Plain anti-aliasing: ClearType fringes look wrong once baked into a bitmap.
-  $g.TextRenderingHint = 'AntiAliasGridFit'
+  # Plain anti-aliasing: ClearType fringes look wrong once baked into a bitmap,
+  # and grid-fitted glyphs no longer match the pixels once it is resized.
+  $g.TextRenderingHint = 'AntiAlias'
+  $g.ScaleTransform($scale, $scale)
   return $bmp, $g
 }
 
