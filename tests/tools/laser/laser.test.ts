@@ -39,8 +39,8 @@ function setup(settings: LaserSettings = LASER_DEFAULTS, withLayer = true) {
 }
 
 describe('laser tool', () => {
-  it('is a single-instance tool that always stays active and changes nothing', () => {
-    expect(laserTool).toMatchObject({ type: 'laser', shortcut: 'R', allowMultipleInstances: false })
+  it('may be in the toolbar several times (e.g. two colours), always stays active and changes nothing', () => {
+    expect(laserTool).toMatchObject({ type: 'laser', shortcut: 'R', allowMultipleInstances: true })
     expect(laserTool.defaultLocked).toBeUndefined()
     expect(laserTool.Options).not.toBeNull()
     expect(setup().handler.ephemeral).toBe(true)

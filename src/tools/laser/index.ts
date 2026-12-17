@@ -55,6 +55,6 @@ export const laserTool: ToolDefinition<LaserSettings> = {
   defaultSettings: LASER_DEFAULTS,
   Options,
   cursor: (s) => laserCursor(laserSettings(s).color),
-  allowMultipleInstances: false,
+  allowMultipleInstances: true,
   createHandler: (ctx, settings) => createLaserHandler(ctx, () => laserSettings(settings())),
 }
