@@ -30,6 +30,8 @@ const h = vi.hoisted(() => ({
   writeFails: false,
   drop: null as null | { drop: (paths: string[]) => void; options: DropOptions },
   released: 0,
+  replace: false,
+  asked: [] as string[],
 }))
 vi.mock('@tauri-apps/plugin-dialog', () => ({
   save: vi.fn(async () => h.saved),
@@ -45,6 +47,12 @@ vi.mock('../../src/core/ipc/api', async (orig) => ({
   readToolbarFile: async (path: string) => {
     if (!h.files.has(path)) throw { code: 'NotFound', message: path }
     return h.files.get(path)!
+  },
+}))
+vi.mock('../../src/ui/ConfirmDialog.svelte', () => ({
+  confirmAction: async (message: string) => {
+    h.asked.push(message)
+    return h.replace
   },
 }))
 vi.mock('../../src/app/fileOpening', () => ({
@@ -81,6 +89,8 @@ beforeEach(() => {
   h.saved = h.picked = null
   h.files.clear()
   h.existing.clear()
+  h.replace = false
+  h.asked = []
   h.written = []
   h.writeFails = false
   h.drop = null
@@ -269,15 +279,23 @@ describe('ToolbarCode', () => {
       expect(toasts.items).toHaveLength(0)
     })
 
-    it('adds the extension the dialog left out, but never over an existing file', async () => {
+    it('adds the extension the dialog left out, and asks before replacing a file it then names', async () => {
       setup()
       h.saved = '/Users/me/mine'
       await fireEvent.click(screen.getByRole('button', { name: 'Save as file…' }))
       await waitFor(() => expect(h.written.map((w) => w[0])).toEqual(['/Users/me/mine.jpdftoolbar']))
+      expect(h.asked).toEqual([])
       h.existing.add('/Users/me/mine.jpdftoolbar')
+      // Cancel: nothing written.
       await fireEvent.click(screen.getByRole('button', { name: 'Save as file…' }))
-      await waitFor(() => expect(toasts.items.at(-1)?.kind).toBe('error'))
+      await waitFor(() => expect(h.asked).toEqual(['mine.jpdftoolbar already exists. Replace it?']))
+      await new Promise((r) => setTimeout(r, 20))
       expect(h.written).toHaveLength(1)
+      // Replace: written there.
+      h.replace = true
+      await fireEvent.click(screen.getByRole('button', { name: 'Save as file…' }))
+      await waitFor(() => expect(h.written).toHaveLength(2))
+      expect(h.written[1][0]).toBe('/Users/me/mine.jpdftoolbar')
     })
 
     it('says so when the file cannot be written', async () => {

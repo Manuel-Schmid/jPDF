@@ -1,5 +1,5 @@
 import { save as saveDialog } from '@tauri-apps/plugin-dialog'
-import { isAppError, pathExists, savePdf } from '../core/ipc/api'
+import { isAppError, savePdf } from '../core/ipc/api'
 import { commands as defaultCommands, type CommandRegistry } from '../core/registry/commands'
 import { keybindings as defaultKeybindings, type KeybindingRegistry } from '../core/registry/keybindings'
 import { bindShortcut } from '../core/registry/shortcuts'
@@ -10,6 +10,7 @@ import type { Command } from '../core/session/history.svelte'
 import type { Annotation } from '../core/session/model'
 import type { DocumentSession } from '../core/session/session.svelte'
 import type { DeletedRef, PageOrder } from '../core/session/store.svelte'
+import { confirmReplaceAdded } from '../ui/confirmReplace'
 import { toasts } from '../ui/toasts.svelte'
 import { askToSave, askToSaveAll } from './ConfirmClose.svelte'
 import { recovery } from './recovery.svelte'
@@ -219,9 +220,9 @@ export function saveSession(s: DocumentSession, targetPath?: string): Promise<bo
 
 /**
  * Asks for a target file and saves there; false if cancelled, refused or
- * failed. Refuses (error toast, nothing written) a file open in another tab,
- * and a typed name whose added ".pdf" names an existing file: the dialog only
- * confirmed replacing the name as typed.
+ * failed. A typed name whose added ".pdf" names an existing file asks to
+ * replace it (the dialog only asked about the name as typed). Refuses (error
+ * toast, nothing written) a temporary file and a file open in another tab.
  */
 export async function saveSessionAs(s: DocumentSession): Promise<boolean> {
   s.commitPendingEdit()
@@ -234,11 +235,7 @@ export async function saveSessionAs(s: DocumentSession): Promise<boolean> {
   let target = picked
   if (!target.toLowerCase().endsWith('.pdf')) {
     target += '.pdf'
-    if (await pathExists(target).catch(() => true)) {
-      const name = target.split(/[\\/]/).pop()
-      toasts.show(`Could not save: ${name} already exists. Choose it in the dialog to replace it.`, 'error')
-      return false
-    }
+    if (!(await confirmReplaceAdded(target))) return false
   }
   // An untitled tab's temp file is deleted when that tab closes or the app
   // exits: saving there would lose the save.
