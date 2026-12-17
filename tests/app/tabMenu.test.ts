@@ -77,6 +77,20 @@ describe('tabMenuItems', () => {
     expect(saveAs).toHaveBeenCalledWith(t.sessions[1])
   })
 
+  it('with saveAll, lists Save all after Save as…, enabled while any tab has changes', () => {
+    const { t, ids } = store('a', 'b')
+    const saveAll = vi.fn()
+    const menu = () => tabMenuItems(t, ids[0], { folder: 'Explorer', reveal: vi.fn(), saveAs: vi.fn(), saveAll })
+    expect(menu().slice(-3).map((i) => i.label)).toEqual(['Save as…', 'Save all', 'Reveal in Explorer'])
+    expect(item(menu(), 'Save all').disabled).toBe(true)
+    // Another tab's changes count too.
+    ;(t.sessions[1] as { hasChanges?: boolean }).hasChanges = true
+    const items = menu()
+    expect(item(items, 'Save all').disabled).toBe(false)
+    item(items, 'Save all').run()
+    expect(saveAll).toHaveBeenCalledOnce()
+  })
+
   it('disables Save when the tab has nothing to save', () => {
     const { t, ids } = store('a')
     const items = tabMenuItems(t, ids[0], {

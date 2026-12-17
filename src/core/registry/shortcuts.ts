@@ -74,6 +74,7 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
   { id: 'file.openRecent', group: 'files', label: 'Recent files', defaultChords: ['Ctrl+Shift+O'] },
   { id: 'file.save', group: 'files', label: 'Save into the PDF', defaultChords: ['Ctrl+S'] },
   { id: 'file.saveAs', group: 'files', label: 'Save as', defaultChords: ['Ctrl+Shift+S'] },
+  { id: 'file.saveAll', group: 'files', label: 'Save all open files', defaultChords: ['Ctrl+Alt+S'] },
   { id: 'file.print', group: 'files', label: 'Print with annotations', defaultChords: ['Ctrl+P'] },
   { id: 'tab.close', group: 'files', label: 'Close tab', defaultChords: ['Ctrl+W'] },
   // ⌘Tab switches apps on macOS; ⌃Tab is the Mac browsers' tab key.

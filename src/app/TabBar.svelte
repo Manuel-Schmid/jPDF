@@ -11,7 +11,7 @@
   import { printSession } from './printFlow'
   import { recentMenu } from './recentMenu.svelte'
   import RecentFilesMenu from './RecentFilesMenu.svelte'
-  import { saveChanges, saveSessionAs } from './saveFlow'
+  import { saveAll, saveChanges, saveSessionAs } from './saveFlow'
   import { tabMenuItems } from './tabMenu'
   import { scrollToReveal, wheelToScroll } from './tabStrip'
   import { tabs } from './tabs.svelte'
@@ -37,6 +37,7 @@
           }),
         save: (s) => void saveChanges(s),
         saveAs: (s) => void saveSessionAs(s),
+        saveAll: () => void saveAll(tabs.sessions),
         print: (s) => void printSession(s),
       }),
     }

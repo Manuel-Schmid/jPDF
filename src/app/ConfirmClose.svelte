@@ -2,7 +2,8 @@
   export type CloseChoice = 'save' | 'discard' | 'cancel'
 
   interface Pending {
-    fileName: string
+    /** One name: "Save changes to <name>?"; several: one question for all of them. */
+    fileNames: readonly string[]
     resolve(choice: CloseChoice): void
   }
 
@@ -14,10 +15,24 @@
    * older one still open.
    */
   export function askToSave(fileName: string): Promise<CloseChoice> {
+    return ask([fileName])
+  }
+
+  /**
+   * One question for several unsaved files (closing several tabs, quitting):
+   * lists them, with Save all / Don't save / Cancel. 'save' means save them
+   * all, 'discard' close them all without saving. Escape and outside clicks
+   * cancel, as for askToSave.
+   */
+  export function askToSaveAll(fileNames: readonly string[]): Promise<CloseChoice> {
+    return ask(fileNames)
+  }
+
+  function ask(fileNames: readonly string[]): Promise<CloseChoice> {
     pending?.resolve('cancel')
     return new Promise((resolve) => {
       const p: Pending = {
-        fileName,
+        fileNames,
         resolve: (choice) => {
           if (pending === p) pending = null
           resolve(choice)
@@ -35,9 +50,20 @@
 {#if pending}
   {@const p = pending}
   <Modal label="Unsaved changes" onclose={() => p.resolve('cancel')}>
-    <p class="message">Save changes to {p.fileName}?</p>
+    {#if p.fileNames.length === 1}
+      <p class="message">Save changes to {p.fileNames[0]}?</p>
+    {:else}
+      <p class="message">Save changes to {p.fileNames.length} files?</p>
+      <ul class="files">
+        {#each p.fileNames as name, i (i)}
+          <li>{name}</li>
+        {/each}
+      </ul>
+    {/if}
     <div class="buttons">
-      <button type="button" class="primary" onclick={() => p.resolve('save')}>Save</button>
+      <button type="button" class="primary" onclick={() => p.resolve('save')}>
+        {p.fileNames.length === 1 ? 'Save' : 'Save all'}
+      </button>
       <button type="button" onclick={() => p.resolve('discard')}>Don't save</button>
       <button type="button" onclick={() => p.resolve('cancel')}>Cancel</button>
     </div>
@@ -48,6 +74,18 @@
   .message {
     margin: 0 0 20px;
     color: var(--text-strong);
+    overflow-wrap: anywhere;
+  }
+  .message:has(+ .files) {
+    margin-bottom: 8px;
+  }
+  /* Long lists scroll inside the dialog, which keeps its buttons in view. */
+  .files {
+    max-height: 200px;
+    margin: 0 0 20px;
+    padding-left: 20px;
+    overflow-y: auto;
+    color: var(--text);
     overflow-wrap: anywhere;
   }
   .buttons {

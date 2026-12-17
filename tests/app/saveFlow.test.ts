@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const h = vi.hoisted(() => ({
   savePdf: vi.fn(),
   askToSave: vi.fn(),
+  askToSaveAll: vi.fn(),
   saveDialog: vi.fn(),
   pathExists: vi.fn(),
 }))
@@ -11,10 +12,18 @@ vi.mock('../../src/core/ipc/api', async (orig) => ({
   savePdf: h.savePdf,
   pathExists: h.pathExists,
 }))
-vi.mock('../../src/app/ConfirmClose.svelte', () => ({ askToSave: h.askToSave }))
+vi.mock('../../src/app/ConfirmClose.svelte', () => ({ askToSave: h.askToSave, askToSaveAll: h.askToSaveAll }))
 vi.mock('@tauri-apps/plugin-dialog', () => ({ save: h.saveDialog }))
 
-import { confirmAndClose, confirmCloseAll, registerSaveCommands, saveChanges, saveSession, saveSessionAs } from '../../src/app/saveFlow'
+import {
+  confirmAndClose,
+  confirmCloseAll,
+  registerSaveCommands,
+  saveAll,
+  saveChanges,
+  saveSession,
+  saveSessionAs,
+} from '../../src/app/saveFlow'
 import { commands } from '../../src/core/registry/commands'
 import { addAnnotations, deleteAnnotations, flattenAnnotations, reorderAnnotations, updateAnnotation } from '../../src/core/session/commands'
 import { History } from '../../src/core/session/history.svelte'
@@ -47,6 +56,9 @@ function fakeSession(path = 'C:\\docs\\a.pdf', loaded: InkAnnotation[] = [], unt
     history,
     get dirty() {
       return history.isDirty
+    },
+    get hasChanges() {
+      return history.isDirty || s.pendingEdit !== null
     },
     setPath: vi.fn((p: string) => {
       s.untitled = false
@@ -97,6 +109,7 @@ function deferred<T>() {
 beforeEach(() => {
   h.savePdf.mockReset()
   h.askToSave.mockReset()
+  h.askToSaveAll.mockReset()
   h.saveDialog.mockReset()
   h.pathExists.mockReset()
   h.pathExists.mockResolvedValue(false)
@@ -670,22 +683,137 @@ describe('close prompt', () => {
 })
 
 describe('confirmCloseAll', () => {
-  it('prompts for each dirty session in turn and stops at Cancel', async () => {
-    const a = fakeSession('C:\\a.pdf')
-    const b = fakeSession('C:\\b.pdf')
-    const c = fakeSession('C:\\c.pdf')
-    const d = fakeSession('C:\\d.pdf')
-    for (const s of [a, c, d]) s.history.execute(addAnnotations([ink('x')]))
-    h.askToSave.mockResolvedValueOnce('discard').mockResolvedValueOnce('cancel')
-    expect(await confirmCloseAll([a, b, c, d])).toBe(false)
-    expect(h.askToSave.mock.calls).toEqual([['a.pdf'], ['c.pdf']])
+  /** Sessions at C:\<name>.pdf, each with an unsaved ink annotation. */
+  function dirty(...names: string[]) {
+    return names.map((n) => {
+      const s = fakeSession(`C:\\${n}.pdf`)
+      s.history.execute(addAnnotations([ink(`ink-${n}`)]))
+      return s
+    })
+  }
+
+  it('closes clean sessions without asking', async () => {
+    expect(await confirmCloseAll([fakeSession('C:\\a.pdf'), fakeSession('C:\\b.pdf')])).toBe(true)
+    expect(h.askToSave).not.toHaveBeenCalled()
+    expect(h.askToSaveAll).not.toHaveBeenCalled()
   })
 
-  it('returns true when every session may close', async () => {
-    const a = fakeSession('C:\\a.pdf')
-    a.history.execute(addAnnotations([ink('x')]))
+  it('asks the one-file question when only one session is unsaved', async () => {
+    const [a] = dirty('a')
     h.askToSave.mockResolvedValue('discard')
-    expect(await confirmCloseAll([a, fakeSession('C:\\b.pdf')])).toBe(true)
+    expect(await confirmCloseAll([fakeSession('C:\\b.pdf'), a])).toBe(true)
+    expect(h.askToSave.mock.calls).toEqual([['a.pdf']])
+    expect(h.askToSaveAll).not.toHaveBeenCalled()
+  })
+
+  it('asks once for several unsaved sessions, naming them all', async () => {
+    const [a, c, d] = dirty('a', 'c', 'd')
+    h.askToSaveAll.mockResolvedValue('cancel')
+    expect(await confirmCloseAll([a, fakeSession('C:\\b.pdf'), c, d])).toBe(false)
+    expect(h.askToSaveAll.mock.calls).toEqual([[['a.pdf', 'c.pdf', 'd.pdf']]])
+    expect(h.askToSave).not.toHaveBeenCalled()
+    expect(h.savePdf).not.toHaveBeenCalled()
+    expect([a, c, d].every((s) => s.dirty)).toBe(true)
+  })
+
+  it("Don't save lets them all close without saving", async () => {
+    const list = dirty('a', 'b')
+    h.askToSaveAll.mockResolvedValue('discard')
+    expect(await confirmCloseAll(list)).toBe(true)
+    expect(h.savePdf).not.toHaveBeenCalled()
+  })
+
+  it('Save all saves each one and lets them close', async () => {
+    const [a, b] = dirty('a', 'b')
+    h.askToSaveAll.mockResolvedValue('save')
+    h.savePdf.mockResolvedValue({ refs: {} })
+    expect(await confirmCloseAll([a, b])).toBe(true)
+    expect(h.savePdf.mock.calls.map((c) => c[1])).toEqual(['C:\\a.pdf', 'C:\\b.pdf'])
+    expect(a.dirty || b.dirty).toBe(false)
+  })
+
+  it('a failed save in Save all keeps them open, that one unsaved and shown, with an error toast', async () => {
+    const [a, b, c] = dirty('a', 'b', 'c')
+    tabs.sessions = [a, b, c]
+    tabs.activeId = c.id
+    h.askToSaveAll.mockResolvedValue('save')
+    h.savePdf
+      .mockResolvedValueOnce({ refs: {} })
+      .mockRejectedValueOnce({ code: 'Io', message: 'disk full' })
+      .mockResolvedValueOnce({ refs: {} })
+    expect(await confirmCloseAll([a, b, c])).toBe(false)
+    // The others are still saved.
+    expect([a.dirty, b.dirty, c.dirty]).toEqual([false, true, false])
+    expect(tabs.activeId).toBe(b.id)
+    expect(toasts.items.map((t) => [t.kind, t.message])).toEqual([['error', 'Could not save b.pdf: disk full']])
+  })
+
+  it('a broken session is not asked about', async () => {
+    const [a, b] = dirty('a', 'b')
+    b.broken = true
+    h.askToSave.mockResolvedValue('cancel')
+    expect(await confirmCloseAll([a, b])).toBe(false)
+    expect(h.askToSave.mock.calls).toEqual([['a.pdf']])
+  })
+
+  it('counts an open text box as unsaved', async () => {
+    const [a] = dirty('a')
+    const b = fakeSession('C:\\b.pdf')
+    b.pendingEdit = () => b.history.execute(addAnnotations([ink('typed')]))
+    h.askToSaveAll.mockResolvedValue('cancel')
+    expect(await confirmCloseAll([a, b])).toBe(false)
+    expect(h.askToSaveAll.mock.calls).toEqual([[['a.pdf', 'b.pdf']]])
+  })
+})
+
+describe('saveAll', () => {
+  it('skips clean sessions and asks where to save an untitled one, showing its tab first', async () => {
+    const clean = fakeSession('C:\\clean.pdf')
+    const named = fakeSession('C:\\named.pdf')
+    named.history.execute(addAnnotations([ink('n')]))
+    const untitled = fakeSession('C:\\temp\\u.pdf', [], { title: 'Untitled' })
+    untitled.history.execute(addAnnotations([ink('u')]))
+    tabs.sessions = [clean, named, untitled]
+    tabs.activeId = clean.id
+    let activeWhenAsked: string | null = null
+    h.saveDialog.mockImplementation(async () => {
+      activeWhenAsked = tabs.activeId
+      return 'C:\\docs\\new.pdf'
+    })
+    h.savePdf.mockResolvedValue({ refs: {} })
+    expect(await saveAll(tabs.sessions)).toBe(true)
+    expect(h.savePdf.mock.calls.map((c) => c[1])).toEqual(['C:\\named.pdf', 'C:\\docs\\new.pdf'])
+    expect(activeWhenAsked).toBe(untitled.id)
+    expect(untitled.path).toBe('C:\\docs\\new.pdf')
+  })
+
+  it('a cancelled Save As leaves that one unsaved and returns false', async () => {
+    const untitled = fakeSession('C:\\temp\\u.pdf', [], { title: 'Untitled' })
+    untitled.history.execute(addAnnotations([ink('u')]))
+    const named = fakeSession('C:\\named.pdf')
+    named.history.execute(addAnnotations([ink('n')]))
+    h.saveDialog.mockResolvedValue(null)
+    h.savePdf.mockResolvedValue({ refs: {} })
+    expect(await saveAll([untitled, named])).toBe(false)
+    expect([untitled.dirty, named.dirty]).toEqual([true, false])
+  })
+
+  it('file.saveAll (Ctrl+Alt+S) saves every open tab with changes', async () => {
+    const a = fakeSession('C:\\a.pdf')
+    const b = fakeSession('C:\\b.pdf')
+    b.history.execute(addAnnotations([ink('x')]))
+    tabs.sessions = [a, b]
+    h.savePdf.mockResolvedValue({ refs: {} })
+    const dispose = registerSaveCommands(() => a)
+    try {
+      expect(commands.canExecute('file.saveAll')).toBe(true)
+      await commands.execute('file.saveAll')
+      expect(b.dirty).toBe(false)
+      expect(commands.canExecute('file.saveAll')).toBe(false)
+    } finally {
+      dispose()
+    }
+    expect(h.savePdf).toHaveBeenCalledOnce()
   })
 })
 

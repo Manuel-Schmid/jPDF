@@ -2,10 +2,13 @@ import { generationRuns } from '../ai/runs.svelte'
 import type { DocumentSession } from '../core/session/session.svelte'
 import { settings } from '../core/settings/settings.svelte'
 import { rememberView } from './keepView'
-import { confirmAndClose } from './saveFlow'
+import { confirmAndClose, confirmCloseAll } from './saveFlow'
 
 /** Decides whether a session may close (e.g. after a Save / Don't save prompt). */
 export type CloseGuard = (s: DocumentSession) => Promise<boolean>
+
+/** Decides whether several sessions may close together (one prompt for all of them). */
+export type CloseManyGuard = (sessions: readonly DocumentSession[]) => Promise<boolean>
 
 /** Which tabs a "close …" action of the tab menu closes, relative to one tab. */
 export type CloseScope = 'others' | 'left' | 'right' | 'all'
@@ -22,6 +25,11 @@ export class TabsStore {
     private confirmClose: CloseGuard = async () => true,
     /** Runs for a tab that is closing, before its session is disposed. */
     private onClose: (s: DocumentSession) => void = () => {},
+    /** Default: the close guard for each session in turn, stopping at a refusal. */
+    private confirmCloseMany: CloseManyGuard = async (list) => {
+      for (const s of list) if (!(await confirmClose(s))) return false
+      return true
+    },
   ) {}
 
   findByPath(path: string): DocumentSession | undefined {
@@ -67,6 +75,12 @@ export class TabsStore {
   async close(id: string): Promise<boolean> {
     const s = this.sessions.find((x) => x.id === id)
     if (!s || !(await this.confirmClose(s))) return false
+    return this.remove(s)
+  }
+
+  /** Closes the tab of `s` without asking; false if it is gone. */
+  private async remove(s: DocumentSession): Promise<boolean> {
+    const id = s.id
     // The tab may have moved (or gone) while the guard was prompting.
     const idx = this.sessions.indexOf(s)
     if (idx < 0) return false
@@ -84,16 +98,16 @@ export class TabsStore {
   }
 
   /**
-   * Closes the tabs in `ids` one after another, each through the close guard.
-   * Stops at the first one that stays open (its prompt was cancelled), so it
-   * and the ones after it are kept. False if any tab stayed open.
+   * Closes the tabs in `ids` once the close-many guard allows them all (one
+   * prompt for every unsaved one). When it refuses (Cancel, a failed save)
+   * every tab stays open and this returns false.
    */
   async closeMany(ids: readonly string[]): Promise<boolean> {
-    for (const id of ids) {
-      // Gone already (closed elsewhere while a prompt was open): nothing to do.
-      if (!this.sessions.some((s) => s.id === id)) continue
-      if (!(await this.close(id))) return false
-    }
+    // Ids already gone (closed elsewhere) need nothing.
+    const list = ids.flatMap((id) => this.sessions.find((s) => s.id === id) ?? [])
+    if (!(await this.confirmCloseMany(list))) return false
+    // A tab closed elsewhere while the prompt was open is skipped by remove.
+    for (const s of list) await this.remove(s)
     return true
   }
 
@@ -138,4 +152,5 @@ export class TabsStore {
 export const tabs = new TabsStore(
   (s) => confirmAndClose(s),
   (s) => rememberView(settings, s),
+  (list) => confirmCloseAll(list),
 )
