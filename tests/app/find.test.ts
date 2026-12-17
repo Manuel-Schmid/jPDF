@@ -57,6 +57,7 @@ function fakeSession(texts: string[][], over: Record<string, unknown> = {}) {
       s.scrollTop = top
       s.scrollLeft = left
     }),
+    jump: vi.fn((move: () => void) => move()),
     ...over,
   }
   return { session: s as unknown as DocumentSession, raw: s, getTextContent }
@@ -126,6 +127,23 @@ describe('FindState', () => {
     // Page 4 starts at 16 + 3 * 816; the hit is 92..102 below its top.
     const hitTop = 16 + 3 * 816 + 92
     expect(raw.scrollTop).toBeCloseTo(hitTop - 600 / 3)
+  })
+
+  it('records one jump per search: refining it or stepping through hits adds none, until the view moved', async () => {
+    const { session, raw } = fakeSession([['x'], ['far'], ['x'], ['far']])
+    const find = start(session)
+    find.show()
+    find.query = 'far'
+    await vi.waitFor(() => expect(raw.setScroll).toHaveBeenCalled())
+    expect(raw.jump).toHaveBeenCalledOnce()
+    find.next()
+    await vi.waitFor(() => expect(raw.setScroll).toHaveBeenCalledTimes(2))
+    expect(raw.jump).toHaveBeenCalledOnce()
+    // The user scrolled away: the next hit is a new jump.
+    raw.scrollTop = 0
+    find.next()
+    await vi.waitFor(() => expect(raw.setScroll).toHaveBeenCalledTimes(3))
+    expect(raw.jump).toHaveBeenCalledTimes(2)
   })
 
   it('skips empty pages and searches again after a page edit', async () => {

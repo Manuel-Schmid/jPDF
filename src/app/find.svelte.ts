@@ -189,8 +189,19 @@ export class FindState {
       { left: left + b.left, right: left + b.right, top: top + b.top, bottom: top + b.bottom },
       { top: s.scrollTop, left: s.scrollLeft, width: s.viewportW, height: s.viewportH },
     )
-    if (pos.top !== s.scrollTop || pos.left !== s.scrollLeft) s.setScroll(pos.top, pos.left)
+    if (pos.top === s.scrollTop && pos.left === s.scrollLeft) return
+    // One search is one jump: refining the query or stepping through hits from
+    // where the last reveal left the view adds no entries, so Back returns to
+    // where the search began.
+    const r = this.revealed
+    const continued = r !== null && r.session === s && r.top === s.scrollTop && r.left === s.scrollLeft
+    if (continued) s.setScroll(pos.top, pos.left)
+    else s.jump(() => s.setScroll(pos.top, pos.left))
+    this.revealed = { session: s, top: s.scrollTop, left: s.scrollLeft }
   }
+
+  /** Where the last reveal left the view (see reveal). */
+  private revealed: { session: DocumentSession; top: number; left: number } | null = null
 }
 
 export const find = new FindState(() => tabs.active)

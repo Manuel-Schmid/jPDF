@@ -10,7 +10,10 @@ export const ZOOM_STEP = 1.25
  * view.nextPage / view.previousPage (Right / Left: flip and fit the page, see
  * DocumentSession.flipPage) for the active session. The page flips are off
  * while annotations are selected or a text box is edited: the arrows then
- * nudge the selection or move the caret.
+ * nudge the selection or move the caret. view.back / view.forward go through
+ * the jump history (DocumentSession.goBack); on macOS their ⌘[ / ⌘] are
+ * shared with send backward / bring forward, so they too are off while
+ * annotations are selected.
  */
 export function registerViewCommands(
   active: () => DocumentSession | null,
@@ -43,6 +46,18 @@ export function registerViewCommands(
       id: 'view.previousPage',
       title: 'Previous page',
       run: (s: DocumentSession) => s.flipPage(-1),
+      flip: true,
+    },
+    {
+      id: 'view.back',
+      title: 'Back',
+      run: (s: DocumentSession) => void s.goBack(),
+      flip: true,
+    },
+    {
+      id: 'view.forward',
+      title: 'Forward',
+      run: (s: DocumentSession) => void s.goForward(),
       flip: true,
     },
   ]

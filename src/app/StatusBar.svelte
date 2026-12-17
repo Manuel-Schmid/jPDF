@@ -120,7 +120,7 @@
       type="button"
       aria-label="Previous page"
       disabled={!session || session.currentPage <= 1}
-      onclick={() => session?.goToPage(session.currentPage - 1)}
+      onclick={() => session?.scrollToPage(session.currentPage - 1)}
     >
       <ChevronLeft size={16} />
     </button>
@@ -145,7 +145,7 @@
       type="button"
       aria-label="Next page"
       disabled={!session || session.currentPage >= numPages}
-      onclick={() => session?.goToPage(session.currentPage + 1)}
+      onclick={() => session?.scrollToPage(session.currentPage + 1)}
     >
       <ChevronRight size={16} />
     </button>

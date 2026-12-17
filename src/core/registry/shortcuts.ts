@@ -120,6 +120,30 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
     defaultChords: ['ArrowLeft'],
     context: 'Nothing selected',
   },
+  // ⌘[ / ⌘] are the Mac apps' back / forward (shared with send backward / bring forward).
+  {
+    id: 'view.back',
+    group: 'view',
+    label: 'Back to before the last jump (link, contents, search …)',
+    defaultChords: ['Alt+ArrowLeft', 'BrowserBack'],
+    mac: ['Ctrl+['],
+    context: 'Nothing selected',
+  },
+  {
+    id: 'view.forward',
+    group: 'view',
+    label: 'Forward',
+    defaultChords: ['Alt+ArrowRight', 'BrowserForward'],
+    mac: ['Ctrl+]'],
+    context: 'Nothing selected',
+  },
+  {
+    id: 'view.backButton',
+    group: 'view',
+    label: 'Back / forward with the mouse side buttons',
+    defaultChords: ['Mouse back', 'Mouse forward'],
+    fixed: true,
+  },
   {
     id: 'view.thumbnails',
     group: 'view',
@@ -447,13 +471,16 @@ export function bindShortcut(keys: KeybindingRegistry, id: string): () => void {
 /**
  * Commands that share a key on purpose, each running only when the other
  * can't: bold (a text box selected) and the thumbnails, page flips (nothing
- * selected) and nudges, deselect and leaving fullscreen.
+ * selected) and nudges, deselect and leaving fullscreen, and on macOS back /
+ * forward (nothing selected) and send backward / bring forward.
  */
 const SHARE_KEYS: readonly (readonly [string, string])[] = [
   ['text.bold', 'view.thumbnails'],
   ['view.nextPage', 'edit.nudgeRight'],
   ['view.previousPage', 'edit.nudgeLeft'],
   ['edit.deselect', 'view.exitFullscreen'],
+  ['view.back', 'edit.sendBackward'],
+  ['view.forward', 'edit.bringForward'],
 ]
 
 const sharesKeys = (a: string, b: string) =>
