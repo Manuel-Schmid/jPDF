@@ -30,10 +30,14 @@ import { startTextDrag, textReach, type TextDrag } from './textDrag'
  * space does not widen the mark. A selection of nothing but the space
  * between two words is the gap between them (see blankGapRect), so that
  * space can be marked, or unmarked to split a mark in two.
+ *
+ * With `spaces`, the space a selection starts or ends on counts as well (see
+ * edgeGapRects).
  */
-function selectedTextRects(range: Range, root: Element, layer?: TextLayerPage): ScreenRect[] {
+function selectedTextRects(range: Range, root: Element, layer?: TextLayerPage, spaces = false): ScreenRect[] {
   const out = textPieceRects(range, root, layer)
-  if (out.length > 0 || range.collapsed) return out
+  if (range.collapsed) return out
+  if (out.length > 0) return spaces ? [...out, ...edgeGapRects(range, root, layer)] : out
   const gap = blankGapRect(range, root, layer)
   return gap ? [gap] : out
 }
@@ -96,12 +100,18 @@ const GAP_SEARCH_NODES = 4
 /** A word gap is at most this many line heights wide: wider, the letters are not neighbours (e.g. columns). */
 const GAP_MAX_LINE_HEIGHTS = 2
 
+/** A character of a text layer: its text node and index there. */
+interface Char {
+  node: Text
+  index: number
+}
+
 /**
  * The nearest non-blank character before (dir -1) or after (dir 1) the
  * boundary point (node, offset) in `root`, searching a few text nodes; null
  * when there is none, or the boundary is not in a text node.
  */
-function charBeside(root: Element, node: Node, offset: number, dir: -1 | 1): { node: Text; index: number } | null {
+function charBeside(root: Element, node: Node, offset: number, dir: -1 | 1): Char | null {
   if (!(node instanceof Text)) return null
   const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   walker.currentNode = node
@@ -119,7 +129,7 @@ function charBeside(root: Element, node: Node, offset: number, dir: -1 | 1): { n
 }
 
 /** Client rect of one character, its start and end moved onto its real glyph where known. */
-function charRect(c: { node: Text; index: number }, layer?: TextLayerPage): ScreenRect | null {
+function charRect(c: Char, layer?: TextLayerPage): ScreenRect | null {
   const r = c.node.ownerDocument.createRange()
   r.setStart(c.node, c.index)
   r.setEnd(c.node, c.index + 1)
@@ -139,8 +149,15 @@ const overlap = (a0: number, a1: number, b0: number, b1: number) => Math.min(a1,
  * a line's end, letters on different lines or too far apart).
  */
 function blankGapRect(range: Range, root: Element, layer?: TextLayerPage): ScreenRect | null {
-  const before = charBeside(root, range.startContainer, range.startOffset, -1)
-  const after = charBeside(root, range.endContainer, range.endOffset, 1)
+  return gapRect(
+    charBeside(root, range.startContainer, range.startOffset, -1),
+    charBeside(root, range.endContainer, range.endOffset, 1),
+    layer,
+  )
+}
+
+/** The gap between the letters `before` and `after` it (see blankGapRect). */
+function gapRect(before: Char | null, after: Char | null, layer?: TextLayerPage): ScreenRect | null {
   const a = before && charRect(before, layer)
   const b = after && charRect(after, layer)
   if (!a || !b) return null
@@ -163,6 +180,32 @@ function blankGapRect(range: Range, root: Element, layer?: TextLayerPage): Scree
   return null
 }
 
+/**
+ * The word gaps `range` starts and ends on, beside the letters it selects:
+ * a space it starts or ends with (which the rects on the real glyphs leave
+ * out), or the bare gap between two text items at its start or end.
+ */
+function edgeGapRects(range: Range, root: Element, layer?: TextLayerPage): ScreenRect[] {
+  const out: ScreenRect[] = []
+  for (const dir of [1, -1] as const) {
+    const node = dir > 0 ? range.startContainer : range.endContainer
+    const offset = dir > 0 ? range.startOffset : range.endOffset
+    if (!(node instanceof Text) || !root.contains(node)) continue
+    const text = node.data
+    // A blank is selected right at the boundary, or the boundary is at the
+    // item's end right beside a letter (the gap to the next item follows).
+    const blank = dir > 0 ? /\s/.test(text[offset] ?? '') : /\s/.test(text[offset - 1] ?? '')
+    const itemEdge = dir > 0 ? offset === text.length && /\S/.test(text[offset - 1] ?? '') : offset === 0 && /\S/.test(text[0] ?? '')
+    if (!blank && !itemEdge) continue
+    // The nearest letters on the selected side and on the other side of the boundary.
+    const inner = charBeside(root, node, offset, dir)
+    const outer = charBeside(root, node, offset, dir > 0 ? -1 : 1)
+    const gap = dir > 0 ? gapRect(outer, inner, layer) : gapRect(inner, outer, layer)
+    if (gap) out.push(gap)
+  }
+  return out
+}
+
 /** The native selection, or any ranges (e.g. one built from caret positions). */
 export type Ranges = Pick<Selection, 'rangeCount' | 'getRangeAt'>
 
@@ -173,11 +216,16 @@ export type Ranges = Pick<Selection, 'rangeCount' | 'getRangeAt'>
  * whose selected text yields no quad are skipped. On a layer of text boxes
  * (TextLayerPage.freeText) it is one annotation per box instead, linked to
  * its box (`hostId`), so deleting the box can take its markup along.
+ *
+ * `spaces`: the space the selection starts or ends on is part of it. For
+ * unmarking, so a word can go together with the space beside it; new markup
+ * leaves it out, so that it starts and ends at the words.
  */
 export function markupFromSelection<T extends TextMarkupAnnotation>(
   sel: Ranges,
   make: (page: number, quads: Quad[], source: { layer: Element; rects: ScreenRect[] }) => T,
   layers: Iterable<[Element, TextLayerPage]> = textLayers(),
+  { spaces = false }: { spaces?: boolean } = {},
 ): T[] {
   const out: T[] = []
   for (const [el, info] of layers) {
@@ -188,7 +236,7 @@ export function markupFromSelection<T extends TextMarkupAnnotation>(
       const rects: ScreenRect[] = []
       for (let i = 0; i < sel.rangeCount; i++) {
         const range = sel.getRangeAt(i)
-        if (range.intersectsNode(root)) rects.push(...selectedTextRects(range, root, info))
+        if (range.intersectsNode(root)) rects.push(...selectedTextRects(range, root, info, spaces))
       }
       const quads = rectsToQuads(rects, info.toPdf)
       if (quads.length === 0) continue
@@ -203,6 +251,21 @@ export function markupFromSelection<T extends TextMarkupAnnotation>(
     }
   }
   return out.sort((a, b) => a.page - b.page)
+}
+
+/** `markup` (made from `sel`) reaching over the spaces `sel` starts and ends on as well, to unmark with. */
+export function withSpaces<T extends TextMarkupAnnotation>(sel: Ranges, markup: readonly T[]): T[] {
+  if (markup.length === 0) return []
+  const wide = markupFromSelection(
+    sel,
+    (page, quads) => ({ ...markup[0], hostId: undefined, page, quads }),
+    textLayers(),
+    { spaces: true },
+  )
+  return markup.map((m) => ({
+    ...m,
+    quads: wide.find((w) => w.page === m.page && w.hostId === m.hostId)?.quads ?? m.quads,
+  }))
 }
 
 /** Returns a clone of `range` with trailing whitespace characters trimmed from its end. */

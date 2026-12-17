@@ -4,7 +4,8 @@ import { isEditable } from '../../core/session/model'
 import { compositeCommand } from '../../core/session/commands'
 import { cutQuads, isTextMarkup, sameStyle } from '../../core/geometry/merge'
 import type { ToolContext } from '../../core/registry/tools'
-import { textLayers } from '../../core/viewer/textLayers'
+import { pageTextLayers, textLayers, type TextLayerPage } from '../../core/viewer/textLayers'
+import { gapCaretAt } from './textDrag'
 import { cutMarkupCommands, markupFromSelection } from './textMarkup'
 
 /**
@@ -13,6 +14,8 @@ import { cutMarkupCommands, markupFromSelection } from './textMarkup'
  * button, so the range is built from the caret positions under the press and
  * the pointer. While dragging, the range is tinted blue (a preview, not the
  * native selection); on release the tool's kind of markup is cut out of it.
+ * Unlike marking, it also takes the space the drag starts or ends on, so a
+ * word can be unmarked with or without the space beside it.
  * A right click without a drag still opens the page menu. A pen's buttons
  * (the side button is also button 2) are left to the overlay: they erase, or,
  * when Settings says they unmark text (PenOnText), the overlay starts the
@@ -34,7 +37,8 @@ interface Caret {
   offset: number
 }
 
-const inTextLayer = (n: Node) => [...textLayers()].some(([el]) => el.contains(n))
+/** The text layer `n` is in. */
+const layerOf = (n: Node) => [...textLayers()].find(([el]) => el.contains(n))
 
 /** The caret in a text layer's text under client point (x, y); null elsewhere (gaps between lines, other elements). */
 export function caretAt(x: number, y: number): Caret | null {
@@ -50,7 +54,7 @@ export function caretAt(x: number, y: number): Caret | null {
     const r = doc.caretRangeFromPoint(x, y)
     if (r) caret = { node: r.startContainer, offset: r.startOffset }
   }
-  return caret && caret.node.nodeType === Node.TEXT_NODE && inTextLayer(caret.node) ? caret : null
+  return caret && caret.node.nodeType === Node.TEXT_NODE && layerOf(caret.node) ? caret : null
 }
 
 /** The range between two carets, in document order. */
@@ -130,11 +134,16 @@ export function coveredBySameStyle(store: PageSource, fresh: readonly TextMarkup
  * already marked, to unmark it (a pen has no right-button drag). Cuts
  * `fresh`'s quads out of that markup like an unmark drag (pieces left on
  * both sides become separate annotations); one undo step. Null when some of
- * `fresh` is on unmarked text: then it marks (and extends) as usual.
+ * `fresh` is on unmarked text: then it marks (and extends) as usual. `cut`
+ * gives what to cut out instead of `fresh` itself (see withSpaces).
  */
-export function penRemarkCommand(store: PageSource, fresh: readonly TextMarkupAnnotation[]): Command | null {
+export function penRemarkCommand(
+  store: PageSource,
+  fresh: readonly TextMarkupAnnotation[],
+  cut: () => readonly TextMarkupAnnotation[] = () => fresh,
+): Command | null {
   if (!coveredBySameStyle(store, fresh)) return null
-  const parts = fresh.flatMap((m) => cutMarkupCommands(sameStyleMarkup(store, m), m.quads, m.modifiedAt))
+  const parts = cut().flatMap((m) => cutMarkupCommands(sameStyleMarkup(store, m), m.quads, m.modifiedAt))
   if (parts.length === 0) return null
   return parts.length === 1 ? parts[0] : compositeCommand('Unmark text', parts)
 }
@@ -194,6 +203,8 @@ export function listenForUnmark(ctx: ToolContext, kind: () => TextMarkupKind | n
     moved: boolean
     anchor: Caret | null
     focus: Caret | null
+    /** Where the drag may go in the gaps between text items: its text box, or the pages' text. */
+    layers: () => [Element, TextLayerPage][]
     /** The buttons bit that must stay down: the right (or pen side) button, or the pen's eraser end. */
     held: number
     /** Started with a pen button: a release without a drag opens no page menu either. */
@@ -209,17 +220,22 @@ export function listenForUnmark(ctx: ToolContext, kind: () => TextMarkupKind | n
 
   /** The range's quads per page (one entry per page with selected text). */
   function cuts(r: Range): HighlightAnnotation[] {
-    return markupFromSelection({ rangeCount: 1, getRangeAt: () => r }, (page, quads) => ({
-      id: `unmark-${page}`,
-      page,
-      sourceRef: null,
-      modifiedAt: '',
-      author: '',
-      kind: 'highlight',
-      quads,
-      color: UNMARK_COLOR,
-      opacity: UNMARK_OPACITY,
-    }))
+    return markupFromSelection(
+      { rangeCount: 1, getRangeAt: () => r },
+      (page, quads) => ({
+        id: `unmark-${page}`,
+        page,
+        sourceRef: null,
+        modifiedAt: '',
+        author: '',
+        kind: 'highlight',
+        quads,
+        color: UNMARK_COLOR,
+        opacity: UNMARK_OPACITY,
+      }),
+      textLayers(),
+      { spaces: true },
+    )
   }
 
   function preview() {
@@ -252,10 +268,12 @@ export function listenForUnmark(ctx: ToolContext, kind: () => TextMarkupKind | n
   function begin(e: PointerEvent, held: number, pen: boolean): boolean {
     const k = kind()
     const t = e.target
-    if (!k || !(t instanceof Node) || !inTextLayer(t)) return false
+    const layer = k && t instanceof Node ? layerOf(t) : undefined
+    if (!k || !layer) return false
     end(false)
-    const anchor = caretAt(e.clientX, e.clientY)
-    drag = { pointerId: e.pointerId, kind: k, x: e.clientX, y: e.clientY, moved: false, anchor, focus: null, held, pen }
+    const layers = layer[1].freeText ? () => [layer] : pageTextLayers
+    const anchor = caretAt(e.clientX, e.clientY) ?? gapCaretAt(layers(), e.clientX, e.clientY)
+    drag = { pointerId: e.pointerId, kind: k, x: e.clientX, y: e.clientY, moved: false, anchor, focus: null, layers, held, pen }
     return true
   }
 
@@ -271,7 +289,7 @@ export function listenForUnmark(ctx: ToolContext, kind: () => TextMarkupKind | n
     if ((e.buttons & drag.held) === 0) return end(true)
     if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) <= DRAG_THRESHOLD_PX) return
     drag.moved = true
-    const caret = caretAt(e.clientX, e.clientY)
+    const caret = caretAt(e.clientX, e.clientY) ?? gapCaretAt(drag.layers(), e.clientX, e.clientY)
     if (!caret) return
     if (!drag.anchor) drag.anchor = caret
     else drag.focus = caret

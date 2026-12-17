@@ -241,6 +241,85 @@ describe('text markup of only the space between words', () => {
   })
 })
 
+describe('a selection that starts or ends on the gap beside a word', () => {
+  function exist() {
+    const el = document.createElement('div')
+    const a = span('exist', 0)
+    const b = span('among', 58)
+    el.append(a, document.createElement('br'), b)
+    document.body.append(el)
+    return { el, a: a.firstChild!, b: b.firstChild! }
+  }
+  const info: TextLayerPage = { page: 0, toPdf }
+  const unmark = (range: Range, el: Element) =>
+    xExtent(
+      (
+        markupFromSelection(
+          { rangeCount: 1, getRangeAt: () => range },
+          (page, quads) => ({ page, quads }) as never,
+          [[el, info]],
+          { spaces: true },
+        )[0] as unknown as { quads: Quad[] }
+      ).quads,
+    )
+
+  it('marks only the word', () => {
+    const { el, a, b } = exist()
+    expect(xExtent(mark(rangeOver(a, 5, 5, b), el, info))).toEqual([58, 108])
+    expect(xExtent(mark(rangeOver(a, 0, 0, b), el, info))).toEqual([0, 50])
+  })
+
+  it('unmarks (spaces) the word and the gap', () => {
+    const { el, a, b } = exist()
+    expect(unmark(rangeOver(a, 5, 5, b), el)).toEqual([50, 108])
+    expect(unmark(rangeOver(a, 0, 0, b), el)).toEqual([0, 58])
+  })
+
+  // The real glyphs: each character 10 pt wide from its span's left, ending 2 pt short of its box.
+  const glyphs: TextLayerPage = {
+    page: 0,
+    toPdf,
+    toClient,
+    textEdges: (node, start, end) => {
+      const text = node.data
+      while (start < end && /\s/.test(text[start])) start++
+      while (end > start && /\s/.test(text[end - 1])) end--
+      const left = Number(node.parentElement?.dataset.left)
+      return start < end ? [[left + start * 10, 900], [left + end * 10 - 2, 900]] : null
+    },
+  }
+  const unmarkOn = (range: Range, el: Element) =>
+    xExtent(
+      (
+        markupFromSelection(
+          { rangeCount: 1, getRangeAt: () => range },
+          (page, quads) => ({ page, quads }) as never,
+          [[el, glyphs]],
+          { spaces: true },
+        )[0] as unknown as { quads: Quad[] }
+      ).quads,
+    )
+
+  it('unmarks (spaces) the space inside a text item, on the real glyphs', () => {
+    const el = document.createElement('div')
+    const s = span('Assignment 3: Spark', 0)
+    el.append(s)
+    document.body.append(el)
+    // From the space before "3" to the end, and from the start to the space after "Assignment".
+    expect(unmarkOn(rangeOver(s.firstChild!, 10, 19), el)).toEqual([98, 188])
+    expect(unmarkOn(rangeOver(s.firstChild!, 0, 11), el)).toEqual([0, 110])
+    // Stopping right after the space, or right before it: the space stays.
+    expect(unmarkOn(rangeOver(s.firstChild!, 11, 19), el)).toEqual([110, 188])
+    expect(unmarkOn(rangeOver(s.firstChild!, 0, 10), el)).toEqual([0, 98])
+  })
+
+  it('unmarks (spaces) no gap the selection stops short of', () => {
+    const { el, a, b } = exist()
+    expect(unmark(rangeOver(b, 0, 5), el)).toEqual([58, 108])
+    expect(unmark(rangeOver(a, 0, 5), el)).toEqual([0, 50])
+  })
+})
+
 describe('text markup on a layer of text boxes', () => {
   it('makes one annotation per box, linked to it (hostId), with unique ids', () => {
     const el = document.createElement('div')
