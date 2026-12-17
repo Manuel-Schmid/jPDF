@@ -7,6 +7,7 @@ import type { PagePointerEvent, ToolContext } from '../../../src/core/registry/t
 import type { Annotation, InkAnnotation, Point } from '../../../src/core/session/model'
 import type { Command } from '../../../src/core/session/history.svelte'
 import { AnnotationStore } from '../../../src/core/session/store.svelte'
+import { settings as appSettings } from '../../../src/core/settings/settings.svelte'
 
 function ev(pdf: Point, scale = 1, native: Partial<PointerEvent> = {}): PagePointerEvent {
   return {
@@ -223,6 +224,42 @@ describe('smoothing', () => {
     const [a] = committed()
     expect(a.pressure![0]).toHaveLength(a.strokes[0].length)
     expect(offLine(a.strokes[0])).toBeLessThan(0.35)
+  })
+
+  /** Draws `steps` with the pen and returns the saved stroke; `during` runs mid-stroke. */
+  function drawSteps(during?: () => void): Point[] {
+    const { handler, committed } = setup({ holdStraight: false })
+    handler.onPointerDown!(ev(steps[0]))
+    steps.slice(1).forEach((p, i) => {
+      if (i === 20) during?.()
+      handler.onPointerMove!(ev(p))
+    })
+    handler.onPointerUp!(ev(steps.at(-1)!))
+    return committed()[0].strokes[0]
+  }
+
+  describe('Settings → Pen smoothing', () => {
+    afterEach(() => {
+      appSettings.data.preferences.penSmoothing = 'normal'
+    })
+
+    it('Off saves the recorded points, only simplified', () => {
+      appSettings.data.preferences.penSmoothing = 'off'
+      expect(steps).toEqual(expect.arrayContaining(drawSteps()))
+    })
+
+    it('Light and Strong smooth the pixel steps too', () => {
+      for (const level of ['light', 'strong'] as const) {
+        appSettings.data.preferences.penSmoothing = level
+        expect(offLine(drawSteps())).toBeLessThan(0.35)
+      }
+    })
+
+    it('a change mid-stroke applies from the next stroke on', () => {
+      const normal = drawSteps()
+      expect(drawSteps(() => (appSettings.data.preferences.penSmoothing = 'off'))).toEqual(normal)
+      expect(steps).toEqual(expect.arrayContaining(drawSteps()))
+    })
   })
 
   it('the freehand marker is not smoothed', () => {

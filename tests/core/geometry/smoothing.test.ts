@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { createStrokeSmoother } from '../../../src/core/geometry/smoothing'
+import {
+  createStrokeSmoother,
+  SMOOTHING_PROFILES,
+  smoothingProfile,
+  type SmoothingProfile,
+} from '../../../src/core/geometry/smoothing'
 import { simplify } from '../../../src/core/geometry/stroke'
 import type { Point } from '../../../src/core/session/model'
 
-const smooth = (pts: Point[], scale = 1) => createStrokeSmoother(pts, scale).read().points
+const smooth = (pts: Point[], scale = 1, profile?: SmoothingProfile) => createStrokeSmoother(pts, scale, profile).read().points
 const dist = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1])
 const rounded = (pts: Point[]): Point[] => pts.map(([x, y]) => [Math.round(x), Math.round(y)])
 
@@ -116,5 +121,61 @@ describe('createStrokeSmoother', () => {
     raw.push([-20, 200], [-40, 190])
     live.read()
     expect(first).toEqual(copy)
+  })
+})
+
+describe('smoothing levels', () => {
+  /** A slanted line with a pen digitizer's slow waves (5 px deep, one per 40 px), on whole pixels. */
+  const wavy: Point[] = []
+  for (let x = 0; x <= 400; x += 2) wavy.push([x, Math.round(x / 3 + 2.5 * Math.sin((2 * Math.PI * x) / 40))])
+  /** How far the middle of the line strays from the straight line it follows. */
+  const stray = (pts: Point[]) =>
+    Math.max(...pts.filter(([x]) => x > 80 && x < 320).map(([x, y]) => Math.abs(y - x / 3)))
+
+  const levels = [SMOOTHING_PROFILES.light, SMOOTHING_PROFILES.normal, SMOOTHING_PROFILES.strong]
+
+  it('Off has no profile; Normal is the default', () => {
+    expect(smoothingProfile('off')).toBeNull()
+    expect(smoothingProfile('normal')).toBe(SMOOTHING_PROFILES.normal)
+    expect(createStrokeSmoother(wavy, 1).read()).toEqual(createStrokeSmoother(wavy, 1, SMOOTHING_PROFILES.normal).read())
+  })
+
+  it('each level flattens the waves more than the one before', () => {
+    const [light, normal, strong] = levels.map((p) => stray(smooth(wavy, 1, p)))
+    expect(light).toBeLessThan(stray(wavy))
+    expect(normal).toBeLessThan(light - 1)
+    expect(strong).toBeLessThan(normal)
+  })
+
+  it('Light only takes out the small steps: it moves no point more than its limit', () => {
+    const out = smooth(wavy, 1, SMOOTHING_PROFILES.light)
+    out.forEach((p, i) => expect(dist(p, wavy[i])).toBeLessThanOrEqual(SMOOTHING_PROFILES.light.nearShift + 1e-9))
+  })
+
+  it.each(levels.map((p, i) => [['light', 'normal', 'strong'][i], p] as const))('%s keeps a sharp corner and the ends', (_, profile) => {
+    const corner: Point[] = [[0, 0], [10, 10], [20, 0]]
+    expect(smooth(corner, 1, profile)).toEqual(corner)
+    const out = smooth(wavy, 1, profile)
+    expect(out[0]).toEqual(wavy[0])
+    expect(out.at(-1)).toEqual(wavy.at(-1))
+  })
+
+  it('Strong still keeps small loops, as in handwriting, close to their size', () => {
+    const loop = Array.from({ length: 61 }, (_, i): Point => {
+      const t = (4 * Math.PI * i) / 60
+      return [8 * Math.cos(t), 8 * Math.sin(t)]
+    })
+    const radii = smooth(loop, 1, SMOOTHING_PROFILES.strong).map(([x, y]) => Math.hypot(x, y))
+    expect(Math.min(...radii)).toBeGreaterThan(6)
+  })
+
+  it('Strong reads alike while the stroke grows', () => {
+    const raw: Point[] = []
+    const live = createStrokeSmoother(raw, 1, SMOOTHING_PROFILES.strong)
+    for (const p of wavy) {
+      raw.push(p)
+      live.read()
+    }
+    expect(live.read()).toEqual(createStrokeSmoother(wavy, 1, SMOOTHING_PROFILES.strong).read())
   })
 })
