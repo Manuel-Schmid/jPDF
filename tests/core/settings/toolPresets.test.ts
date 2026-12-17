@@ -3,6 +3,7 @@ import { createToolRegistry, type ToolDefinition } from '../../../src/core/regis
 import { SettingsStore, defaultToolbar } from '../../../src/core/settings/settings.svelte'
 import { TOOL_PRESETS, matchesPreset } from '../../../src/core/settings/toolPresets'
 import { eraserTool } from '../../../src/tools/eraser'
+import { laserTool } from '../../../src/tools/laser'
 import { lassoTool } from '../../../src/tools/lasso'
 import { markerTool } from '../../../src/tools/marker'
 import { penTool } from '../../../src/tools/pen'
@@ -12,7 +13,7 @@ import { textTool } from '../../../src/tools/text'
 import { strikeoutTool, underlineTool } from '../../../src/tools/textline'
 
 const ALL_TOOLS = [
-  selectTool, lassoTool, penTool, eraserTool, markerTool, underlineTool, strikeoutTool, textTool, shapeTool,
+  selectTool, lassoTool, penTool, eraserTool, markerTool, underlineTool, strikeoutTool, textTool, shapeTool, laserTool,
 ] as ToolDefinition[]
 const DEFS = new Map(ALL_TOOLS.map((d) => [d.type, d]))
 
@@ -30,7 +31,7 @@ afterEach(() => vi.useRealTimers())
 describe('TOOL_PRESETS', () => {
   it('offers Default and four recommended presets with unique ids', () => {
     expect(TOOL_PRESETS.map((p) => p.name)).toEqual([
-      'Default', 'Taking lecture notes', 'Proofreading', 'Sketching and diagrams', 'Minimal',
+      'Default', 'Taking lecture notes', 'Proofreading', 'Presenting', 'Minimal',
     ])
     expect(new Set(TOOL_PRESETS.map((p) => p.id)).size).toBe(TOOL_PRESETS.length)
   })
