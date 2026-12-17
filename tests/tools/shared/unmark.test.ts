@@ -294,6 +294,63 @@ describe('right-button unmark drag', () => {
   })
 })
 
+// The space where the style changes (bold to regular) is often only a gap
+// between two text items, where the browser reports no caret.
+describe('unmarking up to and including the space beside a word', () => {
+  type Span = { text: string; rect: [number, number, number, number] }
+  const words: Span[] = [
+    { text: 'exist', rect: [0, 100, 50, 110] },
+    { text: 'among', rect: [64, 100, 114, 110] },
+    { text: 'below', rect: [0, 120, 50, 130] },
+  ]
+  const withSpaceItem: Span[] = [words[0], { text: ' ', rect: [50, 100, 64, 110] }, words[1]]
+
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const [left, top, right, bottom] = (this as HTMLElement).dataset.rect ? rectOf(this) : [0, 0, 600, 800]
+      return { left, top, right, bottom, width: right - left, height: bottom - top } as DOMRect
+    })
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  /** What an unmark drag from x1 to x2 leaves of an underline over "exist among". */
+  function dragLeaves(spans: Span[], x1: number, x2: number): Quad[][] {
+    const el = layer(0, spans)
+    const { store } = setup(() => 'underline', [underline('u', [quad(0, 114, 100, 110)])])
+    const span = [...el.children].find((s) => x1 >= rectOf(s)[0] && x1 <= rectOf(s)[2])
+    down(span ?? el, x1, 105)
+    move(x2, 105)
+    up(x2, 105)
+    return store.byPage(0).map((a) => (a as TextLineAnnotation).quads)
+  }
+
+  it('right to left: the space goes once the pointer is past its middle', () => {
+    expect(dragLeaves(words, 114, 55)).toEqual([[quad(0, 50, 100, 110)]])
+  })
+
+  it('right to left: the space stays while the pointer is nearer to the erased word', () => {
+    expect(dragLeaves(words, 114, 60)).toEqual([[quad(0, 64, 100, 110)]])
+  })
+
+  it('left to right: the space goes once the pointer is past its middle', () => {
+    expect(dragLeaves(words, 0, 60)).toEqual([[quad(64, 114, 100, 110)]])
+  })
+
+  it('left to right: the space stays while the pointer is nearer to the erased word', () => {
+    expect(dragLeaves(words, 0, 55)).toEqual([[quad(50, 114, 100, 110)]])
+  })
+
+  it('a press in the space erases from there', () => {
+    expect(dragLeaves(words, 52, 114)).toEqual([[quad(0, 50, 100, 110)]])
+  })
+
+  it('works the same where the space is a text item of its own', () => {
+    expect(dragLeaves(withSpaceItem, 114, 52)).toEqual([[quad(0, 50, 100, 110)]])
+    document.body.replaceChildren()
+    expect(dragLeaves(withSpaceItem, 114, 62)).toEqual([[quad(0, 64, 100, 110)]])
+  })
+})
+
 describe('unmarkCommand', () => {
   it('a cut in the middle leaves two annotations, so erasing one keeps the other; one undo restores it', () => {
     const store = new AnnotationStore()

@@ -5,7 +5,7 @@ import type { ToolContext, ToolDefinition, ToolHandler } from '../../core/regist
 import { settings as appSettings } from '../../core/settings/settings.svelte'
 import { previewId } from '../../core/viewer/annotationView.svelte'
 import { toasts } from '../../ui/toasts.svelte'
-import { listenForTextSelection, markupFromSelection, textMarkupCommand, type Ranges } from '../shared/textMarkup'
+import { listenForTextSelection, markupFromSelection, textMarkupCommand, withSpaces, type Ranges } from '../shared/textMarkup'
 import { coveredBySameStyle, listenForUnmark, penRemarkCommand, unmarkPreview, type CoverCache } from '../shared/unmark'
 import Options from './Options.svelte'
 import StrikeoutIcon from './StrikeoutIcon.svelte'
@@ -49,7 +49,10 @@ export function createTextLineHandler(kind: Kind, ctx: ToolContext, settings: ()
       const lines = build(sel, () => newId())
       if (lines.length === 0) return false
       const store = ctx.session.store
-      ctx.execute((pointerType === 'pen' && penRemarkCommand(store, lines)) || textMarkupCommand(store, lines))
+      ctx.execute(
+        (pointerType === 'pen' && penRemarkCommand(store, lines, () => withSpaces(sel, lines))) ||
+          textMarkupCommand(store, lines),
+      )
       return true
     },
     (sel, pointerType) => {
@@ -60,7 +63,7 @@ export function createTextLineHandler(kind: Kind, ctx: ToolContext, settings: ()
       }
       const lines = build(sel, previewId)
       const unmarks = pointerType === 'pen' && coveredBySameStyle(ctx.session.store, lines, (cover ??= new Map()))
-      ctx.pagePreviews?.set(unmarks ? unmarkPreview(lines) : lines)
+      ctx.pagePreviews?.set(unmarks ? unmarkPreview(withSpaces(sel, lines)) : lines)
     },
   )
   // Right-button drag (or a pen button, see PenOnText): unmark this kind of line from the dragged-over text.

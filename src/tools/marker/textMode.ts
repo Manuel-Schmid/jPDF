@@ -5,7 +5,7 @@ import { settings as appSettings } from '../../core/settings/settings.svelte'
 import { toasts } from '../../ui/toasts.svelte'
 import type { ScreenRect } from '../../core/geometry/quads'
 import { previewId } from '../../core/viewer/annotationView.svelte'
-import { listenForTextSelection as onTextSelected, markupFromSelection, type Ranges } from '../shared/textMarkup'
+import { listenForTextSelection as onTextSelected, markupFromSelection, withSpaces, type Ranges } from '../shared/textMarkup'
 import type { MarkerSettings } from './settings'
 import { highlightsCommand } from './merging'
 import { coveredBySameStyle, penRemarkCommand, unmarkPreview, type CoverCache } from '../shared/unmark'
@@ -83,7 +83,7 @@ export function listenForTextSelection(ctx: ToolContext, settings: () => MarkerS
       return dark
     })
     const unmarks = pointerType === 'pen' && coveredBySameStyle(ctx.session.store, list, cover)
-    ctx.pagePreviews?.set(unmarks ? unmarkPreview(list) : list)
+    ctx.pagePreviews?.set(unmarks ? unmarkPreview(withSpaces(sel, list)) : list)
   }
 
   return onTextSelected(
@@ -93,7 +93,10 @@ export function listenForTextSelection(ctx: ToolContext, settings: () => MarkerS
       if (highlights.length === 0) return false
       const store = ctx.session.store
       // Overlapping highlights of one colour become one layer (no double darkening).
-      ctx.execute((pointerType === 'pen' && penRemarkCommand(store, highlights)) || highlightsCommand(store, highlights))
+      ctx.execute(
+        (pointerType === 'pen' && penRemarkCommand(store, highlights, () => withSpaces(sel, highlights))) ||
+          highlightsCommand(store, highlights),
+      )
       return true
     },
     preview,

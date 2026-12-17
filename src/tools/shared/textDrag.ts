@@ -2,6 +2,7 @@ import type { ScreenRect } from '../../core/geometry/quads'
 import { autoScrollArmed, autoScrollSpeed } from '../../core/viewer/autoScroll'
 import type { TextLayerPage } from '../../core/viewer/textLayers'
 import {
+  boxDistance,
   caretOffset,
   focusLine,
   groupLines,
@@ -189,6 +190,30 @@ export function textReach(
   const index = indexOf(el, info)
   if (index.lines.length === 0) return 'none'
   return nearestSpan(index.lines, toLocal(info, clientX, clientY), reachOf(index)) ? 'near' : 'far'
+}
+
+/**
+ * The caret at client point (x, y) in the gap between two text items of one
+ * line, at the nearer item's end: there the browser reports none. Null
+ * elsewhere. `layers` are the text layers to look in.
+ */
+export function gapCaretAt(
+  layers: Iterable<[Element, TextLayerPage]>,
+  x: number,
+  y: number,
+): { node: Text; offset: number } | null {
+  for (const [el, info] of layers) {
+    const r = el.getBoundingClientRect()
+    // Only the layer under the point: indexing reads the layout of all its spans.
+    if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue
+    const p = toLocal(info, x, y)
+    for (const line of indexOf(el, info).lines) {
+      if (boxDistance(line.box, p) > 0) continue
+      const { span, edge } = spanAt(line, p.x)
+      if (edge) return { node: span.item, offset: edge === 'start' ? 0 : span.item.length }
+    }
+  }
+  return null
 }
 
 /**
