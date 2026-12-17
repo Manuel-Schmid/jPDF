@@ -125,8 +125,10 @@ export class ToolRouter {
         this.handler = active.def.createHandler(this.contextFor(session, true), this.settingsGetter(active.instance))
       }
       this.setEraser(session, erasing)
-      this.penEraser = this.temporaryEraser ? this.temporaryEraser.create(this.contextFor(session)) : null
-      this.penLasso = this.temporaryLasso ? this.temporaryLasso(this.contextFor(session, false, true)) : null
+      // An ephemeral tool (laser pointer) changes nothing, and neither do the pen's buttons while it is active.
+      const buttons = !this.handler?.ephemeral
+      this.penEraser = buttons && this.temporaryEraser ? this.temporaryEraser.create(this.contextFor(session)) : null
+      this.penLasso = buttons && this.temporaryLasso ? this.temporaryLasso(this.contextFor(session, false, true)) : null
     })
   }
 
@@ -299,6 +301,9 @@ export class ToolRouter {
         set: (h) => {
           if (h?.page !== state.hint?.page || h?.text !== state.hint?.text) state.hint = h
         },
+      },
+      trail: {
+        start: (at, color) => state.trail?.start(at, color) ?? null,
       },
     }
   }

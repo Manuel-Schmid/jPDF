@@ -83,6 +83,30 @@ export interface ToolHandler {
    * from the annotations' bounds. Read reactively by the viewer.
    */
   rotatingFrame?(): { page: number; rect: Rect; angle: number } | null
+  /**
+   * The tool never changes annotations (laser pointer): its press does not
+   * show hidden annotations again, and the pen's buttons neither erase nor
+   * lasso while it is active, so presenting cannot change the file.
+   */
+  ephemeral?: boolean
+}
+
+/** A laser stroke being drawn (see LaserTrail). */
+export interface LaserStroke {
+  /** Adds points, in client coordinates. */
+  extend(points: readonly Point[]): void
+  /** The pointer lifted: the stroke fades out and is removed. Idempotent. */
+  end(): void
+}
+
+/**
+ * The viewer's laser layer: strokes that are drawn over the pages (across
+ * them and the gaps between them), scroll with the document and fade out.
+ * They are never annotations.
+ */
+export interface LaserTrail {
+  /** Starts a stroke at `at` (client coordinates); null while no viewer shows the layer. */
+  start(at: Point, color: RGB): LaserStroke | null
 }
 
 /** A lasso being drawn on `page`: its outline so far, in PDF user space. */
@@ -154,6 +178,8 @@ export interface ToolContext {
    * one (a link's address); null hides it. Cleared when the tool changes.
    */
   hint?: { set(h: { page: number; text: string } | null): void }
+  /** The viewer's laser layer (see LaserTrail), shown while an ephemeral tool is active. */
+  trail?: LaserTrail
 }
 
 /** The kind of the latest mouse-or-pen input (touch has no cursor). */

@@ -10,6 +10,7 @@
   import { clampScale, contentWidth, pageLeft, PAGE_GAP, visibleRange } from './layout'
   import Overlay, { cancelTouchGestures, penNear, touchMovesSelection, trackPen } from './Overlay.svelte'
   import PageView from './PageView.svelte'
+  import LaserTrail from './LaserTrail.svelte'
   import type { SearchView } from './search'
   import SearchHighlights from './SearchHighlights.svelte'
   import { blurAfterPointerClick, isSpacePanBlocked } from './spacePan'
@@ -660,6 +661,9 @@
           />
         {/if}
       {/each}
+      {#if tool?.ephemeral}
+        <LaserTrail tools={session.toolState} scale={session.scale} />
+      {/if}
     </div>
   </div>
 </div>

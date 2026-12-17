@@ -1,4 +1,4 @@
-import type { LassoPath, PageFrame, TextEdit } from '../registry/tools'
+import type { LaserTrail, LassoPath, PageFrame, TextEdit } from '../registry/tools'
 import type { Annotation } from './model'
 
 /**
@@ -25,4 +25,6 @@ export class SessionToolState {
   hint = $state.raw<{ page: number; text: string } | null>(null)
   /** Mounted pages' frames by 0-based page, registered by their overlays (not reactive). */
   readonly frames = new Map<number, () => PageFrame | null>()
+  /** The laser layer of the session's viewer while it shows one (see ToolContext.trail; not reactive). */
+  trail: LaserTrail | null = null
 }

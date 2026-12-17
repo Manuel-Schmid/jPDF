@@ -148,6 +148,16 @@ describe('Overlay: hidden annotations', () => {
     expect(tool.downs).toBe(1)
   })
 
+  it('a laser press leaves them hidden and still reaches the laser', async () => {
+    const tool = Object.assign(spyTool(), { ephemeral: true })
+    const { svg } = mount({ tool })
+    annotationView.hidden = true
+    flushSync()
+    await fireEvent.pointerDown(svg, left)
+    expect(annotationView.hidden).toBe(true)
+    expect(tool.downs).toBe(1)
+  })
+
   it('a press without a tool leaves them hidden', async () => {
     const { svg } = mount({ tool: null })
     annotationView.hidden = true
