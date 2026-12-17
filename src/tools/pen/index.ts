@@ -3,6 +3,7 @@ import { newId } from '../../core/session/model'
 import { settings as appSettings } from '../../core/settings/settings.svelte'
 import type { ToolContext, ToolDefinition, ToolHandler } from '../../core/registry/tools'
 import { createStrokeCapture, straightLine } from '../shared/strokeCapture'
+import { smoothingProfile } from '../../core/geometry/smoothing'
 import { penDotCursor } from './cursor'
 import Icon from './Icon.svelte'
 import Options from './Options.svelte'
@@ -14,7 +15,7 @@ export function createPenHandler(ctx: ToolContext, settings: () => PenSettings):
   return createStrokeCapture({
     ctx,
     pressure: () => settings().width,
-    smooth: true,
+    smooth: () => smoothingProfile(appSettings.data.preferences.penSmoothing),
     // Shift, or holding the pen still, makes a straight line (without pressure).
     straight: straightLine,
     holdToStraighten: () => settings().holdStraight !== false,

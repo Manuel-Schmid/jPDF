@@ -305,6 +305,20 @@ describe('SettingsDialog', () => {
     await vi.runAllTimersAsync()
     expect(save.mock.calls.at(-1)![0]).toMatchObject({ preferences: { penOnText: 'unmark' } })
   })
+
+  it('pen smoothing: Normal by default; another level applies, saves and redraws the preview', async () => {
+    const { store, save } = setup('pen')
+    const group = screen.getByRole('radiogroup', { name: 'Pen smoothing' })
+    expect(within(group).getAllByRole('radio').map((r) => r.textContent?.trim())).toEqual(['Off', 'Light', 'Normal', 'Strong'])
+    expect(within(group).getByRole('radio', { name: 'Normal' }).getAttribute('aria-checked')).toBe('true')
+    const line = () => screen.getByRole('img', { name: /sample pen line/ }).querySelector('path')!.getAttribute('d')
+    const normal = line()
+    await fireEvent.click(within(group).getByRole('radio', { name: 'Off' }))
+    expect(store.data.preferences.penSmoothing).toBe('off')
+    expect(line()).not.toBe(normal)
+    await vi.runAllTimersAsync()
+    expect(save.mock.calls.at(-1)![0]).toMatchObject({ preferences: { penSmoothing: 'off' } })
+  })
 })
 
 describe('Settings sections', () => {
@@ -319,7 +333,7 @@ describe('Settings sections', () => {
     setup('pen')
     const tabs = screen.getAllByRole('tab').map((t) => t.textContent?.trim())
     expect(tabs.indexOf('Pen and touch')).toBe(tabs.indexOf('Toolbar') + 1)
-    for (const name of ['Draw with finger', 'Pen side button', 'Pen eraser button', 'Eraser on text']) {
+    for (const name of ['Draw with finger', 'Pen side button', 'Pen eraser button', 'Eraser on text', 'Pen smoothing']) {
       expect(screen.getByRole('radiogroup', { name })).toBeTruthy()
     }
   })

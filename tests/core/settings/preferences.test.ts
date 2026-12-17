@@ -6,7 +6,7 @@ import { MARKER_PRESETS } from '../../../src/tools/marker/settings'
 const AI = { aiEnabled: false, aiCli: 'claude', aiChatName: '', aiChatAttach: true, aiClaudeModel: 'opus', aiClaudeEffort: 'medium', aiCodexModel: '', aiCodexEffort: 'medium', aiPictures: 'useful', aiClaudePath: '', aiCodexPath: '', aiClaudeToken: '' }
 /** The palettes' built-in colours (Settings → Colours). */
 const COLOURS = { penPalette: PEN_PRESETS, markerPalette: MARKER_PRESETS, markerLook: 'highlighter' }
-const PEN = { penSideButton: 'lasso', penEraserButton: 'eraser', penOnText: 'erase' }
+const PEN = { penSideButton: 'lasso', penEraserButton: 'eraser', penOnText: 'erase', penSmoothing: 'normal' }
 const KEYS = { shortcutOverrides: {} }
 /** One text size for every explanation field. */
 const EXPLAIN = { explanationTextSize: 13 }
@@ -135,6 +135,13 @@ describe('pen button preferences', () => {
     expect(readPreferences({}).penOnText).toBe('erase')
     expect(readPreferences({ penOnText: 'unmark' }).penOnText).toBe('unmark')
     expect(readPreferences({ penOnText: 'cut' }).penOnText).toBe('erase')
+  })
+
+  it('pen smoothing: normal by default, every level kept, anything else falls back', () => {
+    expect(readPreferences({}).penSmoothing).toBe('normal')
+    for (const v of ['off', 'light', 'normal', 'strong']) expect(readPreferences({ penSmoothing: v }).penSmoothing).toBe(v)
+    expect(readPreferences({ penSmoothing: 'max' }).penSmoothing).toBe('normal')
+    expect(readPreferences({ penSmoothing: 2 }).penSmoothing).toBe('normal')
   })
 })
 

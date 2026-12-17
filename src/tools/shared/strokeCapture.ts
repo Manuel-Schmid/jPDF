@@ -1,8 +1,13 @@
 import type { Command } from '../../core/session/history.svelte'
 import type { InkAnnotation, Point } from '../../core/session/model'
 import { addAnnotations, compositeCommand } from '../../core/session/commands'
-import { simplify } from '../../core/geometry/stroke'
-import { createStrokeSmoother, type SmoothedStroke, type StrokeSmoother } from '../../core/geometry/smoothing'
+import { keepCorners, simplify } from '../../core/geometry/stroke'
+import {
+  createStrokeSmoother,
+  type SmoothedStroke,
+  type SmoothingProfile,
+  type StrokeSmoother,
+} from '../../core/geometry/smoothing'
 import { clipPolyline, type Box } from '../../core/geometry/clip'
 import {
   dedupeIndices,
@@ -49,8 +54,12 @@ export interface StrokeCaptureOptions {
    * strokes never carry pressure.
    */
   pressure?: () => number
-  /** Smooth out pixel steps and hand jitter, in the preview and the saved stroke (pen tool). */
-  smooth?: boolean
+  /**
+   * How to smooth out pixel steps and hand jitter, in the preview and the
+   * saved stroke (pen tool); null: not at all. Read when a stroke begins, so
+   * one stroke never mixes two levels.
+   */
+  smooth?: () => SmoothingProfile | null
   /**
    * When set, holding Shift at any point during the drag replaces the stroke
    * (committed and previewed) with `straight(start, current)`.
@@ -74,7 +83,7 @@ export function createStrokeCapture({
   holdToStraighten,
   commit,
   pressure: setWidth,
-  smooth = false,
+  smooth: smoothing,
 }: StrokeCaptureOptions): ToolHandler {
   let points: Point[] | null = null
   /** Pressure per point while a pen stroke is recorded with pressure; null otherwise. */
@@ -87,18 +96,20 @@ export function createStrokeCapture({
 
   /** Screen px per PDF unit when the stroke began. */
   let startScale = 1
+  /** The smoothing of the stroke being drawn (read when it began); null: none. */
+  let profile: SmoothingProfile | null = null
   /** One smoother per recorded stroke (the home page's and those on other pages). */
   const smoothers = new Map<Point[], StrokeSmoother>()
 
   function smoothed(raw: Point[]): SmoothedStroke {
     let s = smoothers.get(raw)
-    if (!s) smoothers.set(raw, (s = createStrokeSmoother(raw, startScale)))
+    if (!s) smoothers.set(raw, (s = createStrokeSmoother(raw, startScale, profile!)))
     return s.read()
   }
 
   /** A recorded stroke as the live preview shows it: smoothed if asked for, not simplified. */
   function live(raw: Point[], pressure: number[] | null): Finished {
-    if (!smooth) return { pts: raw.slice(), pressure: pressure && pressure.slice() }
+    if (!profile) return { pts: raw.slice(), pressure: pressure && pressure.slice() }
     const s = smoothed(raw)
     return { pts: s.points, pressure: pressure && s.indices.map((i) => pressure[i]) }
   }
@@ -190,19 +201,27 @@ export function createStrokeCapture({
   /**
    * Dedupe, smoothing (if asked for) and simplification of one recorded stroke
    * (`scale` converts PDF units to screen px). With pressure, over position and
-   * width, keeping the pressure of each kept point.
+   * width, keeping the pressure of each kept point. Sharp corners then get a
+   * point close by on each leg, so the saved line still reaches them.
    */
   function finish(raw: Point[], pressure: number[] | null, scale: number): Finished {
-    const { points: pts, indices } = smooth ? smoothed(raw) : deduped(raw, 0.5 / scale)
-    if (!pressure || !setWidth) return { pts: simplify(pts, 0.35 / scale), pressure: null }
+    const { points: pts, indices } = profile ? smoothed(raw) : deduped(raw, 0.5 / scale)
+    const tolerance = 0.35 / scale
+    if (!pressure || !setWidth)
+      return { pts: keepCorners(simplify(pts, tolerance), tolerance).points, pressure: null }
     const even = smoothPressure(pressure)
     const width = setWidth()
     const simple = simplifyWithWidths(
       pts,
       indices.map((i) => pressureWidth(width, even[i])),
-      0.35 / scale,
+      tolerance,
     )
-    return { pts: simple.map((k) => pts[k]), pressure: simple.map((k) => even[indices[k]]) }
+    const kept = keepCorners(
+      simple.map((k) => pts[k]),
+      tolerance,
+      simple.map((k) => even[indices[k]]),
+    )
+    return { pts: kept.points, pressure: kept.values }
   }
 
   return {
@@ -210,6 +229,7 @@ export function createStrokeCapture({
       reset()
       page = e.page
       startScale = e.vp.scale
+      profile = smoothing?.() ?? null
       points = [e.pdf]
       pressures = setWidth && e.native.pointerType === 'pen' ? [e.native.pressure] : null
       shifted = !!straight && !!e.native.shiftKey

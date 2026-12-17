@@ -15,19 +15,49 @@ import type { Point } from '../session/model'
 
 /** Points closer than this to the last kept one are dropped. */
 const MIN_DIST_PX = 0.5
-/** Stage 1: how far along the stroke, each way, points count, and the furthest a point may move. */
-const NEAR_PX = 5
-const NEAR_SHIFT_PX = 0.6
-/** Stage 2: how far along the stroke, each way, it averages, and the distance between the samples. */
-const FAR_PX = 40
+/** Stage 2: the distance between the samples. */
 const FAR_STEP_PX = 3
-/** Stage 2 stops where the middle of the two samples is this far from the point (the line curves) … */
-const MAX_BEND_PX = 5
-/** … or the way to a sample is this much longer than the straight line to it (the line turns). */
+/** Stage 2 also stops where the way to a sample is this much longer than the straight line to it (the line turns). */
 const MAX_DETOUR_PX = 1
 /** A turn this sharp (cosine of 60°) between two segments at least this long is a corner and stays put. */
 const CORNER_COS = 0.5
 const CORNER_LEG_PX = 4
+
+/**
+ * How strongly a stroke is smoothed. All in screen px.
+ *
+ * - `near`, `nearShift`: stage 1's reach along the stroke, each way, and the
+ *   furthest it may move a point.
+ * - `far`: stage 2's reach along the stroke, each way; 0 turns stage 2 off.
+ * - `maxBend`: stage 2 stops where the middle of its two samples is this far
+ *   from the point (the line curves).
+ */
+export interface SmoothingProfile {
+  near: number
+  nearShift: number
+  far: number
+  maxBend: number
+}
+
+/** The pen smoothing levels (Settings → Pen and touch); `normal` is the default. */
+export const PEN_SMOOTHING = ['off', 'light', 'normal', 'strong'] as const
+export type PenSmoothing = (typeof PEN_SMOOTHING)[number]
+
+/**
+ * The profile of each level that smooths. Light keeps only stage 1 (jitter
+ * and pixel steps); Strong reaches further in both stages, with the same
+ * corner and turn checks, so letters keep their shape.
+ */
+export const SMOOTHING_PROFILES: Record<Exclude<PenSmoothing, 'off'>, SmoothingProfile> = {
+  light: { near: 5, nearShift: 0.6, far: 0, maxBend: 5 },
+  normal: { near: 5, nearShift: 0.6, far: 40, maxBend: 5 },
+  strong: { near: 6, nearShift: 0.8, far: 60, maxBend: 6 },
+}
+
+/** The profile of a level; null for Off. */
+export function smoothingProfile(level: PenSmoothing): SmoothingProfile | null {
+  return level === 'off' ? null : SMOOTHING_PROFILES[level]
+}
 
 /** The smoothed stroke: its points, and for each the index of the recorded point it comes from. */
 export interface SmoothedStroke {
@@ -74,13 +104,13 @@ function isCorner({ pts, arc }: Track, i: number, px: number): boolean {
 }
 
 /** Stage 1 for point `i`. */
-function smoothNear(t: Track, i: number, px: number): Point {
+function smoothNear(t: Track, i: number, px: number, profile: SmoothingProfile): Point {
   const { pts, arc } = t
   const p = pts[i]
   if (i === 0 || i === pts.length - 1 || isCorner(t, i, px)) return p
   // Neighbours in pairs, so a straight line stays straight. The nearest pair
   // always counts: a fast stroke has only few, distant points.
-  const reach = NEAR_PX * px
+  const reach = profile.near * px
   let weight = 1
   let dx = 0
   let dy = 0
@@ -96,20 +126,21 @@ function smoothNear(t: Track, i: number, px: number): Point {
   dx /= weight
   dy /= weight
   const shift = Math.hypot(dx, dy)
-  const f = shift > NEAR_SHIFT_PX * px ? (NEAR_SHIFT_PX * px) / shift : 1
+  const most = profile.nearShift * px
+  const f = shift > most ? most / shift : 1
   return [p[0] + dx * f, p[1] + dy * f]
 }
 
 /** Stage 2 for point `i` of the stage 1 result. */
-function smoothFar(t: Track, i: number, px: number): Point {
+function smoothFar(t: Track, i: number, px: number, profile: SmoothingProfile): Point {
   const { pts, arc } = t
   const p = pts[i]
-  if (i === 0 || i === pts.length - 1 || isCorner(t, i, px)) return p
+  if (profile.far === 0 || i === 0 || i === pts.length - 1 || isCorner(t, i, px)) return p
   const step = FAR_STEP_PX * px
-  const bend = MAX_BEND_PX * px
+  const bend = profile.maxBend * px
   const detour = MAX_DETOUR_PX * px
   // Equally far both ways, so less and less towards the ends, which stay put.
-  const reach = Math.min(FAR_PX * px, arc[i], t.after(i))
+  const reach = Math.min(profile.far * px, arc[i], t.after(i))
   let weight = 1
   let dx = 0
   let dy = 0
@@ -141,11 +172,16 @@ function smoothFar(t: Track, i: number, px: number): Point {
 
 /**
  * Smooths the stroke recorded in `raw`, which may keep growing between reads
- * (`scale` converts PDF units to screen px). A read only computes the points
+ * (`scale` converts PDF units to screen px) with `profile` (default: Normal,
+ * which the laser pointer always uses). A read only computes the points
  * added since the last one and the few before them that those still affect, so
  * the live preview of a long stroke stays cheap.
  */
-export function createStrokeSmoother(raw: readonly Point[], scale: number): StrokeSmoother {
+export function createStrokeSmoother(
+  raw: readonly Point[],
+  scale: number,
+  profile: SmoothingProfile = SMOOTHING_PROFILES.normal,
+): StrokeSmoother {
   const px = 1 / scale
   const kept = new Track()
   const indices: number[] = []
@@ -163,10 +199,13 @@ export function createStrokeSmoother(raw: readonly Point[], scale: number): Stro
         kept.push(p)
         indices.push(seen)
       }
-      while (near.pts.length < kept.pts.length - 1 && kept.after(near.pts.length) > NEAR_PX * px)
-        near.push(smoothNear(kept, near.pts.length, px))
-      while (far.length < near.pts.length - 1 && near.after(far.length) > FAR_PX * px)
-        far.push(smoothFar(near, far.length, px))
+      while (
+        near.pts.length < kept.pts.length - 1 &&
+        kept.after(near.pts.length) > profile.near * px
+      )
+        near.push(smoothNear(kept, near.pts.length, px, profile))
+      while (far.length < near.pts.length - 1 && near.after(far.length) > profile.far * px)
+        far.push(smoothFar(near, far.length, px, profile))
 
       // What later points can still change is computed for this read only.
       const keptCount = kept.pts.length
@@ -178,9 +217,10 @@ export function createStrokeSmoother(raw: readonly Point[], scale: number): Stro
         kept.push(end)
         indices.push(raw.length - 1)
       }
-      for (let i = nearCount; i < kept.pts.length; i++) near.push(smoothNear(kept, i, px))
+      for (let i = nearCount; i < kept.pts.length; i++) near.push(smoothNear(kept, i, px, profile))
       const points = far.slice()
-      for (let i = far.length; i < near.pts.length; i++) points.push(smoothFar(near, i, px))
+      for (let i = far.length; i < near.pts.length; i++)
+        points.push(smoothFar(near, i, px, profile))
       const result = { points, indices: indices.slice() }
       near.truncate(nearCount)
       kept.truncate(keptCount)

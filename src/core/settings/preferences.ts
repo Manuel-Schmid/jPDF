@@ -4,6 +4,7 @@ import { DEFAULT_PEN_BUTTONS, PEN_BUTTON_ACTIONS, PEN_ON_TEXT } from '../../tool
 import type { RGB } from '../session/model'
 import { PEN_PRESETS } from '../../tools/pen/settings'
 import { MARKER_PRESETS } from '../../tools/marker/settings'
+import { PEN_SMOOTHING } from '../geometry/smoothing'
 
 /** Dark (the default), Light, or follow the system's app theme (Windows or macOS). */
 export const THEMES = ['dark', 'light', 'system'] as const
@@ -124,6 +125,8 @@ export const PREFERENCES = {
   penEraserButton: oneOf(PEN_BUTTON_ACTIONS, DEFAULT_PEN_BUTTONS.end),
   /** What an erasing pen button does with a text-selecting tool: erase marks or unmark text (Settings → Pen and touch; see PenOnText). */
   penOnText: oneOf(PEN_ON_TEXT, 'erase'),
+  /** How strongly pen strokes are smoothed (Settings → Pen and touch; see PenSmoothing). The laser pointer always uses Normal. */
+  penSmoothing: oneOf(PEN_SMOOTHING, 'normal'),
   /** Page explanations through a local AI CLI or any AI chat (Settings → AI); off until the user turns it on. */
   aiEnabled: flag(false),
   /** Who writes them: Claude Code, Codex, or any AI chat by copy & paste ('chat'). */

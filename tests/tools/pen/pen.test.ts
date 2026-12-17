@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { keepCorners } from '../../../src/core/geometry/stroke'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPenHandler, penTool } from '../../../src/tools/pen'
 import type { PagePointerEvent, ToolContext } from '../../../src/core/registry/tools'
@@ -81,7 +82,8 @@ describe('pen handler', () => {
     ] as PointerEvent[]
     handler.onPointerMove!(ev([10, 10], 1, { getCoalescedEvents: () => co }))
     handler.onPointerUp!(ev([10, 10]))
-    expect(committed()[0].strokes[0]).toEqual([[0, 0], [5, 0], [10, 10]])
+    // The corner at [5, 0] gets a point close by on each leg (keepCorners).
+    expect(committed()[0].strokes[0]).toEqual(keepCorners([[0, 0], [5, 0], [10, 10]], 0.35).points)
   })
 
   it('a click without moving still commits a single-point stroke', () => {

@@ -39,6 +39,8 @@
   import Modal from './Modal.svelte'
   import './settings.css'
   import Segmented from './Segmented.svelte'
+  import PenSmoothingPreview from './PenSmoothingPreview.svelte'
+  import type { PenSmoothing } from '../core/geometry/smoothing'
   import type { PenButtonAction, PenOnText } from '../tools/rightClick'
 
   // App-wide preferences, grouped into categories (a list on the left, one
@@ -114,6 +116,13 @@
   const penOnTextOptions: { value: PenOnText; label: string }[] = [
     { value: 'erase', label: 'Erase marks' },
     { value: 'unmark', label: 'Unmark text' },
+  ]
+  // How strongly pen strokes are smoothed; the preview under the row shows it.
+  const penSmoothingOptions: { value: PenSmoothing; label: string }[] = [
+    { value: 'off', label: 'Off' },
+    { value: 'light', label: 'Light' },
+    { value: 'normal', label: 'Normal' },
+    { value: 'strong', label: 'Strong' },
   ]
 
   // With the AI tools while AI is on.
@@ -368,6 +377,19 @@
             onchange={(v) => store.setPreference('penOnText', v)}
           />
         </div>
+        <div class="setting">
+          <div class="setting-text">
+            <span class="setting-label">Pen smoothing</span>
+            <span class="setting-hint">How much pen lines are evened out, from the next stroke on. Strokes already drawn stay as they are.</span>
+          </div>
+          <Segmented
+            label="Pen smoothing"
+            options={penSmoothingOptions}
+            value={store.data.preferences.penSmoothing}
+            onchange={(v) => store.setPreference('penSmoothing', v)}
+          />
+        </div>
+        <PenSmoothingPreview level={store.data.preferences.penSmoothing} />
       {:else if category === 'colours'}
         <p class="settings-intro">The preset colours in the tool options. Click a colour to change it.</p>
         {#each palettes as p (p.key)}
