@@ -425,8 +425,8 @@
 
   /**
    * Gets ready for the app to exit (window close, or installing the update
-   * to version `updatingTo`): Save / Don't save / Cancel for each dirty tab,
-   * then the tabs to reopen next time, the window state and settings are
+   * to version `updatingTo`): Save / Don't save / Cancel for the dirty tabs
+   * (one prompt for all of them, confirmCloseAll), then the tabs to reopen next time, the window state and settings are
    * saved. False when the user cancelled.
    */
   async function prepareToQuit(updatingTo?: string): Promise<boolean> {

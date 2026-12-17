@@ -11,7 +11,7 @@ import type { Annotation } from '../core/session/model'
 import type { DocumentSession } from '../core/session/session.svelte'
 import type { DeletedRef, PageOrder } from '../core/session/store.svelte'
 import { toasts } from '../ui/toasts.svelte'
-import { askToSave } from './ConfirmClose.svelte'
+import { askToSave, askToSaveAll } from './ConfirmClose.svelte'
 import { recovery } from './recovery.svelte'
 import { tabs } from './tabs.svelte'
 
@@ -271,10 +271,46 @@ export async function confirmAndClose(s: DocumentSession): Promise<boolean> {
   return (await (s.untitled ? saveSessionAs(s) : saveSession(s))) && !s.dirty
 }
 
-/** confirmAndClose for each session in turn; stops at the first one that may not close. */
+/**
+ * Asks once whether `sessions` may close (quitting, closing several tabs).
+ * With one unsaved session this is confirmAndClose; with several, one
+ * dialog lists them all: Save all saves each (saveAll), Don't save discards
+ * them all, Cancel keeps everything. True if all may close.
+ */
 export async function confirmCloseAll(sessions: readonly DocumentSession[]): Promise<boolean> {
-  for (const s of sessions) if (!(await confirmAndClose(s))) return false
-  return true
+  for (const s of sessions) s.commitPendingEdit()
+  // Broken: nothing more can be saved (see confirmAndClose).
+  const unsaved = sessions.filter((s) => s.dirty && !s.broken)
+  if (unsaved.length === 0) return true
+  if (unsaved.length === 1) return confirmAndClose(unsaved[0])
+  const choice = await askToSaveAll(unsaved.map((s) => s.fileName))
+  if (choice === 'cancel') return false
+  if (choice === 'discard') return true
+  return saveAll(unsaved)
+}
+
+/**
+ * Saves every session in `sessions` with unsaved changes, one after another
+ * (an untitled one asks where, its tab shown first). A failed or cancelled
+ * save leaves that one unsaved (with its error toast) and the others are
+ * still saved; the first one left unsaved is then shown. True when none is
+ * left unsaved.
+ */
+export async function saveAll(sessions: readonly DocumentSession[]): Promise<boolean> {
+  let left: DocumentSession | null = null
+  const show = (s: DocumentSession) => {
+    if (tabs.sessions.some((x) => x.id === s.id)) tabs.activeId = s.id
+  }
+  for (const s of sessions) {
+    s.commitPendingEdit()
+    if (!s.dirty) continue
+    if (s.untitled) show(s)
+    // A save that succeeds may still leave edits made meanwhile unsaved.
+    const saved = (await (s.untitled ? saveSessionAs(s) : saveSession(s))) && !s.dirty
+    if (!saved) left ??= s
+  }
+  if (left) show(left)
+  return left === null
 }
 
 /**
@@ -288,7 +324,7 @@ export async function saveChanges(s: DocumentSession): Promise<boolean> {
   return !s.dirty || (await saveSession(s))
 }
 
-/** Registers `file.save` (Ctrl+S) and `file.saveAs` (Ctrl+Shift+S). */
+/** Registers `file.save` (Ctrl+S), `file.saveAs` (Ctrl+Shift+S) and `file.saveAll` (Ctrl+Alt+S). */
 export function registerSaveCommands(
   active: () => DocumentSession | null,
   commands: CommandRegistry = defaultCommands,
@@ -316,6 +352,15 @@ export function registerSaveCommands(
       },
     }),
     bindShortcut(keybindings, 'file.saveAs'),
+    commands.register({
+      id: 'file.saveAll',
+      title: 'Save all',
+      enabled: () => tabs.sessions.some((s) => s.hasChanges),
+      run: async () => {
+        await saveAll(tabs.sessions)
+      },
+    }),
+    bindShortcut(keybindings, 'file.saveAll'),
   ]
   return () => disposers.forEach((d) => d())
 }

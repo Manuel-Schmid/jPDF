@@ -217,13 +217,42 @@ describe('TabsStore', () => {
       expect(t.activeId).toBe(ids[1])
     })
 
-    it('closeMany prompts each tab and stops at a cancelled prompt, keeping it and the rest', async () => {
+    it('closeMany asks the close-many guard once for every tab, and closes them all', async () => {
+      const many = vi.fn(async () => true)
+      const t = new TabsStore(undefined, undefined, many)
+      const list = [fake('a'), fake('b'), fake('c')]
+      for (const s of list) t.add(s)
+      expect(await t.closeMany([list[0].id, 'missing', list[2].id])).toBe(true)
+      expect(many.mock.calls.map(([l]) => l.map((s) => s.path))).toEqual([['a', 'c']])
+      expect(t.sessions.map((s) => s.path)).toEqual(['b'])
+    })
+
+    it('closeMany keeps every tab when the guard refuses (Cancel)', async () => {
+      const t = new TabsStore(undefined, undefined, async () => false)
+      const list = [fake('a'), fake('b')]
+      for (const s of list) t.add(s)
+      expect(await t.closeMany(list.map((s) => s.id))).toBe(false)
+      expect(t.sessions).toHaveLength(2)
+      expect(list[0].dispose).not.toHaveBeenCalled()
+    })
+
+    it('closeMany by default asks each tab in turn and, at a refusal, keeps them all', async () => {
       const guard = vi.fn(async (s: DocumentSession) => s.path !== 'c')
       const { t, ids } = four(guard)
       expect(await t.closeMany(t.closeTargets(ids[0], 'right'))).toBe(false)
-      // b closed, c refused, d never asked.
+      // c refused, d never asked, and b (allowed) is kept too.
       expect(guard.mock.calls.map(([s]) => s.path)).toEqual(['b', 'c'])
-      expect(t.sessions.map((s) => s.path)).toEqual(['a', 'c', 'd'])
+      expect(t.sessions.map((s) => s.path)).toEqual(['a', 'b', 'c', 'd'])
+    })
+
+    it('closeMany does not ask the single-tab guard again after the batch prompt', async () => {
+      const guard = vi.fn(async () => false)
+      const t = new TabsStore(guard, undefined, async () => true)
+      const a = fake('a')
+      t.add(a)
+      expect(await t.closeMany([a.id])).toBe(true)
+      expect(guard).not.toHaveBeenCalled()
+      expect(t.sessions).toHaveLength(0)
     })
 
     it('closeMany skips tabs that are already gone', async () => {
