@@ -181,10 +181,9 @@ function gapRect(before: Char | null, after: Char | null, layer?: TextLayerPage)
 }
 
 /**
- * The word gaps `range` starts and ends on, beside the letters it selects: a
- * space in a text item of its own, or the bare gap between two items, which
- * textPieceRects leaves out. A space inside the text item of the selected
- * letters is part of their rect already.
+ * The word gaps `range` starts and ends on, beside the letters it selects:
+ * a space it starts or ends with (which the rects on the real glyphs leave
+ * out), or the bare gap between two text items at its start or end.
  */
 function edgeGapRects(range: Range, root: Element, layer?: TextLayerPage): ScreenRect[] {
   const out: ScreenRect[] = []
@@ -192,13 +191,14 @@ function edgeGapRects(range: Range, root: Element, layer?: TextLayerPage): Scree
     const node = dir > 0 ? range.startContainer : range.endContainer
     const offset = dir > 0 ? range.startOffset : range.endOffset
     if (!(node instanceof Text) || !root.contains(node)) continue
+    const text = node.data
+    // A blank is selected right at the boundary, or the boundary is at the
+    // item's end right beside a letter (the gap to the next item follows).
+    const blank = dir > 0 ? /\s/.test(text[offset] ?? '') : /\s/.test(text[offset - 1] ?? '')
+    const itemEdge = dir > 0 ? offset === text.length && /\S/.test(text[offset - 1] ?? '') : offset === 0 && /\S/.test(text[0] ?? '')
+    if (!blank && !itemEdge) continue
     // The nearest letters on the selected side and on the other side of the boundary.
     const inner = charBeside(root, node, offset, dir)
-    if (!inner || inner.node === node) continue
-    // The selection covers no blank of this item, and the item ends in one
-    // here: the space is on the boundary's other side, not selected.
-    const blankSelected = dir > 0 ? offset < node.length : offset > 0
-    if (!blankSelected && !/\S/.test(node.data[dir > 0 ? offset - 1 : offset] ?? '')) continue
     const outer = charBeside(root, node, offset, dir > 0 ? -1 : 1)
     const gap = dir > 0 ? gapRect(outer, inner, layer) : gapRect(inner, outer, layer)
     if (gap) out.push(gap)
