@@ -129,15 +129,12 @@ is never rewritten.
 
 ## Code signing policy
 
-Windows releases are not code-signed yet. We plan to sign them through the
-SignPath Foundation ([#77](https://github.com/Manuel-Schmid/jPDF/issues/77)):
-
-> Free code signing provided by [SignPath.io](https://about.signpath.io),
-> certificate by [SignPath Foundation](https://signpath.org)
-
-Once that is set up, only release builds made by GitHub Actions from a version
-tag in this repository will be signed, and each one needs an approver's manual
-approval.
+Windows releases are not code-signed yet. We plan to have them signed for
+free by [OSSign](https://ossign.org/) once JuliePDF meets its requirements
+([#77](https://github.com/Manuel-Schmid/jPDF/issues/77)). OSSign builds each
+release from a version tag of this repository in its own public GitHub
+workflow, reviews the changes and signs the files with its certificate.
+Downloads and updates stay here.
 
 - **Committer, reviewer and approver:**
   [Manuel-Schmid](https://github.com/Manuel-Schmid), who also reviews every
