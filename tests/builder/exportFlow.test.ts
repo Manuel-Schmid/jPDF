@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   sessions: [] as { untitled: boolean; path: string }[],
   exists: vi.fn(async (_p: string) => false),
   exportPdf: vi.fn(async (..._args: unknown[]) => {}),
+  confirm: vi.fn(async (_m: string, _l?: string) => false),
 }))
 
 vi.mock('@tauri-apps/plugin-dialog', () => ({
@@ -20,6 +21,7 @@ vi.mock('../../src/core/ipc/api', async (orig) => ({
   exportWithoutAnnotations: h.exportPdf,
   pathExists: h.exists,
 }))
+vi.mock('../../src/ui/ConfirmDialog.svelte', () => ({ confirmAction: h.confirm }))
 vi.mock('../../src/app/tabs.svelte', () => ({
   tabs: { sessions: h.sessions, findByPath: (p: string) => (h.open.has(p) ? {} : undefined) },
 }))
@@ -58,6 +60,7 @@ describe('exportFlow', () => {
     h.sessions.splice(0)
     h.exists.mockReset().mockResolvedValue(false)
     h.exportPdf.mockReset().mockResolvedValue(undefined)
+    h.confirm.mockReset().mockResolvedValue(false)
     toasts.items.splice(0)
   })
 
@@ -90,13 +93,32 @@ describe('exportFlow', () => {
     expect(h.exportPdf).not.toHaveBeenCalled()
   })
 
-  it('appends .pdf and refuses to replace an existing file the dialog did not confirm', async () => {
+  it('appends .pdf and asks before replacing a file the dialog did not ask about: Cancel writes nothing', async () => {
     h.saved = 'C:\\docs\\clean'
     h.exists.mockResolvedValue(true)
     expect(await exportCleanCopy(fakeSession(), vi.fn())).toBe(false)
     expect(h.exists).toHaveBeenCalledWith('C:\\docs\\clean.pdf')
+    expect(h.confirm).toHaveBeenCalledWith('clean.pdf already exists. Replace it?', 'Replace')
     expect(h.exportPdf).not.toHaveBeenCalled()
-    expect(toasts.items.at(-1)!.kind).toBe('error')
+    expect(toasts.items).toHaveLength(0)
+  })
+
+  it('Replace writes over the file the appended .pdf names', async () => {
+    h.saved = 'C:\\docs\\clean'
+    h.exists.mockResolvedValue(true)
+    h.confirm.mockResolvedValue(true)
+    expect(await exportCleanCopy(fakeSession(), vi.fn())).toBe(true)
+    expect(h.exportPdf).toHaveBeenCalledWith('C:\\docs\\report.pdf', 'C:\\docs\\clean.pdf', [], undefined)
+  })
+
+  it('still refuses the appended .pdf name after Replace when it is open in a tab', async () => {
+    h.saved = 'C:\\docs\\clean'
+    h.open.add('C:\\docs\\clean.pdf')
+    h.exists.mockResolvedValue(true)
+    h.confirm.mockResolvedValue(true)
+    expect(await exportCleanCopy(fakeSession(), vi.fn())).toBe(false)
+    expect(h.exportPdf).not.toHaveBeenCalled()
+    expect(toasts.items.at(-1)!.message).toContain('open in a tab')
   })
 
   it('refuses a target open in a tab, the document itself included', async () => {
