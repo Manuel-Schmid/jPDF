@@ -263,6 +263,8 @@
 <style>
   .slot {
     position: absolute;
+    /* Not the viewer's (the laser dot over the background): a press here doesn't point. */
+    cursor: auto;
   }
   .frame {
     width: 100%;

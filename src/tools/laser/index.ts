@@ -12,9 +12,9 @@ function clientPoints(e: PointerEvent): Point[] {
 }
 
 /**
- * The laser pointer: its dot is the cursor; a drag draws a trail on the
- * viewer's laser layer (ToolContext.trail) that fades out after the pointer
- * lifts. It never creates annotations, so there is no command, no undo step
+ * The laser pointer: its dot is the cursor; a drag on a page or on the
+ * background beside the pages draws a trail on the viewer's laser layer
+ * (ToolContext.trail) that fades out after the pointer lifts. It never creates annotations, so there is no command, no undo step
  * and nothing to save. A finger does not draw with it (a finger has no
  * cursor, and scrolls the slides).
  */
@@ -25,24 +25,27 @@ export function createLaserHandler(ctx: ToolContext, settings: () => LaserSettin
     stroke?.end()
     stroke = null
   }
+  // Pages and the background between them work alike: only the client position counts.
+  const down = (e: PointerEvent) => {
+    end()
+    const s = settings()
+    if (!s.trail || e.pointerType === 'touch') return
+    stroke = ctx.trail?.start([e.clientX, e.clientY], s.color) ?? null
+  }
+  const move = (e: PointerEvent) => stroke?.extend(clientPoints(e))
+  const up = (e: PointerEvent) => {
+    stroke?.extend([[e.clientX, e.clientY]])
+    end()
+  }
 
   return {
     ephemeral: true,
-    onPointerDown(e: PagePointerEvent) {
-      end()
-      const s = settings()
-      if (!s.trail || e.native.pointerType === 'touch') return
-      stroke = ctx.trail?.start([e.native.clientX, e.native.clientY], s.color) ?? null
-    },
-    onPointerMove(e) {
-      stroke?.extend(clientPoints(e.native))
-    },
-    onPointerUp(e) {
-      stroke?.extend([[e.native.clientX, e.native.clientY]])
-      end()
-    },
+    onPointerDown: (e: PagePointerEvent) => down(e.native),
+    onPointerMove: (e) => move(e.native),
+    onPointerUp: (e) => up(e.native),
     onPointerCancel: end,
     onDeactivate: end,
+    background: { down, move, up, cancel: end },
   }
 }
 

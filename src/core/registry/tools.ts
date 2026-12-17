@@ -89,6 +89,22 @@ export interface ToolHandler {
    * lasso while it is active, so presenting cannot change the file.
    */
   ephemeral?: boolean
+  /**
+   * The tool also works beside the pages (laser pointer): a left press on the
+   * viewer's background (not its scrollbars or explanation fields) goes here,
+   * with the pointer captured, and so do its moves and release. Its cursor
+   * shows there too. Without it, such presses do nothing.
+   */
+  background?: BackgroundGesture
+}
+
+/** A gesture on the viewer's background, as native events (see ToolHandler.background). */
+export interface BackgroundGesture {
+  down(e: PointerEvent): void
+  move(e: PointerEvent): void
+  up(e: PointerEvent): void
+  /** Lost capture, pointercancel, or the tool or viewer went away mid-gesture. */
+  cancel(): void
 }
 
 /** A laser stroke being drawn (see LaserTrail). */

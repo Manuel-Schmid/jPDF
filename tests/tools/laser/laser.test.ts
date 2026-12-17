@@ -62,6 +62,22 @@ describe('laser tool', () => {
     expect(execute).not.toHaveBeenCalled()
   })
 
+  it('draws on the background beside the pages the same way', () => {
+    const { handler, strokes, execute, ev } = setup()
+    const bg = handler.background!
+    bg.down(ev(5, 6).native)
+    bg.move(ev(9, 9, 'mouse', [[7, 7], [9, 9]]).native)
+    bg.up(ev(12, 12).native)
+    expect(strokes).toHaveLength(1)
+    expect(strokes[0]).toMatchObject({ at: [5, 6], points: [[7, 7], [9, 9], [12, 12]], ended: 1 })
+    bg.down(ev(0, 0).native)
+    bg.cancel()
+    expect(strokes[1].ended).toBe(1)
+    bg.down(ev(0, 0, 'touch').native)
+    expect(strokes).toHaveLength(2)
+    expect(execute).not.toHaveBeenCalled()
+  })
+
   it('lets the trail fade when the gesture is cancelled or the tool changes', () => {
     const { handler, strokes, ev } = setup()
     handler.onPointerDown!(ev(0, 0))
