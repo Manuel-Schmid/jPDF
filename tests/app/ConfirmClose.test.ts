@@ -2,7 +2,7 @@
 import { fireEvent, render, screen } from '@testing-library/svelte'
 import { tick } from 'svelte'
 import { describe, expect, it } from 'vitest'
-import ConfirmClose, { askToSave } from '../../src/app/ConfirmClose.svelte'
+import ConfirmClose, { askToSave, askToSaveAll } from '../../src/app/ConfirmClose.svelte'
 
 describe('ConfirmClose', () => {
   it('asks to save the named file and resolves with the clicked choice', async () => {
@@ -35,5 +35,20 @@ describe('ConfirmClose', () => {
     expect(screen.getByText('Save changes to b.pdf?')).toBeTruthy()
     await fireEvent.click(screen.getByRole('button', { name: "Don't save" }))
     expect(await second).toBe('discard')
+  })
+
+  it('asks once for several files, listing them, with Save all', async () => {
+    render(ConfirmClose)
+    for (const [label, choice] of [['Save all', 'save'], ["Don't save", 'discard'], ['Cancel', 'cancel']]) {
+      const answer = askToSaveAll(['a.pdf', 'b.pdf', 'Untitled'])
+      await tick()
+      expect(screen.getByText('Save changes to 3 files?')).toBeTruthy()
+      expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['a.pdf', 'b.pdf', 'Untitled'])
+      expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+      await fireEvent.click(screen.getByRole('button', { name: label }))
+      expect(await answer).toBe(choice)
+      await tick()
+      expect(screen.queryByRole('dialog')).toBeNull()
+    }
   })
 })

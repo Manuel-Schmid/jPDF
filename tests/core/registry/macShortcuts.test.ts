@@ -38,6 +38,11 @@ describe('chordFromEvent on macOS', () => {
     expect(chordFromEvent(ev({ metaKey: true, shiftKey: true, altKey: true, key: 'z' }))).toBe('Ctrl+Alt+Shift+Z')
   })
 
+  it('reads a letter typed with ⌥ by its key, not the character ⌥ makes', () => {
+    expect(chordFromEvent(ev({ metaKey: true, altKey: true, key: 'ß', code: 'KeyS' }))).toBe('Ctrl+Alt+S')
+    expect(chordFromEvent(ev({ altKey: true, key: 'Dead', code: 'KeyN' }))).toBe('Alt+N')
+  })
+
   it('writes the physical Control key as Control, after Ctrl, so it matches no ⌘ shortcut', () => {
     expect(chordFromEvent(ev({ ctrlKey: true, key: 's' }))).toBe('Control+S')
     expect(chordFromEvent(ev({ ctrlKey: true, key: 'Tab' }))).toBe('Control+Tab')

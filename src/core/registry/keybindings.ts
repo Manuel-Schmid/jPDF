@@ -11,7 +11,11 @@ import { commands, type CommandRegistry } from './commands'
  */
 export function chordFromEvent(e: KeyboardEvent): string {
   let key = e.key
-  if (key === ' ') key = 'Space'
+  // ⌥ types another character on a Mac (⌘⌥S gives "ß"): a letter shortcut
+  // with ⌥ goes by the key pressed. Not elsewhere: there AltGr (Ctrl+Alt)
+  // types characters such as @ that are not shortcuts.
+  if (isMac && e.altKey && /^Key[A-Z]$/.test(e.code)) key = e.code.slice(3)
+  else if (key === ' ') key = 'Space'
   else if (key === '+') key = 'Plus'
   else if (key.length === 1) key = key.toUpperCase()
 
