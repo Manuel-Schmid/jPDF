@@ -6,6 +6,7 @@ const h = vi.hoisted(() => ({
   askToSaveAll: vi.fn(),
   saveDialog: vi.fn(),
   pathExists: vi.fn(),
+  confirmAction: vi.fn(),
 }))
 vi.mock('../../src/core/ipc/api', async (orig) => ({
   ...(await orig<typeof import('../../src/core/ipc/api')>()),
@@ -14,6 +15,7 @@ vi.mock('../../src/core/ipc/api', async (orig) => ({
 }))
 vi.mock('../../src/app/ConfirmClose.svelte', () => ({ askToSave: h.askToSave, askToSaveAll: h.askToSaveAll }))
 vi.mock('@tauri-apps/plugin-dialog', () => ({ save: h.saveDialog }))
+vi.mock('../../src/ui/ConfirmDialog.svelte', () => ({ confirmAction: h.confirmAction }))
 
 import {
   confirmAndClose,
@@ -113,6 +115,7 @@ beforeEach(() => {
   h.saveDialog.mockReset()
   h.pathExists.mockReset()
   h.pathExists.mockResolvedValue(false)
+  h.confirmAction.mockReset()
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 afterEach(() => {
@@ -594,15 +597,47 @@ describe('saveSessionAs', () => {
     expect(h.savePdf).toHaveBeenCalledWith('C:\\docs\\a.pdf', 'D:\\out\\b.pdf', [], [])
   })
 
-  it('refuses when the appended .pdf name exists (the dialog never confirmed replacing it)', async () => {
+  it('asks before replacing the file the appended .pdf names, and Replace saves there', async () => {
     const s = fakeSession('C:\\docs\\a.pdf')
     h.saveDialog.mockResolvedValue('D:\\out\\b')
     h.pathExists.mockResolvedValue(true)
+    h.confirmAction.mockResolvedValue(true)
+    h.savePdf.mockResolvedValue({ refs: {} })
+    expect(await saveSessionAs(s)).toBe(true)
+    expect(h.confirmAction).toHaveBeenCalledWith('b.pdf already exists. Replace it?', 'Replace')
+    expect(h.savePdf).toHaveBeenCalledWith('C:\\docs\\a.pdf', 'D:\\out\\b.pdf', [], [])
+  })
+
+  it('writes nothing when replacing the appended .pdf name is cancelled', async () => {
+    const s = fakeSession('C:\\docs\\a.pdf')
+    h.saveDialog.mockResolvedValue('D:\\out\\b')
+    h.pathExists.mockResolvedValue(true)
+    h.confirmAction.mockResolvedValue(false)
     expect(await saveSessionAs(s)).toBe(false)
     expect(h.savePdf).not.toHaveBeenCalled()
-    expect(toasts.items).toHaveLength(1)
-    expect(toasts.items[0].kind).toBe('error')
-    expect(toasts.items[0].message).toContain('b.pdf already exists')
+    expect(toasts.items).toHaveLength(0)
+    expect(s.path).toBe('C:\\docs\\a.pdf')
+  })
+
+  it('still refuses the appended .pdf name after Replace when it is open in another tab', async () => {
+    const s = fakeSession('C:\\docs\\a.pdf')
+    const other = fakeSession('D:\\out\\b.pdf')
+    tabs.sessions = [s, other]
+    h.saveDialog.mockResolvedValue('D:\\out\\b')
+    h.pathExists.mockResolvedValue(true)
+    h.confirmAction.mockResolvedValue(true)
+    expect(await saveSessionAs(s)).toBe(false)
+    expect(h.savePdf).not.toHaveBeenCalled()
+    expect(toasts.items.map((t) => t.message)).toEqual(['This file is open in another tab — close it first'])
+  })
+
+  it('does not ask when the appended .pdf name is free', async () => {
+    const s = fakeSession('C:\\docs\\a.pdf')
+    h.saveDialog.mockResolvedValue('D:\\out\\b')
+    h.pathExists.mockResolvedValue(false)
+    h.savePdf.mockResolvedValue({ refs: {} })
+    expect(await saveSessionAs(s)).toBe(true)
+    expect(h.confirmAction).not.toHaveBeenCalled()
   })
 
   it('does not second-guess a .pdf path the dialog returned', async () => {

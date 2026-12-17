@@ -1,7 +1,7 @@
 <script lang="ts">
   import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog'
   import { setDropTarget } from '../app/fileOpening'
-  import { pathExists, readToolbarFile, writeToolbarFile } from '../core/ipc/api'
+  import { readToolbarFile, writeToolbarFile } from '../core/ipc/api'
   import { writeClipboardText } from '../core/ipc/clipboard'
   import { toolRegistry, type ToolRegistry } from '../core/registry/tools'
   import type { PaletteKey, SettingsStore } from '../core/settings/settings.svelte'
@@ -14,6 +14,7 @@
   } from '../core/settings/toolbarCode'
   import { fileNameOf } from '../core/session/session.svelte'
   import { rgbToHex } from './color'
+  import { confirmReplaceAdded } from './confirmReplace'
   import { toasts } from './toasts.svelte'
   import ToolIcons from './ToolIcons.svelte'
   import { onMount, tick } from 'svelte'
@@ -93,10 +94,7 @@
       // The dialog adds the extension on Windows; elsewhere it may not.
       if (toolbarFilePaths([path]).length === 0) {
         path += `.${TOOLBAR_FILE_EXTENSION}`
-        if (await pathExists(path).catch(() => true)) {
-          toasts.show(`${fileNameOf(path)} already exists. Choose it in the dialog to replace it.`, 'error')
-          return
-        }
+        if (!(await confirmReplaceAdded(path))) return
       }
       await writeToolbarFile(path, await currentCode())
       toasts.show(`Toolbar saved to ${fileNameOf(path)}`)
