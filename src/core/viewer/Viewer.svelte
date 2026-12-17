@@ -279,6 +279,16 @@
     }
   }
 
+  // The mouse's side buttons (back 3, forward 4) go back and forward through
+  // jumps, in any tool; the WebView's own navigation is cancelled in browserGuard.
+  function onSideButtonDown(e: PointerEvent) {
+    if (e.button !== 3 && e.button !== 4) return
+    e.preventDefault()
+    e.stopPropagation()
+    if (e.button === 3) session.goBack()
+    else session.goForward()
+  }
+
   // WebView2 starts autoscroll on a middle-button mousedown.
   function onPanMouseDown(e: MouseEvent) {
     if (e.button === 1) e.preventDefault()
@@ -515,6 +525,7 @@
     el.addEventListener('touchcancel', onTouchEnd)
     el.addEventListener('contextmenu', onTouchMenu, true)
     el.addEventListener('pointerdown', onPanDown, { capture: true })
+    el.addEventListener('pointerdown', onSideButtonDown, { capture: true })
     el.addEventListener('pointermove', onPanMove, { capture: true })
     el.addEventListener('pointerup', endPan, { capture: true })
     el.addEventListener('pointercancel', endPan, { capture: true })
@@ -530,6 +541,7 @@
     window.addEventListener('blur', clearSpace)
     return () => {
       el.removeEventListener('pointerdown', onPanDown, { capture: true })
+      el.removeEventListener('pointerdown', onSideButtonDown, { capture: true })
       el.removeEventListener('pointermove', onPanMove, { capture: true })
       el.removeEventListener('pointerup', endPan, { capture: true })
       el.removeEventListener('pointercancel', endPan, { capture: true })

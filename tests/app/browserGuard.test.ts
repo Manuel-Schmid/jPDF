@@ -98,4 +98,19 @@ describe('guardBrowserBehavior', () => {
     expect(fire(add('div'), 'contextmenu').defaultPrevented).toBe(false)
     expect(key(add('div'), { key: 'F5' }).defaultPrevented).toBe(false)
   })
+
+  it("cancels the mouse side buttons' back / forward navigation, not other buttons", () => {
+    dispose = guardBrowserBehavior(window)
+    const el = add('div')
+    for (const type of ['mousedown', 'mouseup', 'auxclick']) {
+      for (const button of [3, 4]) {
+        const e = new MouseEvent(type, { bubbles: true, cancelable: true, button })
+        el.dispatchEvent(e)
+        expect(e.defaultPrevented, `${type} ${button}`).toBe(true)
+      }
+      const middle = new MouseEvent(type, { bubbles: true, cancelable: true, button: 1 })
+      el.dispatchEvent(middle)
+      expect(middle.defaultPrevented).toBe(false)
+    }
+  })
 })

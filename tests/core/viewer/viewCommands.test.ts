@@ -74,4 +74,16 @@ describe('view commands', () => {
     s.toolState.textEdit = null
     expect(cmds.canExecute('view.previousPage')).toBe(true)
   })
+
+  it('Alt+Left / Alt+Right go back and forward without a selection', () => {
+    const s = { goBack: vi.fn(), goForward: vi.fn(), toolState: { selection: [] as string[], textEdit: null as unknown } }
+    const { kb, cmds } = setup(s as unknown as Partial<DocumentSession>)
+    expect(kb.handle(new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true }))).toBe(true)
+    expect(s.goBack).toHaveBeenCalledOnce()
+    expect(kb.handle(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true }))).toBe(true)
+    expect(s.goForward).toHaveBeenCalledOnce()
+    s.toolState.selection = ['a']
+    expect(cmds.canExecute('view.back')).toBe(false)
+    expect(cmds.canExecute('view.forward')).toBe(false)
+  })
 })

@@ -24,6 +24,7 @@ import { identityPages, isIdentity, pagePlan, pageSizesOf, type PageEntry, type 
 import { AnnotationStore } from './store.svelte'
 import { SessionToolState } from './toolState.svelte'
 import type { DocumentView } from '../settings/viewMemory'
+import { JumpHistory, samePlace, type ViewPlace } from './jumpHistory'
 
 export interface ViewAnchor {
   /** Resolves when the viewport size next changes. */
@@ -223,6 +224,8 @@ export class DocumentSession {
    * `ms`. null: the flip jumps.
    */
   flipAnimation: FlipAnimation | null = $state.raw(null)
+  /** Back / forward through jumps (see jump, goBack); per tab, never saved. */
+  readonly jumps = new JumpHistory()
   private disposed = false
   private viewportWaiters: (() => void)[] = []
   readonly store = new AnnotationStore()
@@ -639,7 +642,8 @@ export class DocumentSession {
    * it and its explanation field fit whole and centres them (see
    * fitPageScale). When the current page is not fully visible yet, the first
    * flip fits it instead of moving on. Nothing happens past the first or last
-   * page. The new zoom and scroll position apply at once, so only the target
+   * page. Not a jump: the history (see jump) keeps no flips. The new zoom and
+   * scroll position apply at once, so only the target
    * page is rendered, at its final zoom; flipAnimation lets the Viewer ease
    * the view there (FLIP_ANIMATION_MS), unless the flip follows the last one
    * within FLIP_REPEAT_MS (a held key): it then jumps. `now` is for tests.
@@ -676,6 +680,11 @@ export class DocumentSession {
    * the page's top edge (a link destination).
    */
   goToPage(page: number, offset = 0): void {
+    this.jump(() => this.scrollToPage(page, offset))
+  }
+
+  /** goToPage without recording a jump: the status bar's previous / next page buttons, a page flip like the arrows. */
+  scrollToPage(page: number, offset = 0): void {
     const n = this.pageSizes.length
     if (n === 0) return
     const p = Math.min(n, Math.max(1, Math.round(page)))
@@ -685,6 +694,59 @@ export class DocumentSession {
     this.scrollTop = top
     this.currentPage = p
     this.pinnedTop = top
+  }
+
+  /** Where the view is now, for the jump history; null before initView. */
+  private place(): ViewPlace | null {
+    const view = this.currentView()
+    return view && { ...view, left: this.scrollLeft }
+  }
+
+  /**
+   * Runs `move` (a jump: a link, a contents entry, a bookmark, a search hit,
+   * the page field, a thumbnail) and records the place it left in the jump history, unless it stayed
+   * where it was. Ordinary scrolling, zooming and page flips are not jumps.
+   */
+  jump(move: () => void): void {
+    const from = this.place()
+    move()
+    const to = this.place()
+    if (from && to && !samePlace(from, to)) this.jumps.record(from)
+  }
+
+  /** Back to where the last jump left from (Alt+←, the mouse's back button); false if there is nowhere to go. */
+  goBack(): boolean {
+    const here = this.place()
+    const to = here && this.jumps.back(here)
+    if (!to) return false
+    this.showPlace(to)
+    return true
+  }
+
+  /** Forward again to the place Back left; false if there is nowhere to go. */
+  goForward(): boolean {
+    const here = this.place()
+    const to = here && this.jumps.forward(here)
+    if (!to) return false
+    this.showPlace(to)
+    return true
+  }
+
+  /** Puts the view at `place` (its zoom too), clamped to the document as it is now. */
+  private showPlace(place: ViewPlace): void {
+    const n = this.pageSizes.length
+    if (n === 0) return
+    this.scale = clampScale(place.scale)
+    const p = Math.min(Math.max(1, place.page), n) - 1
+    const l = this.layout
+    const maxTop = Math.max(0, l.totalHeight - this.viewportH)
+    const top = Math.min(maxTop, Math.max(0, l.tops[p] + place.offset * this.pageSizes[p].height * this.scale))
+    this.scrollTop = top
+    this.scrollLeft = Math.max(0, place.left)
+    this.currentPage = p + 1
+    this.pinnedTop = top
+    this.flipped = null
+    this.flipAnimation = null
   }
 
   /** /Rotate of 0-based page `i` of the shown list (its file rotation plus any page rotation). */

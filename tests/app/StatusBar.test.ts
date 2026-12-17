@@ -17,6 +17,7 @@ function fakeSession(over: Partial<DocumentSession> = {}) {
     pageSizes: Array.from({ length: 10 }, () => ({ width: 600, height: 800 })),
     history: { canUndo: false, canRedo: false },
     goToPage: vi.fn(),
+    scrollToPage: vi.fn(),
     zoomTo: vi.fn(),
     id: 'session-1',
     explanations: [],
@@ -99,13 +100,14 @@ describe('StatusBar', () => {
     expect(getByText('/ 10')).toBeTruthy()
   })
 
-  it('prev/next go to the neighbouring pages', async () => {
+  it('prev/next go to the neighbouring pages, as page flips (not jumps for Back)', async () => {
     const s = fakeSession()
     const { getByRole } = render(StatusBar, { props: { session: s } })
     await fireEvent.click(getByRole('button', { name: 'Next page' }))
-    expect(s.goToPage).toHaveBeenLastCalledWith(3)
+    expect(s.scrollToPage).toHaveBeenLastCalledWith(3)
     await fireEvent.click(getByRole('button', { name: 'Previous page' }))
-    expect(s.goToPage).toHaveBeenLastCalledWith(1)
+    expect(s.scrollToPage).toHaveBeenLastCalledWith(1)
+    expect(s.goToPage).not.toHaveBeenCalled()
   })
 
   it('page input jumps on Enter', async () => {

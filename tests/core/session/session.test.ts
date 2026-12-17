@@ -275,6 +275,68 @@ describe('DocumentSession view state', () => {
   })
 })
 
+describe('DocumentSession jump history', () => {
+  beforeEach(() => {
+    s.initView()
+  })
+
+  it('Back returns to the exact place before goToPage (zoom and horizontal scroll included), Forward to the target', () => {
+    s.zoomTo(2)
+    s.setScroll(1000, 40)
+    const before = s.currentView()
+    s.goToPage(3, 50)
+    const target = { view: s.currentView(), top: s.scrollTop }
+    s.zoomTo(1)
+    expect(s.goBack()).toBe(true)
+    expect(s.currentView()).toEqual(before)
+    expect([s.scrollTop, s.scrollLeft]).toEqual([1000, 40])
+    expect(s.goForward()).toBe(true)
+    expect(s.scale).toBe(1)
+    expect(s.currentPage).toBe(3)
+    expect(s.goForward()).toBe(false)
+    expect(s.goBack()).toBe(true)
+    expect(s.goBack()).toBe(false)
+    expect(s.goForward()).toBe(true)
+    expect(s.currentView()?.page).toBe(target.view?.page)
+  })
+
+  it('a new jump after going back clears Forward', () => {
+    s.goToPage(3)
+    s.goBack()
+    s.goToPage(2)
+    expect(s.goForward()).toBe(false)
+    expect(s.goBack()).toBe(true)
+    expect(s.currentPage).toBe(1)
+  })
+
+  it('records nothing for ordinary scrolling, zooming, a jump that stays put or page flips', () => {
+    s.goToPage(1) // already there (initView left the top of the document)
+    s.setScroll(700, 0)
+    s.zoomTo(1.5)
+    s.flipPage(1, 10_000)
+    s.flipPage(1, 20_000)
+    s.scrollToPage(4)
+    expect(s.goBack()).toBe(false)
+  })
+
+  it('Back after page flips returns to before the last jump, not the last flip', () => {
+    const start = s.currentView()
+    s.goToPage(2)
+    s.flipPage(1, 10_000)
+    s.flipPage(1, 20_000)
+    s.goBack()
+    expect(s.currentView()).toEqual(start)
+  })
+
+  it('a remembered place past the last page goes to the last page (pages deleted since)', () => {
+    s.goToPage(4)
+    s.goToPage(1)
+    s.deletePage(3)
+    expect(s.goBack()).toBe(true)
+    expect(s.currentPage).toBe(3)
+  })
+})
+
 describe('DocumentSession lazy page sizes', () => {
   const mixed = [
     { width: 600, height: 800 },
