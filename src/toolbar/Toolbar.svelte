@@ -8,7 +8,7 @@
   import Plus from '@lucide/svelte/icons/plus'
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal'
   import { actionIcons } from '../ui/actionIcons'
-  import { isTouchMenu } from '../ui/longPress'
+  import { isHoldMenu } from '../ui/longPress'
   import { toolRegistry, type ToolDefinition, type ToolRegistry } from '../core/registry/tools'
   import { SELECT_TOOL, settings, type SettingsStore } from '../core/settings/settings.svelte'
   import ContextMenu, { type MenuItem } from '../ui/ContextMenu.svelte'
@@ -64,9 +64,9 @@
     startY: number
     active: boolean
     /**
-     * A finger press (see onPointerMove): it reorders only once held
-     * (`held`, its long-press fired); before that, moving it scrolls the
-     * strip (`pan`: the last pointer position it scrolled from).
+     * A finger or pen-tip press (see onPointerMove): it reorders only once
+     * held (`held`, its long-press fired); before that, moving it scrolls
+     * the strip (`pan`: the last pointer position it scrolled from).
      */
     touch: boolean
     held: boolean
@@ -128,8 +128,8 @@
 
   function onContextMenu(id: string, e: MouseEvent) {
     e.preventDefault()
-    // A finger long-press on the pressed button: from now on its drag reorders.
-    if (drag?.id === id && drag.touch && !drag.pan && isTouchMenu(e)) drag.held = true
+    // A finger or pen long-press on the pressed button: from now on its drag reorders.
+    if (drag?.id === id && drag.touch && !drag.pan && isHoldMenu(e)) drag.held = true
     flyout = null
     const def = visible.find((v) => v.instance.instanceId === id)?.def
     const anchor = e.currentTarget as HTMLElement
@@ -160,7 +160,8 @@
     suppressClick = false
     // A right-click (also a Mac Ctrl-click) opens the button's menu instead.
     if (!isPrimaryPress(e)) return
-    const touch = e.pointerType === 'touch'
+    // The pen tip scrolls and long-presses like a finger (it has no hover-drag to reorder with).
+    const touch = e.pointerType === 'touch' || e.pointerType === 'pen'
     drag = {
       id,
       pointerId: e.pointerId,
@@ -181,7 +182,7 @@
   }
 
   /**
-   * A finger swipe scrolls the strip along its axis, as the buttons take
+   * A finger or pen swipe scrolls the strip along its axis, as the buttons take
    * touch input themselves (`touch-action: none`, for the reorder drag).
    */
   function panBy(e: PointerEvent, pan: { x: number; y: number }) {
@@ -196,7 +197,7 @@
     if (drag.pan) return panBy(e, drag.pan)
     if (!drag.active) {
       if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) <= DRAG_THRESHOLD) return
-      // A finger that moves before its long-press scrolls; it never reorders.
+      // A finger or pen that moves before its long-press scrolls; it never reorders.
       if (drag.touch && !drag.held) {
         drag.pan = { x: drag.startX, y: drag.startY }
         return panBy(e, drag.pan)
@@ -326,7 +327,8 @@
   aria-label="Tools"
   data-position={position}
 >
-  <div class="list" bind:this={list}>
+  <!-- data-pen-long-press: a held pen tip opens a button's menu (see trackLongPress). -->
+  <div class="list" bind:this={list} data-pen-long-press>
     {#each visible as { instance, def }, i (instance.instanceId)}
       <ToolButton
         {def}
