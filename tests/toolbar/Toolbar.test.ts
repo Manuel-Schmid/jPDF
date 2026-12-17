@@ -581,6 +581,40 @@ describe('Toolbar: finger input', () => {
     expect(r.store.data.toolbar.map((i) => i.instanceId)).toEqual(['a', 'b', 'c'])
   })
 
+  it('the pen tip, like a finger: a quick drag scrolls, a long-press opens the menu and then reorders', async () => {
+    const r = three()
+    const buttons = toolButtons(r)
+    layOut(buttons)
+    const list = r.container.querySelector<HTMLElement>('.list')!
+    const pen = (over: Record<string, unknown>) => finger({ pointerType: 'pen', pointerId: 5, ...over })
+    await fireEvent.pointerDown(buttons[1], pen({ clientX: 20, clientY: 80 }))
+    await fireEvent.pointerMove(buttons[1], pen({ clientX: 20, clientY: 60 }))
+    expect(list.scrollTop).toBe(20)
+    expect(shifts(buttons)).toEqual([0, 0, 0])
+    await fireEvent.pointerUp(buttons[1], pen({ clientX: 20, clientY: 60 }))
+    expect(r.store.data.toolbar.map((i) => i.instanceId)).toEqual(['a', 'b', 'c'])
+
+    await fireEvent.pointerDown(buttons[0], pen({ clientX: 20, clientY: 20 }))
+    vi.advanceTimersByTime(LONG_PRESS_MS)
+    await tick()
+    expect(r.getByRole('menu')).toBeTruthy()
+    await fireEvent.pointerMove(buttons[0], pen({ clientX: 20, clientY: 130 }))
+    expect(shifts(buttons)).toEqual([96, -48, -48])
+    await fireEvent.pointerUp(buttons[0], pen({ clientX: 20, clientY: 130 }))
+    await tick()
+    expect(r.store.data.toolbar.map((i) => i.instanceId)).toEqual(['b', 'c', 'a'])
+  })
+
+  it('a pen tap still activates the tool', async () => {
+    const r = three()
+    const buttons = toolButtons(r)
+    const pen = finger({ pointerType: 'pen', clientX: 20, clientY: 116 })
+    await fireEvent.pointerDown(buttons[2], pen)
+    await fireEvent.pointerUp(buttons[2], pen)
+    await fireEvent.click(buttons[2])
+    expect(r.store.data.activeInstanceId).toBe('c')
+  })
+
   it('a finger tap still activates the tool', async () => {
     const r = three()
     const buttons = toolButtons(r)
