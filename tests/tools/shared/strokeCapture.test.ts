@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { keepCorners } from '../../../src/core/geometry/stroke'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPenHandler, type PenSettings } from '../../../src/tools/pen'
 import { createFreehandHandler } from '../../../src/tools/marker/freehand'
@@ -130,7 +131,8 @@ describe('hold to straighten', () => {
     handler.onPointerMove!(ev([20, 0]))
     vi.advanceTimersByTime(HOLD_MS * 2)
     handler.onPointerUp!(ev([20, 0]))
-    expect(committed()[0].strokes).toEqual([[[0, 0], [10, 10], [20, 0]]])
+    // Freehand, with a point close by on each leg of the corner (keepCorners).
+    expect(committed()[0].strokes).toEqual([keepCorners([[0, 0], [10, 10], [20, 0]], 0.35).points])
   })
 
   it('reads the setting when the hold completes, and treats an absent one as on', () => {
@@ -237,6 +239,24 @@ describe('smoothing', () => {
     handler.onPointerUp!(ev(steps.at(-1)!))
     return committed()[0].strokes[0]
   }
+
+  it('a fast V, recorded with few points, is saved so the drawn line reaches its tip', () => {
+    for (const pen of [{}, { pointerType: 'pen', pressure: 0.5 }]) {
+      const { handler, committed } = setup({ holdStraight: false })
+      const v: Point[] = [[0, 0], [4, 8], [8, 16], [12, 24], [16, 16], [20, 8], [24, 0]]
+      handler.onPointerDown!(ev(v[0], 1, pen))
+      for (const p of v.slice(1)) handler.onPointerMove!(ev(p, 1, pen))
+      handler.onPointerUp!(ev(v.at(-1)!, 1, { ...pen, pressure: 0 }))
+      const [a] = committed()
+      const pts = a.strokes[0]
+      if (a.pressure) expect(a.pressure[0]).toHaveLength(pts.length)
+      // The middle of the quadratic smoothPath draws through the tip.
+      const i = pts.findIndex(([, y]) => y === Math.max(...pts.map((q) => q[1])))
+      const drawn = (pts[i - 1][1] + 2 * pts[i][1] + pts[i + 1][1]) / 8 + pts[i][1] / 2
+      expect(pts[i][1]).toBeGreaterThan(23)
+      expect(pts[i][1] - drawn).toBeLessThan(0.35)
+    }
+  })
 
   describe('Settings → Pen smoothing', () => {
     afterEach(() => {

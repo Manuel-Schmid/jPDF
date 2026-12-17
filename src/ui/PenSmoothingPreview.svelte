@@ -54,15 +54,15 @@
 
 <script lang="ts">
   import { createStrokeSmoother, smoothingProfile, type PenSmoothing } from '../core/geometry/smoothing'
-  import { simplify, smoothPath } from '../core/geometry/stroke'
+  import { keepCorners, simplify, smoothPath } from '../core/geometry/stroke'
 
   let { level }: { level: PenSmoothing } = $props()
 
-  // As the pen tool saves a stroke drawn at 100 %: smoothed (or not), then simplified.
+  // As the pen tool saves a stroke drawn at 100 %: smoothed (or not), simplified, corners kept.
   const d = $derived.by(() => {
     const profile = smoothingProfile(level)
     const pts = profile ? createStrokeSmoother(RAW, 1, profile).read().points : RAW
-    return smoothPath(simplify(pts, 0.35), (p) => p)
+    return smoothPath(keepCorners(simplify(pts, 0.35), 0.35).points, (p) => p)
   })
 </script>
 

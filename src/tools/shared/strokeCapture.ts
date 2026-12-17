@@ -1,7 +1,7 @@
 import type { Command } from '../../core/session/history.svelte'
 import type { InkAnnotation, Point } from '../../core/session/model'
 import { addAnnotations, compositeCommand } from '../../core/session/commands'
-import { simplify } from '../../core/geometry/stroke'
+import { keepCorners, simplify } from '../../core/geometry/stroke'
 import {
   createStrokeSmoother,
   type SmoothedStroke,
@@ -201,19 +201,27 @@ export function createStrokeCapture({
   /**
    * Dedupe, smoothing (if asked for) and simplification of one recorded stroke
    * (`scale` converts PDF units to screen px). With pressure, over position and
-   * width, keeping the pressure of each kept point.
+   * width, keeping the pressure of each kept point. Sharp corners then get a
+   * point close by on each leg, so the saved line still reaches them.
    */
   function finish(raw: Point[], pressure: number[] | null, scale: number): Finished {
     const { points: pts, indices } = profile ? smoothed(raw) : deduped(raw, 0.5 / scale)
-    if (!pressure || !setWidth) return { pts: simplify(pts, 0.35 / scale), pressure: null }
+    const tolerance = 0.35 / scale
+    if (!pressure || !setWidth)
+      return { pts: keepCorners(simplify(pts, tolerance), tolerance).points, pressure: null }
     const even = smoothPressure(pressure)
     const width = setWidth()
     const simple = simplifyWithWidths(
       pts,
       indices.map((i) => pressureWidth(width, even[i])),
-      0.35 / scale,
+      tolerance,
     )
-    return { pts: simple.map((k) => pts[k]), pressure: simple.map((k) => even[indices[k]]) }
+    const kept = keepCorners(
+      simple.map((k) => pts[k]),
+      tolerance,
+      simple.map((k) => even[indices[k]]),
+    )
+    return { pts: kept.points, pressure: kept.values }
   }
 
   return {
