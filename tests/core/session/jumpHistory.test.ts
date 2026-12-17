@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { JUMP_HISTORY_LIMIT, JumpHistory, type ViewPlace } from '../../../src/core/session/jumpHistory'
+import {
+  JUMP_HISTORY_LIMIT,
+  JumpHistory,
+  type ViewPlace,
+} from '../../../src/core/session/jumpHistory'
 
-const at = (page: number, offset = 0, scale = 1, left = 0): ViewPlace => ({ page, offset, scale, left })
+const at = (page: number, offset = 0, scale = 1, left = 0): ViewPlace => ({
+  page,
+  offset,
+  scale,
+  left,
+})
 
 describe('JumpHistory', () => {
   it('goes back to recorded places and forward again', () => {
