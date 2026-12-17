@@ -337,6 +337,47 @@ describe('ToolRouter', () => {
     expect(router.penEraser).toBeNull()
   })
 
+  it('drops the pen buttons while an ephemeral tool (laser) is active, and gives it the session laser layer', () => {
+    const s = fakeSetup([
+      { instanceId: 'p1', type: 'pen', settings: { width: 2 } },
+      { instanceId: 'l1', type: 'hand', settings: {} },
+    ])
+    let laserCtx: ToolContext | null = null
+    s.registry.get('hand').createHandler = (ctx) => {
+      laserCtx = ctx
+      return { ephemeral: true }
+    }
+    const active = new ActiveTool(s.store, s.registry)
+    const session = fakeSession('s1')
+    const router = new ToolRouter(
+      () => active.current,
+      () => session,
+      { create: () => ({}), enabledFor: () => false },
+      undefined,
+      () => ({}),
+    )
+    router.sync()
+    expect(router.penEraser).not.toBeNull()
+    expect(router.penLasso).not.toBeNull()
+
+    s.store.setActive('l1')
+    router.sync()
+    expect(router.penEraser).toBeNull()
+    expect(router.penLasso).toBeNull()
+
+    // The layer is looked up when a stroke starts: none mounted yet, then the viewer's.
+    expect(laserCtx!.trail!.start([1, 2], [1, 0, 0])).toBeNull()
+    const stroke = { extend: vi.fn(), end: vi.fn() }
+    const start = vi.fn(() => stroke)
+    router.stateOf(session).trail = { start }
+    expect(laserCtx!.trail!.start([1, 2], [1, 0, 0])).toBe(stroke)
+    expect(start).toHaveBeenCalledWith([1, 2], [1, 0, 0])
+
+    s.store.setActive('p1')
+    router.sync()
+    expect(router.penEraser).not.toBeNull()
+  })
+
   it('hands over after each command of the active tool, but not for the eraser or a deactivated handler', () => {
     const s = fakeSetup([
       { instanceId: 'p1', type: 'pen', settings: { width: 2 } },

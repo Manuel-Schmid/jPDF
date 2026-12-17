@@ -703,7 +703,8 @@
     }
     if (!annotationView.hidden || ignoreTouch(e)) return
     // An unmark (pen button on text) changes marks too: shown first, like an erase.
-    const handler = unmarksText(kind) ? (eraser ?? tool) : kind ? handlerFor(kind) : isPrimaryPress(e) ? tool : null
+    // A tool that changes nothing (laser pointer) points at the clean page.
+    const handler = unmarksText(kind) ? (eraser ?? tool) : kind ? handlerFor(kind) : isPrimaryPress(e) && !tool?.ephemeral ? tool : null
     if (handler) annotationView.show()
   }
 

@@ -10,6 +10,8 @@
   import { clampScale, contentWidth, pageLeft, PAGE_GAP, visibleRange } from './layout'
   import Overlay, { cancelTouchGestures, penNear, touchMovesSelection, trackPen } from './Overlay.svelte'
   import PageView from './PageView.svelte'
+  import LaserTrail from './LaserTrail.svelte'
+  import { trackBackgroundPresses } from './backgroundPress'
   import type { SearchView } from './search'
   import SearchHighlights from './SearchHighlights.svelte'
   import { blurAfterPointerClick, isSpacePanBlocked } from './spacePan'
@@ -95,6 +97,15 @@
   const WHEEL_COMMIT_MS = 150
 
   let el: HTMLDivElement
+  /** The box the pages are laid out in; with `el` and `pagesEl`, the background beside the pages. */
+  let contentEl: HTMLDivElement
+
+  // A tool that also works beside the pages (laser pointer) gets presses on the background.
+  $effect(() => {
+    const gesture = tool?.background
+    if (!gesture) return
+    return trackBackgroundPresses(el, () => [el, contentEl, pagesEl], gesture)
+  })
 
   // Live Ctrl + mouse wheel / pinch preview: the committed layout is CSS-scaled by
   // preview.scale / session.scale around `origin` (content coordinates) until
@@ -575,11 +586,11 @@
   class="viewer"
   class:covered-right={covered === 'right'}
   class:covered-bottom={covered === 'bottom'}
-  style:cursor={panning ? 'grabbing' : spaceHeld ? 'grab' : undefined}
+  style:cursor={panning ? 'grabbing' : spaceHeld ? 'grab' : tool?.background ? cursor : undefined}
   bind:this={el}
   onscroll={onScroll}
 >
-  <div class="content" style:--w="{width}px" style:--h="{layout.totalHeight}px">
+  <div class="content" bind:this={contentEl} style:--w="{width}px" style:--h="{layout.totalHeight}px">
     <div
       class="pages"
       bind:this={pagesEl}
@@ -660,6 +671,9 @@
           />
         {/if}
       {/each}
+      {#if tool?.ephemeral}
+        <LaserTrail tools={session.toolState} scale={session.scale} />
+      {/if}
     </div>
   </div>
 </div>

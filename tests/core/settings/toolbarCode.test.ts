@@ -5,6 +5,7 @@ import { TOOL_PRESETS } from '../../../src/core/settings/toolPresets'
 import { MAX_CODE_LENGTH, MAX_JSON_BYTES, decodeToolbarCode, encodeToolbarCode } from '../../../src/core/settings/toolbarCode'
 import type { RGB } from '../../../src/core/session/model'
 import { eraserTool } from '../../../src/tools/eraser'
+import { laserTool } from '../../../src/tools/laser'
 import { lassoTool } from '../../../src/tools/lasso'
 import { markerTool } from '../../../src/tools/marker'
 import { penTool } from '../../../src/tools/pen'
@@ -14,7 +15,7 @@ import { textTool } from '../../../src/tools/text'
 import { strikeoutTool, underlineTool } from '../../../src/tools/textline'
 
 const ALL_TOOLS = [
-  selectTool, lassoTool, penTool, eraserTool, markerTool, underlineTool, strikeoutTool, textTool, shapeTool,
+  selectTool, lassoTool, penTool, eraserTool, markerTool, underlineTool, strikeoutTool, textTool, shapeTool, laserTool,
 ] as ToolDefinition[]
 
 function registry() {
@@ -45,6 +46,18 @@ describe('toolbar codes', () => {
     const code = await encodeToolbarCode(p.toolbar)
     expect(code).toMatch(/^jpdf1:[A-Za-z0-9_-]+$/)
     expect(await decode(code)).toEqual(p.toolbar)
+  })
+
+  it('roundtrips laser pointers with their own colours and trail setting', async () => {
+    const custom: RGB = [0.3, 0.7, 0.9]
+    const toolbar = [
+      { type: 'select', settings: {} },
+      { type: 'lasso', settings: {} },
+      { type: 'eraser', settings: eraserTool.defaultSettings },
+      { type: 'laser', settings: { color: [1, 0.13, 0.13], trail: true } },
+      { type: 'laser', settings: { color: custom, trail: false } },
+    ]
+    expect(await decode(await encodeToolbarCode(toolbar))).toEqual(toolbar)
   })
 
   it('leaves out instance ids', async () => {
@@ -84,8 +97,8 @@ describe('toolbar codes', () => {
   })
 
   it('drops unknown tools, and rejects a code with no known tool', async () => {
-    expect(await fromTools([{ type: 'laser', settings: {} }, 'pen', null, { settings: {} }])).toBeNull()
-    expect(types(await fromTools([{ type: 'laser', settings: {} }, { type: 'pen', settings: {} }]))).toEqual([
+    expect(await fromTools([{ type: 'spotlight', settings: {} }, 'pen', null, { settings: {} }])).toBeNull()
+    expect(types(await fromTools([{ type: 'spotlight', settings: {} }, { type: 'pen', settings: {} }]))).toEqual([
       'select', 'lasso', 'eraser', 'pen',
     ])
   })

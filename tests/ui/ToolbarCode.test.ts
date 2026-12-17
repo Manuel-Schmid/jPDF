@@ -7,6 +7,7 @@ import { SettingsStore } from '../../src/core/settings/settings.svelte'
 import { TOOL_PRESETS } from '../../src/core/settings/toolPresets'
 import { decodeToolbarCode, encodeToolbarCode } from '../../src/core/settings/toolbarCode'
 import { eraserTool } from '../../src/tools/eraser'
+import { laserTool } from '../../src/tools/laser'
 import { lassoTool } from '../../src/tools/lasso'
 import { markerTool } from '../../src/tools/marker'
 import { penTool } from '../../src/tools/pen'
@@ -63,7 +64,7 @@ vi.mock('../../src/app/fileOpening', () => ({
 }))
 
 const ALL_TOOLS = [
-  selectTool, lassoTool, penTool, eraserTool, markerTool, underlineTool, strikeoutTool, textTool, shapeTool,
+  selectTool, lassoTool, penTool, eraserTool, markerTool, underlineTool, strikeoutTool, textTool, shapeTool, laserTool,
 ] as ToolDefinition[]
 
 function registry() {
@@ -82,7 +83,7 @@ function setup() {
 const box = () => screen.getByRole('textbox', { name: 'Paste a toolbar code' })
 const paste = (text: string) => fireEvent.input(box(), { target: { value: text } })
 const types = (toolbar: { type: string }[]) => toolbar.map((t) => t.type)
-const sketching = TOOL_PRESETS.find((p) => p.id === 'sketching')!
+const presenting = TOOL_PRESETS.find((p) => p.id === 'presenting')!
 
 beforeEach(() => {
   clipboard.writeClipboardText.mockClear()
@@ -119,9 +120,9 @@ describe('ToolbarCode', () => {
 
   it('previews the tools in a pasted code', async () => {
     setup()
-    await paste(await encodeToolbarCode(sketching.toolbar))
+    await paste(await encodeToolbarCode(presenting.toolbar))
     const preview = await screen.findByRole('list', { name: 'Toolbar in the code' })
-    expect(within(preview).getAllByRole('listitem')).toHaveLength(sketching.toolbar.length)
+    expect(within(preview).getAllByRole('listitem')).toHaveLength(presenting.toolbar.length)
     expect(within(preview).getAllByRole('listitem')[0].getAttribute('aria-label')).toBe('Select')
     expect(screen.getByRole('button', { name: 'Replace my toolbar' })).toBeTruthy()
   })
@@ -133,7 +134,7 @@ describe('ToolbarCode', () => {
     Object.defineProperty(panel, 'scrollHeight', { value: 1135 })
     const scroll = vi.fn()
     panel.scrollTo = scroll
-    const code = await encodeToolbarCode(sketching.toolbar)
+    const code = await encodeToolbarCode(presenting.toolbar)
     await paste(code)
     await screen.findByRole('button', { name: 'Replace my toolbar' })
     await waitFor(() => expect(scroll).toHaveBeenCalledOnce())
@@ -162,9 +163,9 @@ describe('ToolbarCode', () => {
   it('replaces the toolbar, with an undo', async () => {
     const { store } = setup()
     const before = types(store.data.toolbar)
-    await paste(await encodeToolbarCode(sketching.toolbar))
+    await paste(await encodeToolbarCode(presenting.toolbar))
     await fireEvent.click(await screen.findByRole('button', { name: 'Replace my toolbar' }))
-    expect(types(store.data.toolbar)).toEqual(types(sketching.toolbar))
+    expect(types(store.data.toolbar)).toEqual(types(presenting.toolbar))
     expect((box() as HTMLTextAreaElement).value).toBe('')
     expect(screen.queryByRole('list', { name: 'Toolbar in the code' })).toBeNull()
     const toast = toasts.items.at(-1)!
@@ -176,7 +177,7 @@ describe('ToolbarCode', () => {
   it('cancel clears the box and leaves the toolbar alone', async () => {
     const { store } = setup()
     const before = types(store.data.toolbar)
-    await paste(await encodeToolbarCode(sketching.toolbar))
+    await paste(await encodeToolbarCode(presenting.toolbar))
     await fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
     expect((box() as HTMLTextAreaElement).value).toBe('')
     expect(screen.queryByRole('list', { name: 'Toolbar in the code' })).toBeNull()
@@ -185,7 +186,7 @@ describe('ToolbarCode', () => {
 
   it('shows the result of the latest text only', async () => {
     setup()
-    const code = await encodeToolbarCode(sketching.toolbar)
+    const code = await encodeToolbarCode(presenting.toolbar)
     paste(code)
     await paste('hello')
     expect(await screen.findByText('This isn’t a toolbar code')).toBeTruthy()
@@ -226,7 +227,7 @@ describe('ToolbarCode', () => {
     it('are previewed, and replaced and restored with the toolbar', async () => {
       const { store } = setup()
       const before = palettesOf(store)
-      await paste(await encodeToolbarCode(sketching.toolbar, palettes))
+      await paste(await encodeToolbarCode(presenting.toolbar, palettes))
       const pen = await screen.findByRole('list', { name: 'Pen colours in the code' })
       expect(within(pen).getAllByRole('listitem').map((i) => i.getAttribute('aria-label'))).toEqual(Array(6).fill('#ff0000'))
       expect(screen.getByRole('list', { name: 'Marker colours in the code' })).toBeTruthy()
@@ -244,7 +245,7 @@ describe('ToolbarCode', () => {
       const { store } = setup()
       store.setPaletteColor('penPalette', 2, [0.2, 0.4, 0.6])
       const before = palettesOf(store)
-      await paste(await encodeToolbarCode(sketching.toolbar))
+      await paste(await encodeToolbarCode(presenting.toolbar))
       await fireEvent.click(await screen.findByRole('button', { name: 'Replace my toolbar' }))
       expect(palettesOf(store)).toEqual(before)
       store.setPaletteColor('penPalette', 2, [0, 0, 0])
@@ -310,13 +311,13 @@ describe('ToolbarCode', () => {
     it('previews an opened file like a pasted code, and replaces the toolbar on request', async () => {
       const { store } = setup()
       h.picked = 'C:/sketching.jpdftoolbar'
-      h.files.set(h.picked, (await encodeToolbarCode(sketching.toolbar)) + '\n')
+      h.files.set(h.picked, (await encodeToolbarCode(presenting.toolbar)) + '\n')
       await fireEvent.click(screen.getByRole('button', { name: 'Open file…' }))
       const preview = await screen.findByRole('list', { name: 'Toolbar in the code' })
-      expect(within(preview).getAllByRole('listitem')).toHaveLength(sketching.toolbar.length)
+      expect(within(preview).getAllByRole('listitem')).toHaveLength(presenting.toolbar.length)
       expect((box() as HTMLTextAreaElement).value.startsWith('jpdf1:')).toBe(true)
       await fireEvent.click(screen.getByRole('button', { name: 'Replace my toolbar' }))
-      expect(types(store.data.toolbar)).toEqual(types(sketching.toolbar))
+      expect(types(store.data.toolbar)).toEqual(types(presenting.toolbar))
     })
 
     it('does nothing when the open dialog is cancelled', async () => {
@@ -358,7 +359,7 @@ describe('ToolbarCode', () => {
       await waitFor(() => expect(box().classList.contains('dropping')).toBe(true))
       options.onDrag(false)
       await waitFor(() => expect(box().classList.contains('dropping')).toBe(false))
-      h.files.set('b.JPDFTOOLBAR', await encodeToolbarCode(sketching.toolbar))
+      h.files.set('b.JPDFTOOLBAR', await encodeToolbarCode(presenting.toolbar))
       drop(['b.JPDFTOOLBAR'])
       expect(await screen.findByRole('list', { name: 'Toolbar in the code' })).toBeTruthy()
       view.unmount()

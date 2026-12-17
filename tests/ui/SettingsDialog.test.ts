@@ -167,7 +167,7 @@ describe('SettingsDialog', () => {
     await store.load()
     const group = screen.getByRole('group', { name: 'Tool presets' })
     const names = [...group.querySelectorAll('.name')].map((n) => n.textContent)
-    expect(names).toEqual(['Default', 'Taking lecture notes', 'Proofreading', 'Sketching and diagrams', 'Minimal'])
+    expect(names).toEqual(['Default', 'Taking lecture notes', 'Proofreading', 'Presenting', 'Minimal'])
     await vi.runAllTimersAsync()
     expect(screen.getByRole('button', { name: /^Default/ }).getAttribute('aria-pressed')).toBe('true')
   })

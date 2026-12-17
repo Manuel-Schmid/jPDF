@@ -83,6 +83,46 @@ export interface ToolHandler {
    * from the annotations' bounds. Read reactively by the viewer.
    */
   rotatingFrame?(): { page: number; rect: Rect; angle: number } | null
+  /**
+   * The tool never changes annotations (laser pointer): its press does not
+   * show hidden annotations again, and the pen's buttons neither erase nor
+   * lasso while it is active, so presenting cannot change the file.
+   */
+  ephemeral?: boolean
+  /**
+   * The tool also works beside the pages (laser pointer): a left press on the
+   * viewer's background (not its scrollbars or explanation fields) goes here,
+   * with the pointer captured, and so do its moves and release. Its cursor
+   * shows there too. Without it, such presses do nothing.
+   */
+  background?: BackgroundGesture
+}
+
+/** A gesture on the viewer's background, as native events (see ToolHandler.background). */
+export interface BackgroundGesture {
+  down(e: PointerEvent): void
+  move(e: PointerEvent): void
+  up(e: PointerEvent): void
+  /** Lost capture, pointercancel, or the tool or viewer went away mid-gesture. */
+  cancel(): void
+}
+
+/** A laser stroke being drawn (see LaserTrail). */
+export interface LaserStroke {
+  /** Adds points, in client coordinates. */
+  extend(points: readonly Point[]): void
+  /** The pointer lifted: the stroke fades out and is removed. Idempotent. */
+  end(): void
+}
+
+/**
+ * The viewer's laser layer: strokes that are drawn over the pages (across
+ * them and the gaps between them), scroll with the document and fade out.
+ * They are never annotations.
+ */
+export interface LaserTrail {
+  /** Starts a stroke at `at` (client coordinates); null while no viewer shows the layer. */
+  start(at: Point, color: RGB): LaserStroke | null
 }
 
 /** A lasso being drawn on `page`: its outline so far, in PDF user space. */
@@ -154,6 +194,8 @@ export interface ToolContext {
    * one (a link's address); null hides it. Cleared when the tool changes.
    */
   hint?: { set(h: { page: number; text: string } | null): void }
+  /** The viewer's laser layer (see LaserTrail), shown while an ephemeral tool is active. */
+  trail?: LaserTrail
 }
 
 /** The kind of the latest mouse-or-pen input (touch has no cursor). */

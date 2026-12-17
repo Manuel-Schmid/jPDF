@@ -79,6 +79,36 @@ describe('Viewer', () => {
     }
   })
 
+  it('a tool that works beside the pages (laser) gets background presses and shows its cursor there', async () => {
+    const { doc } = fakeRenderDoc(1)
+    mocks.doc = doc
+    const session = await DocumentSession.open('C:/docs/v.pdf')
+    await session.pageSizesLoaded
+    const down = vi.fn()
+    const background = { down, move: vi.fn(), up: vi.fn(), cancel: vi.fn() }
+    try {
+      const r = render(Viewer, { props: { session, tool: { ephemeral: true, background }, cursor: 'crosshair' } })
+      await tick()
+      const viewer = r.container.querySelector<HTMLElement>('.viewer')!
+      expect(viewer.style.cursor).toBe('crosshair')
+      // The laser layer is there while the tool is.
+      expect(r.container.querySelector('svg.laser-trail')).not.toBeNull()
+      viewer.setPointerCapture = () => {}
+      const content = r.container.querySelector<HTMLElement>('.content')!
+      content.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 1, pointerType: 'mouse' }))
+      expect(down).toHaveBeenCalledOnce()
+
+      // Other tools: no cursor of theirs on the background, presses there go nowhere, no laser layer.
+      await r.rerender({ tool: {}, cursor: 'crosshair' })
+      expect(viewer.style.cursor).toBe('')
+      expect(r.container.querySelector('svg.laser-trail')).toBeNull()
+      content.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 2, pointerType: 'mouse' }))
+      expect(down).toHaveBeenCalledOnce()
+    } finally {
+      await session.dispose()
+    }
+  })
+
   it("erasing with the right button shows the cursor of the toolbar eraser's settings", async () => {
     const { doc } = fakeRenderDoc(1)
     mocks.doc = doc

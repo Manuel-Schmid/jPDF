@@ -34,6 +34,11 @@ const HL_CYAN: RGB = [0.094, 1, 1] // #18FFFF
 const HL_BLUE: RGB = [0.251, 0.769, 1] // #40C4FF
 const HL_PINK: RGB = [1, 0.251, 0.506] // #FF4081
 
+// Laser colours: the laser's own presets (tools/laser/settings.ts), bright on slides and projectors.
+const LASER_RED: RGB = [1, 0.13, 0.13]
+const LASER_GREEN: RGB = [0.1, 0.85, 0.2]
+const LASER_BLUE: RGB = [0.15, 0.55, 1]
+
 /** Small text: smaller than the text tool's default 12 pt, for notes in margins. */
 const SMALL_TEXT = 10
 
@@ -47,6 +52,7 @@ const text = (textColor: RGB, fontSize: number, background: RGB | null = null): 
   type: 'text',
   settings: { textColor, fontSize, background: background && { color: background, opacity: 1 }, align: 'left' },
 })
+const laser = (color: RGB): PresetTool => ({ type: 'laser', settings: { color, trail: true } })
 const outlined = (shape: 'rect' | 'circle' | 'line' | 'arrow', color: RGB): PresetTool => ({
   type: 'shape',
   settings: { shape, border: { color, width: 2, opacity: 1 }, fill: null },
@@ -108,20 +114,19 @@ export const TOOL_PRESETS: readonly ToolPreset[] = [
     ],
   },
   {
-    id: 'sketching',
-    name: 'Sketching and diagrams',
-    description: 'Pens in three colours, shapes, arrows and labels',
+    id: 'presenting',
+    name: 'Presenting',
+    description: 'Laser pointers in three colours, a pen, a highlighter and an arrow',
     toolbar: [
       select,
       lasso,
       eraser,
-      pen(BLACK),
+      laser(LASER_RED),
+      laser(LASER_GREEN),
+      laser(LASER_BLUE),
       pen(RED),
-      pen(BLUE),
-      outlined('rect', BLACK),
-      outlined('circle', BLACK),
+      marker(HL_YELLOW),
       outlined('arrow', RED),
-      text(BLACK, 12),
     ],
   },
   {
