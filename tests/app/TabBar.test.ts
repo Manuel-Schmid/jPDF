@@ -139,3 +139,121 @@ describe('TabBar recent files', () => {
     }
   })
 })
+
+describe('TabBar reorder by drag', () => {
+  beforeEach(() => {
+    tabs.sessions = ['a', 'b', 'c'].map((n) => session(`C:\\${n}.pdf`))
+    tabs.activeId = 'C:\\c.pdf'
+  })
+  afterEach(() => {
+    tabs.sessions = []
+    tabs.activeId = null
+  })
+
+  /** Renders the strip with the tabs laid out 100px wide side by side (jsdom has no layout). */
+  function mount() {
+    const r = render(TabBar)
+    const tabEls = r.getAllByRole('tab')
+    tabEls.forEach((t, i) => {
+      t.getBoundingClientRect = () =>
+        ({ left: i * 100, right: i * 100 + 100, top: 0, bottom: 40, width: 100, height: 40, x: i * 100, y: 0 }) as DOMRect
+    })
+    return { ...r, tabEls }
+  }
+  const order = () => tabs.sessions.map((s) => s.fileName)
+  const shifts = (els: HTMLElement[]) => els.map((t) => Number(t.style.transform.match(/-?[\d.]+/)?.[0] ?? 0))
+
+  it('drag past the threshold reorders, like the toolbar, and does not count as a click', async () => {
+    const { tabEls } = mount()
+    await fireEvent.pointerDown(tabEls[0], { button: 0, clientX: 50, clientY: 20, pointerId: 1 })
+    // Within the threshold: nothing moves yet.
+    await fireEvent.pointerMove(tabEls[0], { clientX: 53, clientY: 20, pointerId: 1 })
+    expect(shifts(tabEls)).toEqual([0, 0, 0])
+    // Follows the pointer; b snaps aside once a's centre passes b's.
+    await fireEvent.pointerMove(tabEls[0], { clientX: 160, clientY: 20, pointerId: 1 })
+    expect(shifts(tabEls)).toEqual([110, -100, 0])
+    expect(tabEls[0].classList.contains('dragging')).toBe(true)
+    expect(tabEls[1].classList.contains('animated')).toBe(true)
+    // Held at the last slot: it can't leave the strip.
+    await fireEvent.pointerMove(tabEls[0], { clientX: 900, clientY: 20, pointerId: 1 })
+    expect(shifts(tabEls)).toEqual([200, -100, -100])
+    await fireEvent.pointerUp(tabEls[0], { clientX: 900, clientY: 20, pointerId: 1 })
+    await fireEvent.click(tabEls[0])
+    await tick()
+    expect(order()).toEqual(['b.pdf', 'c.pdf', 'a.pdf'])
+    // The click after the drag is ignored: the active tab stays.
+    expect(tabs.activeId).toBe('C:\\c.pdf')
+  })
+
+  it('a plain click still activates the tab', async () => {
+    const { tabEls } = mount()
+    await fireEvent.pointerDown(tabEls[0], { button: 0, clientX: 50, clientY: 20, pointerId: 1 })
+    await fireEvent.pointerUp(tabEls[0], { clientX: 51, clientY: 20, pointerId: 1 })
+    await fireEvent.click(tabEls[0])
+    expect(tabs.activeId).toBe('C:\\a.pdf')
+    expect(order()).toEqual(['a.pdf', 'b.pdf', 'c.pdf'])
+  })
+
+  it('Escape cancels a drag: no reorder, no click, and Escape does not reach the app', async () => {
+    vi.useFakeTimers()
+    const reachedApp = vi.fn()
+    window.addEventListener('keydown', reachedApp)
+    try {
+      const { tabEls } = mount()
+      await fireEvent.pointerDown(tabEls[1], { button: 0, clientX: 150, clientY: 20, pointerId: 1 })
+      await fireEvent.pointerMove(tabEls[1], { clientX: 40, clientY: 20, pointerId: 1 })
+      expect(shifts(tabEls)).toEqual([100, -100, 0]) // held at the first slot
+      await fireEvent.keyDown(document.body, { key: 'Escape' })
+      expect(reachedApp).not.toHaveBeenCalled()
+      // Offsets reset, still animated so the tabs slide back.
+      expect(shifts(tabEls)).toEqual([0, 0, 0])
+      expect(tabEls[0].classList.contains('animated')).toBe(true)
+      await fireEvent.pointerUp(tabEls[1], { clientX: 40, clientY: 20, pointerId: 1 })
+      await fireEvent.click(tabEls[1])
+      vi.runAllTimers()
+      await tick()
+      expect(tabEls[0].classList.contains('animated')).toBe(false)
+      expect(order()).toEqual(['a.pdf', 'b.pdf', 'c.pdf'])
+      expect(tabs.activeId).toBe('C:\\c.pdf')
+      // With no drag, Escape passes through again.
+      await fireEvent.keyDown(document.body, { key: 'Escape' })
+      expect(reachedApp).toHaveBeenCalledOnce()
+    } finally {
+      window.removeEventListener('keydown', reachedApp)
+      vi.useRealTimers()
+    }
+  })
+
+  it('a cancelled pointer does not reorder', async () => {
+    const { tabEls } = mount()
+    await fireEvent.pointerDown(tabEls[0], { button: 0, clientX: 50, clientY: 20, pointerId: 1 })
+    await fireEvent.pointerMove(tabEls[0], { clientX: 250, clientY: 20, pointerId: 1 })
+    await fireEvent.pointerCancel(tabEls[0], { clientX: 250, clientY: 20, pointerId: 1 })
+    await fireEvent.pointerUp(tabEls[0], { clientX: 250, clientY: 20, pointerId: 1 })
+    expect(order()).toEqual(['a.pdf', 'b.pdf', 'c.pdf'])
+  })
+
+  it('a press on the close button never starts a drag', async () => {
+    const { tabEls } = mount()
+    const close = tabEls[0].querySelector<HTMLElement>('.close')!
+    await fireEvent.pointerDown(close, { button: 0, clientX: 90, clientY: 20, pointerId: 1 })
+    await fireEvent.pointerMove(tabEls[0], { clientX: 250, clientY: 20, pointerId: 1 })
+    expect(shifts(tabEls)).toEqual([0, 0, 0])
+    await fireEvent.pointerUp(tabEls[0], { clientX: 250, clientY: 20, pointerId: 1 })
+    expect(order()).toEqual(['a.pdf', 'b.pdf', 'c.pdf'])
+  })
+
+  it('a finger swipe scrolls the strip instead of reordering', async () => {
+    const { tabEls, container } = mount()
+    const strip = container.querySelector<HTMLElement>('.strip')!
+    strip.scrollLeft = 0
+    await fireEvent.pointerDown(tabEls[1], { button: 0, clientX: 150, clientY: 20, pointerId: 2, pointerType: 'touch' })
+    await fireEvent.pointerMove(tabEls[1], { clientX: 100, clientY: 20, pointerId: 2, pointerType: 'touch' })
+    expect(shifts(tabEls)).toEqual([0, 0, 0])
+    await fireEvent.pointerUp(tabEls[1], { clientX: 100, clientY: 20, pointerId: 2, pointerType: 'touch' })
+    await fireEvent.click(tabEls[1])
+    expect(order()).toEqual(['a.pdf', 'b.pdf', 'c.pdf'])
+    // The swipe is not a click on the tab it started on.
+    expect(tabs.activeId).toBe('C:\\c.pdf')
+  })
+})

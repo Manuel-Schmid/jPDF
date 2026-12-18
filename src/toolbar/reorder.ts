@@ -1,4 +1,7 @@
-/** Drag distance (px) before a press on a tool button becomes a reorder drag. */
+// Shared by the toolbar (Toolbar.svelte) and the tab strip (TabBar.svelte),
+// which reorder by drag the same way.
+
+/** Drag distance (px) before a press on a tool button or tab becomes a reorder drag. */
 export const DRAG_THRESHOLD = 4
 
 /**

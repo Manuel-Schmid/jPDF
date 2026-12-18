@@ -39,6 +39,29 @@ describe('TabsStore', () => {
     expect(dup.dispose).toHaveBeenCalled()
   })
 
+  it('move puts a tab at an index of the strip and keeps the active tab', () => {
+    const t = new TabsStore()
+    const [a, b, c] = [fake('C:\\a.pdf'), fake('C:\\b.pdf'), fake('C:\\c.pdf')]
+    t.add(a)
+    t.add(b)
+    t.add(c)
+    const order = () => t.sessions.map((s) => s.path.slice(3, 4))
+    expect(t.move(a.id, 2)).toBe(true)
+    expect(order()).toEqual(['b', 'c', 'a'])
+    expect(t.move(a.id, 0)).toBe(true)
+    expect(order()).toEqual(['a', 'b', 'c'])
+    // Clamped to the strip.
+    expect(t.move(b.id, 9)).toBe(true)
+    expect(order()).toEqual(['a', 'c', 'b'])
+    expect(t.move(b.id, -3)).toBe(true)
+    expect(order()).toEqual(['b', 'a', 'c'])
+    // Already there, or not a tab: nothing changes.
+    expect(t.move(b.id, 0)).toBe(false)
+    expect(t.move('nope', 1)).toBe(false)
+    expect(order()).toEqual(['b', 'a', 'c'])
+    expect(t.activeId).toBe(c.id)
+  })
+
   it('add same path twice activates existing, keeps one tab', () => {
     const t = new TabsStore()
     const a = fake('C:\\a.pdf')

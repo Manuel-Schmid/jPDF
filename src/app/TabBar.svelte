@@ -2,11 +2,14 @@
   import ChevronDown from '@lucide/svelte/icons/chevron-down'
   import Plus from '@lucide/svelte/icons/plus'
   import X from '@lucide/svelte/icons/x'
+  import { tick } from 'svelte'
   import { revealFile } from '../core/ipc/api'
-  import { isMac } from '../core/platform'
+  import { isMac, isPrimaryPress } from '../core/platform'
   import { commands } from '../core/registry/commands'
   import { withShortcut } from '../core/registry/shortcuts'
   import ContextMenu, { type MenuItem } from '../ui/ContextMenu.svelte'
+  import { DRAG_THRESHOLD, SLIDE_MS, followOffset, insertionIndex, slotOffsets } from '../toolbar/reorder'
+  import { isHoldMenu } from '../ui/longPress'
   import { toasts } from '../ui/toasts.svelte'
   import { printSession } from './printFlow'
   import { recentMenu } from './recentMenu.svelte'
@@ -25,6 +28,8 @@
 
   function onContextMenu(e: MouseEvent, id: string) {
     e.preventDefault()
+    // A finger or pen long-press on the pressed tab: from now on its drag reorders.
+    if (drag?.id === id && drag.touch && !drag.pan && isHoldMenu(e)) drag.held = true
     menu = {
       x: e.clientX,
       y: e.clientY,
@@ -42,6 +47,190 @@
       }),
     }
   }
+
+  /**
+   * Reordering by drag, the same as the toolbar's tool buttons (Toolbar.svelte,
+   * helpers in toolbar/reorder.ts): past DRAG_THRESHOLD the pressed tab
+   * follows the pointer and its neighbours slide one slot aside, like the
+   * Windows taskbar. Tabs all share one width, as `slotOffsets` needs.
+   */
+  let drag = $state<{
+    id: string
+    pointerId: number
+    startX: number
+    startY: number
+    active: boolean
+    /**
+     * A finger or pen-tip press: it reorders only once held (`held`, its
+     * long-press fired); before that, moving it scrolls the strip (`pan`:
+     * the last pointer position it scrolled from).
+     */
+    touch: boolean
+    held: boolean
+    pan: { x: number; y: number } | null
+    /** Index of the dragged tab when the drag started. */
+    from: number
+    /** Insertion slot among the other tabs; the dragged tab is shown there. */
+    slot: number
+    /** Left edges and centres, measured once when the drag becomes active. */
+    starts: number[]
+    centres: number[]
+    /** Where the tab was grabbed, relative to its centre. */
+    grab: number
+    /** The dragged tab's centre, following the pointer. */
+    at: number
+  } | null>(null)
+  /** Per-tab x offsets while dragging (empty otherwise). */
+  const offsets = $derived.by(() => {
+    if (!drag?.active) return []
+    const o = slotOffsets(drag.starts, drag.from, drag.slot)
+    o[drag.from] = followOffset(drag.centres, drag.from, drag.at)
+    return o
+  })
+  const dragging = $derived(!!drag?.active)
+  /** Set briefly after a cancelled drag so the tabs slide back. */
+  let settling = $state(false)
+  let settleTimer: ReturnType<typeof setTimeout> | undefined
+  /** Set when a drag ends, so the click that follows pointerup is ignored. */
+  let suppressClick = false
+
+  function tabElements(): HTMLElement[] {
+    return strip ? [...strip.querySelectorAll<HTMLElement>('[data-tab]')] : []
+  }
+
+  function onClick(id: string) {
+    if (suppressClick) {
+      suppressClick = false
+      return
+    }
+    tabs.activeId = id
+  }
+
+  function onPointerDown(id: string, e: PointerEvent) {
+    suppressClick = false
+    // A right-click (also a Mac Ctrl-click) opens the menu, a middle-click
+    // closes; a press on the close button is just that.
+    if (!isPrimaryPress(e) || (e.target as Element).closest('.close')) return
+    // The pen tip scrolls and long-presses like a finger, as in the toolbar.
+    const touch = e.pointerType === 'touch' || e.pointerType === 'pen'
+    drag = {
+      id,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      active: false,
+      touch,
+      held: false,
+      pan: null,
+      from: 0,
+      slot: 0,
+      starts: [],
+      centres: [],
+      grab: 0,
+      at: 0,
+    }
+    ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
+  }
+
+  /** A finger or pen swipe scrolls the strip, as the tabs take touch input themselves. */
+  function panBy(e: PointerEvent, pan: { x: number; y: number }) {
+    if (strip) strip.scrollLeft -= e.clientX - pan.x
+    pan.x = e.clientX
+    pan.y = e.clientY
+  }
+
+  function onPointerMove(e: PointerEvent) {
+    if (!drag || drag.pointerId !== e.pointerId) return
+    if (drag.pan) return panBy(e, drag.pan)
+    if (!drag.active) {
+      if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) <= DRAG_THRESHOLD) return
+      // A finger or pen that moves before its long-press scrolls; it never reorders.
+      if (drag.touch && !drag.held) {
+        drag.pan = { x: drag.startX, y: drag.startY }
+        return panBy(e, drag.pan)
+      }
+      // Measured once: nothing is offset yet, so these are the laid-out positions.
+      const els = tabElements()
+      const rects = els.map((t) => t.getBoundingClientRect())
+      const from = els.findIndex((t) => t.dataset.tab === drag!.id)
+      if (from < 0) return
+      drag.starts = rects.map((r) => r.left)
+      drag.centres = rects.map((r) => (r.left + r.right) / 2)
+      drag.from = from
+      drag.slot = from
+      drag.grab = drag.startX - drag.centres[from]
+      drag.active = true
+      clearTimeout(settleTimer)
+      settling = false
+      menu = null
+    }
+    // The tab's centre follows the pointer; a neighbour makes room once the
+    // tab covers more than half of it (passes that neighbour's centre).
+    drag.at = e.clientX - drag.grab
+    drag.slot = insertionIndex(drag.centres, drag.from, drag.at)
+  }
+
+  /**
+   * Glides the dropped tab from where the pointer left it into its gap (Web
+   * Animations: its transform is already cleared and the strip reordered).
+   * Skipped with reduced motion or without the API (jsdom).
+   */
+  async function settleDropped(id: string, from: number) {
+    if (!from || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    await tick()
+    const el = tabElements().find((t) => t.dataset.tab === id)
+    el?.animate?.([{ transform: `translateX(${from}px)` }, { transform: 'none' }], {
+      duration: SLIDE_MS,
+      easing: 'ease-out',
+    })
+  }
+
+  function onPointerUp(e: PointerEvent) {
+    if (!drag || drag.pointerId !== e.pointerId) return
+    const d = drag
+    // Where it is shown, relative to its gap.
+    const held = d.active ? followOffset(d.centres, d.slot, d.at) : 0
+    drag = null
+    // A swipe that scrolled is not a click on the tab it started on.
+    if (d.pan) suppressClick = true
+    if (!d.active) return
+    suppressClick = true
+    void settleDropped(d.id, held)
+    tabs.move(d.id, d.slot)
+  }
+
+  /** Aborts a press or drag without reordering; an active drag slides back into place. */
+  function cancelDrag() {
+    if (drag?.active) {
+      settling = true
+      clearTimeout(settleTimer)
+      settleTimer = setTimeout(() => (settling = false), SLIDE_MS)
+    }
+    drag = null
+  }
+
+  /** A cancelled press or drag (system gesture, lost pointer). */
+  function onPointerCancel(e: PointerEvent) {
+    if (!drag || drag.pointerId !== e.pointerId) return
+    cancelDrag()
+  }
+
+  // Escape during a drag cancels it. Consumed (capture phase on window) so the
+  // app's Escape does not also act; with no drag it passes through.
+  $effect(() => {
+    if (!dragging) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      cancelDrag()
+      // The pointerup that ends this press must not count as a click either.
+      suppressClick = true
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  })
+  $effect(() => () => clearTimeout(settleTimer))
 
   /** The button the recent files menu opens from. */
   let recentButton: HTMLButtonElement | undefined = $state()
@@ -72,6 +261,8 @@
     const onWheel = (e: WheelEvent) => {
       const dx = wheelToScroll(e.deltaX, e.deltaY, e.deltaMode)
       if (dx === 0 || el.scrollWidth <= el.clientWidth) return
+      // Scrolling would move the tabs away from the positions the drag measured.
+      if (drag?.active) return e.preventDefault()
       e.preventDefault()
       el.scrollLeft += dx
     }
@@ -88,16 +279,25 @@
 </script>
 
 <div class="tabs">
-  <div class="strip" role="tablist" bind:this={strip}>
-    {#each tabs.sessions as s (s.id)}
+  <!-- data-pen-long-press: a held pen tip opens a tab's menu (see trackLongPress). -->
+  <div class="strip" role="tablist" bind:this={strip} data-pen-long-press>
+    {#each tabs.sessions as s, i (s.id)}
       <div
         class="tab"
         class:active={s.id === tabs.activeId}
+        class:dragging={dragging && drag?.id === s.id}
+        class:animated={settling || (dragging && drag?.id !== s.id)}
+        style:transform={offsets[i] ? `translateX(${offsets[i]}px)` : undefined}
+        data-tab={s.id}
         role="tab"
         tabindex="0"
         aria-selected={s.id === tabs.activeId}
         title={s.untitled ? s.fileName : s.path}
-        onclick={() => (tabs.activeId = s.id)}
+        onclick={() => onClick(s.id)}
+        onpointerdown={(e) => onPointerDown(s.id, e)}
+        onpointermove={onPointerMove}
+        onpointerup={onPointerUp}
+        onpointercancel={onPointerCancel}
         onkeydown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') tabs.activeId = s.id
         }}
@@ -188,7 +388,21 @@
     padding: 0 8px 0 12px;
     color: var(--text);
     cursor: default;
+    /* Touch input is the tab's own: a swipe scrolls the strip, a long-press then drag reorders. */
+    touch-action: none;
     transition: background var(--transition);
+  }
+  /* Neighbours sliding aside while reordering (the dragged tab itself tracks
+     the pointer without a transition); only transform changes. Duration
+     matches SLIDE_MS in toolbar/reorder.ts. */
+  .tab.animated {
+    transition: background var(--transition), transform 150ms ease-out;
+  }
+  .tab.dragging {
+    z-index: 1;
+    background: var(--surface-hover);
+    box-shadow: var(--shadow-soft);
+    cursor: grabbing;
   }
   .tab:hover {
     background: var(--surface-hover);

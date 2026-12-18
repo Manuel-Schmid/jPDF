@@ -71,6 +71,20 @@ export class TabsStore {
     return true
   }
 
+  /**
+   * Moves a tab so it ends up at index `to` of the strip (clamped), e.g. when
+   * it is dragged to a new place. The active tab stays active. False when the
+   * tab is unknown or already there.
+   */
+  move(id: string, to: number): boolean {
+    const from = this.sessions.findIndex((s) => s.id === id)
+    const target = Math.max(0, Math.min(to, this.sessions.length - 1))
+    if (from < 0 || from === target) return false
+    const [s] = this.sessions.splice(from, 1)
+    this.sessions.splice(target, 0, s)
+    return true
+  }
+
   /** Closes a tab once the close guard allows it; false if it stays open. */
   async close(id: string): Promise<boolean> {
     const s = this.sessions.find((x) => x.id === id)
