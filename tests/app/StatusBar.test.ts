@@ -131,6 +131,41 @@ describe('StatusBar', () => {
     expect(input.value).toBe('2')
   })
 
+  it('Escape in the page box only leaves it: the shown page is back and the key goes no further', async () => {
+    const s = fakeSession()
+    const onKey = vi.fn()
+    window.addEventListener('keydown', onKey)
+    disposers.push(() => window.removeEventListener('keydown', onKey))
+    const { getByRole } = render(StatusBar, { props: { session: s } })
+    const input = getByRole('textbox', { name: 'Page number' }) as HTMLInputElement
+    input.focus()
+    await fireEvent.input(input, { target: { value: '7' } })
+    await fireEvent.keyDown(input, { key: 'Escape' })
+    expect(s.goToPage).not.toHaveBeenCalled()
+    expect(input.value).toBe('2')
+    expect(document.activeElement).not.toBe(input)
+    expect(onKey).not.toHaveBeenCalled()
+    // Other keys still reach the app's shortcuts.
+    await fireEvent.keyDown(input, { key: 'F11' })
+    expect(onKey).toHaveBeenCalledOnce()
+  })
+
+  it('Escape in the zoom box only leaves it: the zoom stays and the key goes no further', async () => {
+    const s = fakeSession()
+    const onKey = vi.fn()
+    window.addEventListener('keydown', onKey)
+    disposers.push(() => window.removeEventListener('keydown', onKey))
+    const { getByRole, queryByRole } = render(StatusBar, { props: { session: s } })
+    await fireEvent.click(getByRole('button', { name: 'Zoom level 150%' }))
+    const input = getByRole('textbox', { name: 'Zoom percentage' }) as HTMLInputElement
+    await fireEvent.input(input, { target: { value: '200' } })
+    await fireEvent.keyDown(input, { key: 'Escape' })
+    expect(s.zoomTo).not.toHaveBeenCalled()
+    expect(queryByRole('textbox', { name: 'Zoom percentage' })).toBeNull()
+    expect(getByRole('button', { name: 'Zoom level 150%' })).toBeTruthy()
+    expect(onKey).not.toHaveBeenCalled()
+  })
+
   it('zoom buttons run the zoom commands', async () => {
     const zoomIn = vi.fn(), zoomOut = vi.fn()
     disposers.push(

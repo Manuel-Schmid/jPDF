@@ -108,6 +108,42 @@ describe('KeybindingRegistry', () => {
     expect(run).toHaveBeenCalledOnce()
   })
 
+  it('leaves undo and redo in text fields to the field', () => {
+    const { kb, run } = setup()
+    for (const c of ['Ctrl+Z', 'Ctrl+Y', 'Ctrl+Shift+Z']) kb.bind(c, 'x')
+    const input = document.createElement('input')
+    const number = document.createElement('input')
+    number.type = 'number'
+    const textarea = document.createElement('textarea')
+    const editable = document.createElement('div')
+    Object.defineProperty(editable, 'isContentEditable', { value: true })
+    for (const t of [input, number, textarea, editable]) {
+      expect(kb.handle(ev({ ctrlKey: true, key: 'z' }, t))).toBe(false)
+      expect(kb.handle(ev({ ctrlKey: true, key: 'y' }, t))).toBe(false)
+      expect(kb.handle(ev({ ctrlKey: true, shiftKey: true, key: 'Z' }, t))).toBe(false)
+    }
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('undo still reaches the document from a checkbox, a slider or a select, which have no undo of their own', () => {
+    const { kb, run } = setup()
+    kb.bind('Ctrl+Z', 'x')
+    const checkbox = document.createElement('input')
+    checkbox.type = 'checkbox'
+    const range = document.createElement('input')
+    range.type = 'range'
+    const targets = [checkbox, range, document.createElement('select'), document.body]
+    for (const t of targets) expect(kb.handle(ev({ ctrlKey: true, key: 'z' }, t))).toBe(true)
+    expect(run).toHaveBeenCalledTimes(targets.length)
+  })
+
+  it('dispatch tells which command ran', () => {
+    const { kb } = setup()
+    kb.bind('F11', 'x')
+    expect(kb.dispatch(ev({ key: 'F11' }))).toBe('x')
+    expect(kb.dispatch(ev({ key: 'F10' }))).toBeNull()
+  })
+
   it('fires unmodified chords outside inputs', () => {
     const { kb, run } = setup()
     kb.bind('V', 'x')

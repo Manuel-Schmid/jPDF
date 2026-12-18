@@ -40,6 +40,7 @@
   import { checkRelease } from './core/ipc/updater'
   import { getVersion } from '@tauri-apps/api/app'
   import { toasts } from './ui/toasts.svelte'
+  import { handleAppKey } from './app/appKeys'
   import { fullscreen, registerFullscreenCommands } from './app/fullscreen.svelte'
   import { fullscreenToolbar } from './app/fullscreenToolbar.svelte'
   import FullscreenExit from './app/FullscreenExit.svelte'
@@ -404,25 +405,7 @@
   })
 
   function onKeydown(e: KeyboardEvent) {
-    handleKey(e)
-    // Escape always ends in the select tool, after the active tool and the
-    // Escape commands had their turn (a polyline is dropped, the selection
-    // cleared). Popups and the text editor consume their Escape before it
-    // gets here (as do the builder's); the editor hands over itself (TextEdit.escape).
-    if (e.key === 'Escape') {
-      activateSelectTool(settings)
-    }
-  }
-
-  function handleKey(e: KeyboardEvent) {
-    const t = e.target
-    const editable = t instanceof HTMLElement && t.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')
-    // The active tool first (e.g. Enter finishes a polyline, Escape drops it).
-    if (!editable && !e.defaultPrevented && router.handler?.onKeyDown?.(e)) {
-      e.preventDefault()
-      return
-    }
-    if (keybindings.handle(e)) e.preventDefault()
+    handleAppKey(e, { tool: () => router.handler, keybindings, toSelect: () => activateSelectTool(settings) })
   }
 
   /**

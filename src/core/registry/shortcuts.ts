@@ -168,6 +168,14 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
     context: 'In fullscreen',
   },
   {
+    id: 'view.leaveBox',
+    group: 'view',
+    label: 'Leave the box without changing the page or zoom',
+    defaultChords: ['Escape'],
+    context: 'In the page or zoom box',
+    fixed: true,
+  },
+  {
     id: 'view.pan',
     group: 'view',
     label: 'Pan the page (hold and drag)',
@@ -328,6 +336,14 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
     label: 'Add to the selection',
     defaultChords: ['Shift+Click'],
     context: 'Select and lasso tools',
+    fixed: true,
+  },
+  {
+    id: 'select.cancelDrag',
+    group: 'selection',
+    label: 'Put it back where it was',
+    defaultChords: ['Escape'],
+    context: 'Moving, resizing or rotating with the select tool',
     fixed: true,
   },
 

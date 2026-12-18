@@ -34,6 +34,16 @@ function isEditableTarget(t: EventTarget | null): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable
 }
 
+/** Input types without text of their own: a checkbox or slider has nothing to undo. */
+const NON_TEXT_INPUTS = new Set(['checkbox', 'radio', 'range', 'color', 'button', 'submit', 'reset', 'file', 'image'])
+
+/** Whether `t` is a field text is typed into, which has an undo history of its own. */
+function isTextField(t: EventTarget | null): boolean {
+  if (!(t instanceof HTMLElement)) return false
+  if (t.tagName === 'INPUT') return !NON_TEXT_INPUTS.has((t as HTMLInputElement).type)
+  return t.tagName === 'TEXTAREA' || t.isContentEditable
+}
+
 /** Default handler for a command that threw: log it and tell the user. */
 function reportCommandError(id: string, e: unknown): void {
   console.error(`Command ${id} failed`, e)
@@ -45,6 +55,13 @@ const POPUP_SELECTOR = '[role="dialog"], [role="menu"]'
 
 /** The clipboard chords, which an editable field keeps for its own text. */
 const CLIPBOARD_KEYS = new Set(['Ctrl+C', 'Ctrl+X', 'Ctrl+V'])
+
+/**
+ * The undo and redo chords (⌘ on macOS), which a text field keeps for its own
+ * typing. By key, not by command: the field's undo is always on these, also
+ * when the document's undo was given other keys.
+ */
+const UNDO_KEYS = new Set(['Ctrl+Z', 'Ctrl+Y', 'Ctrl+Shift+Z'])
 
 function isInsidePopup(t: EventTarget | null): boolean {
   return t instanceof Element && t.closest(POPUP_SELECTOR) !== null
@@ -103,23 +120,32 @@ export class KeybindingRegistry {
     return [...live, ...(this.bindings.get(chord) ?? [])]
   }
 
+  /** Runs the command bound to the key press, if any; true when one ran. */
   handle(e: KeyboardEvent): boolean {
+    return this.dispatch(e) !== null
+  }
+
+  /** As `handle`, telling which command ran (null: none, the key is not a shortcut here). */
+  dispatch(e: KeyboardEvent): string | null {
     const bare = !primaryModifier(e) && !e.altKey && !(isMac && e.ctrlKey)
     // Bare keys (no Ctrl/⌘/Alt) are typing in an editable field or acting inside a
     // popup (a focused swatch must not delete the selection); F-keys and Escape still pass.
     if (bare && e.key !== 'Escape' && !/^F\d+$/.test(e.key) && (isEditableTarget(e.target) || isInsidePopup(e.target))) {
-      return false
+      return null
     }
     // An arrow key a focused widget already used (a segmented control, a resize
     // handle) is not also a shortcut (it would nudge the selection too).
-    if (e.defaultPrevented && e.key.startsWith('Arrow')) return false
+    if (e.defaultPrevented && e.key.startsWith('Arrow')) return null
     // Copy, cut and paste in an editable field act on its text, not the document.
-    if (CLIPBOARD_KEYS.has(chordFromEvent(e)) && isEditableTarget(e.target)) return false
-    const id = this.commandsFor(chordFromEvent(e)).find((c) => this.cmds.canExecute(c))
-    if (id === undefined) return false
+    const chord = chordFromEvent(e)
+    if (CLIPBOARD_KEYS.has(chord) && isEditableTarget(e.target)) return null
+    // Undo and redo in a text field act on what was typed there, not the document.
+    if (UNDO_KEYS.has(chord) && isTextField(e.target)) return null
+    const id = this.commandsFor(chord).find((c) => this.cmds.canExecute(c))
+    if (id === undefined) return null
     // Fire and forget: the caller needs a synchronous answer for preventDefault.
     this.cmds.execute(id).catch((err) => this.onError(id, err))
-    return true
+    return id
   }
 }
 
