@@ -77,6 +77,7 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
   { id: 'file.saveAll', group: 'files', label: 'Save all open files', defaultChords: ['Ctrl+Alt+S'] },
   { id: 'file.print', group: 'files', label: 'Print with annotations', defaultChords: ['Ctrl+P'] },
   { id: 'tab.close', group: 'files', label: 'Close tab', defaultChords: ['Ctrl+W'] },
+  { id: 'tab.reopenClosed', group: 'files', label: 'Reopen closed tab', defaultChords: ['Ctrl+Shift+T'] },
   // ⌘Tab switches apps on macOS; ⌃Tab is the Mac browsers' tab key.
   {
     id: 'tab.next',

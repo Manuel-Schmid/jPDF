@@ -1,6 +1,7 @@
 import { generationRuns } from '../ai/runs.svelte'
 import type { DocumentSession } from '../core/session/session.svelte'
 import { settings } from '../core/settings/settings.svelte'
+import { closedTabs } from './closedTabs'
 import { rememberView } from './keepView'
 import { confirmAndClose, confirmCloseAll } from './saveFlow'
 
@@ -23,8 +24,8 @@ export class TabsStore {
 
   constructor(
     private confirmClose: CloseGuard = async () => true,
-    /** Runs for a tab that is closing, before its session is disposed. */
-    private onClose: (s: DocumentSession) => void = () => {},
+    /** Runs for a tab that is closing (it was at `index` of the strip), before its session is disposed. */
+    private onClose: (s: DocumentSession, index: number) => void = () => {},
     /** Default: the close guard for each session in turn, stopping at a refusal. */
     private confirmCloseMany: CloseManyGuard = async (list) => {
       for (const s of list) if (!(await confirmClose(s))) return false
@@ -102,7 +103,7 @@ export class TabsStore {
     if (this.activeId === id) {
       this.activeId = (this.sessions[idx] ?? this.sessions[idx - 1])?.id ?? null
     }
-    this.onClose(removed)
+    this.onClose(removed, idx)
     // A running explanation generation would keep calling the CLI (on the
     // user's plan) and write into the disposed session: stop and forget it.
     generationRuns.cancel(removed.id)
@@ -165,6 +166,9 @@ export class TabsStore {
 // Lazy: saveFlow imports this module too (import cycle).
 export const tabs = new TabsStore(
   (s) => confirmAndClose(s),
-  (s) => rememberView(settings, s),
+  (s, index) => {
+    rememberView(settings, s)
+    closedTabs.remember(s, index)
+  },
   (list) => confirmCloseAll(list),
 )

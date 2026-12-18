@@ -59,6 +59,23 @@ describe('SettingsStore', () => {
     expect(store.data.author).toBe('JuliePDF')
   })
 
+  it('setAuthor stores the trimmed name and saves; a blank name falls back to JuliePDF', async () => {
+    const { store, save } = make(null)
+    await store.load()
+    store.setAuthor('  Ada Lovelace ')
+    expect(store.data.author).toBe('Ada Lovelace')
+    await vi.runAllTimersAsync()
+    expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ author: 'Ada Lovelace' }))
+    store.setAuthor('   ')
+    expect(store.data.author).toBe('JuliePDF')
+  })
+
+  it('a blank stored author loads as JuliePDF', async () => {
+    const { store } = make({ version: 3, author: ' ', activeInstanceId: null, toolbar: [], hints: {} })
+    await store.load()
+    expect(store.data.author).toBe('JuliePDF')
+  })
+
   it('default toolbar: unique ids, and every instance starts with its tool\'s defaultSettings', () => {
     const tb = defaultToolbar()
     expect(new Set(tb.map((i) => i.instanceId)).size).toBe(tb.length)

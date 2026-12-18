@@ -41,6 +41,9 @@ export interface ToolInstance {
  */
 export const SETTINGS_VERSION = 3
 
+/** The author written into new annotations (`/T`) while the user has set none. */
+export const DEFAULT_AUTHOR = 'JuliePDF'
+
 export interface Settings {
   version: typeof SETTINGS_VERSION
   author: string
@@ -138,7 +141,7 @@ function defaultSettings(): Settings {
   const toolbar = defaultToolbar()
   return {
     version: SETTINGS_VERSION,
-    author: 'JuliePDF',
+    author: DEFAULT_AUTHOR,
     toolbar,
     activeInstanceId: toolbar[0].instanceId,
     hints: {},
@@ -260,7 +263,7 @@ export class SettingsStore {
         : (toolbar[0]?.instanceId ?? null)
       this.data = {
         version: SETTINGS_VERSION,
-        author: typeof o.author === 'string' ? o.author : 'JuliePDF',
+        author: typeof o.author === 'string' && o.author.trim() ? o.author : DEFAULT_AUTHOR,
         toolbar,
         activeInstanceId: active,
         hints: typeof o.hints === 'object' && o.hints !== null ? o.hints : {},
@@ -377,6 +380,15 @@ export class SettingsStore {
       this.setPreference(key, clone(colors))
     }
     return previous
+  }
+
+  /**
+   * The author for new annotations (Settings → Files); blank means the
+   * default. Annotations already made keep theirs.
+   */
+  setAuthor(name: string): void {
+    this.data.author = name.trim() || DEFAULT_AUTHOR
+    this.scheduleSave()
   }
 
   /** Records a one-time hint flag (e.g. a tip was shown) and persists it. */

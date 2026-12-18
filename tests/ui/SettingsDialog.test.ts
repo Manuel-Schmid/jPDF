@@ -226,6 +226,19 @@ describe('SettingsDialog', () => {
     expect(store.data.toolbar.map((i) => i.instanceId)).toEqual(before)
   })
 
+  it('Files: the author name shows JuliePDF by default; a change is saved, a blank one falls back', async () => {
+    const { store, save } = setup('files')
+    const field = screen.getByLabelText('Author name') as HTMLInputElement
+    expect(field.value).toBe('JuliePDF')
+    await fireEvent.change(field, { target: { value: ' Ada ' } })
+    expect(store.data.author).toBe('Ada')
+    await vi.runAllTimersAsync()
+    expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ author: 'Ada' }))
+    await fireEvent.change(field, { target: { value: '' } })
+    expect(store.data.author).toBe('JuliePDF')
+    expect(field.value).toBe('JuliePDF')
+  })
+
   it('Clear list empties the recent files and saves; disabled when there is none', async () => {
     const { store, save } = setup('files')
     const button = screen.getByRole('button', { name: 'Clear list' }) as HTMLButtonElement

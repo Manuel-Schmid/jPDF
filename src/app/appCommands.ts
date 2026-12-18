@@ -13,6 +13,10 @@ export interface AppCommandActions {
   /** Settings, opened on the Shortcuts category. */
   shortcuts(): void
   closeTab(): void
+  /** Reopens the most recently closed tab (closedTabs.ts). */
+  reopenClosedTab(): void
+  /** Whether there is a closed tab to reopen. */
+  hasClosedTab(): boolean
   nextTab(): void
   prevTab(): void
   hasTab(): boolean
@@ -21,9 +25,10 @@ export interface AppCommandActions {
 
 /**
  * Registers the app's own commands: newPdf, open, settings, shortcuts, the tab
- * commands and the thumbnail sidebar. `view.thumbnails` is registered here
- * but bound by App after the selection commands, so Ctrl+B makes selected
- * text boxes bold first (see TEXT_STYLE_COMMANDS). Returns the disposer.
+ * commands (Reopen closed tab among them) and the thumbnail sidebar.
+ * `view.thumbnails` is registered here but bound by App after the selection
+ * commands, so Ctrl+B makes selected text boxes bold first (see
+ * TEXT_STYLE_COMMANDS). Returns the disposer.
  */
 export function registerAppCommands(
   a: AppCommandActions,
@@ -44,6 +49,8 @@ export function registerAppCommands(
     commands.register({ id: 'app.shortcuts', title: 'Keyboard shortcuts', run: a.shortcuts }),
     bindShortcut(keybindings, 'app.shortcuts'),
     ...tabCommand('tab.close', 'Close tab', a.closeTab),
+    commands.register({ id: 'tab.reopenClosed', title: 'Reopen closed tab', run: a.reopenClosedTab, enabled: a.hasClosedTab }),
+    bindShortcut(keybindings, 'tab.reopenClosed'),
     ...tabCommand('tab.next', 'Next tab', a.nextTab),
     ...tabCommand('tab.prev', 'Previous tab', a.prevTab),
     commands.register({ id: 'view.thumbnails', title: 'Page thumbnails', run: a.toggleThumbnails }),

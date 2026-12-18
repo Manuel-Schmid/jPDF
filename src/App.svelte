@@ -19,6 +19,8 @@
   import { getCurrentWindow } from '@tauri-apps/api/window'
   import { DocumentSession, fileNameOf } from './core/session/session.svelte'
   import { tabs } from './app/tabs.svelte'
+  import { closedTabs } from './app/closedTabs'
+  import { openErrorMessage } from './app/openErrors'
   import EmptyState from './app/EmptyState.svelte'
   import StatusBar from './app/StatusBar.svelte'
   import TitleBar from './app/TitleBar.svelte'
@@ -399,6 +401,29 @@
     if (tabs.activeId) return tabs.close(tabs.activeId)
   }
 
+  /**
+   * Reopens the most recently closed tab where it was in the strip, at the
+   * page and zoom it was left at. Pressed again, the one closed before.
+   */
+  async function reopenClosedTab() {
+    const t = closedTabs.take()
+    if (!t) return
+    const existing = tabs.findByPath(t.path)
+    if (existing) {
+      tabs.activeId = existing.id
+      return
+    }
+    try {
+      const s = await DocumentSession.open(t.path)
+      if (t.view) s.initialView = t.view
+      tabs.add(s, t.index)
+      settings.addRecentFile(t.path)
+    } catch (e) {
+      console.error(`Failed to reopen ${t.path}`, e)
+      toasts.show(openErrorMessage(e, t.path), 'error')
+    }
+  }
+
   $effect(() => {
     const title = tabs.active ? `${tabs.active.fileName} — JuliePDF` : 'JuliePDF'
     getCurrentWindow().setTitle(title).catch(console.error)
@@ -593,6 +618,8 @@
       settings: () => openSettings(),
       shortcuts: () => openSettings('shortcuts'),
       closeTab: () => void closeActive(),
+      reopenClosedTab: () => void reopenClosedTab(),
+      hasClosedTab: () => closedTabs.size > 0,
       nextTab: () => tabs.next(),
       prevTab: () => tabs.prev(),
       hasTab: () => tabs.active !== null,
