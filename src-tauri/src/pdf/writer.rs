@@ -18,6 +18,7 @@ use super::dto::{
     PageOrder, PageSources, PageSpec, ShapeKind, Stroke, TextAlign,
 };
 use super::import::{Importer, importer_for};
+use super::reader::{HIDDEN_FLAGS, annotation_flags, dash_pattern};
 use super::explanations::{self, BOOKMARK_KEY, PIECE_KEY, PRIVATE_KEY};
 use super::fmt::fmt_num;
 use super::image::{decode_base64, decode_png};
@@ -173,7 +174,7 @@ pub fn write_incremental_from(
         if let Some(id) = parse_source_ref(&d.source_ref)
             && w.is_same_annotation(id, &d.id)
         {
-            w.detach(id);
+            w.detach_with_dependents(id);
         }
     }
     for order in orders {
@@ -478,6 +479,71 @@ impl Writer {
         }
     }
 
+    /// The annotations that belong to `id` on `page`: its `/Popup` and its
+    /// replies (`/IRT` pointing at it, `/RT` absent or `/R`; grouped
+    /// annotations, `/RT /Group`, are separate annotations), with their own
+    /// popups and replies in turn. Only what the page lists, and never `id`.
+    fn dependents(&mut self, page: ObjectId, id: ObjectId) -> Vec<ObjectId> {
+        let items = self.page_annots(page).items.clone();
+        let prev = self.inc.get_prev_documents();
+        let reference = |o: &Object| o.as_reference().ok();
+        let mut found = Vec::new();
+        let mut queue = vec![id];
+        while let Some(parent) = queue.pop() {
+            let popup = prev
+                .get_dictionary(parent)
+                .ok()
+                .and_then(|d| d.get(b"Popup").ok())
+                .and_then(reference);
+            for o in &items {
+                let Some(child) = reference(o) else { continue };
+                if child == id || found.contains(&child) {
+                    continue;
+                }
+                let Ok(d) = prev.get_dictionary(child) else { continue };
+                let reply = d.get(b"IRT").ok().and_then(reference) == Some(parent)
+                    && d.get_deref(b"RT", prev).and_then(Object::as_name).map_or(true, |rt| rt == b"R");
+                if popup == Some(child) || reply {
+                    found.push(child);
+                    queue.push(child);
+                }
+            }
+        }
+        found
+    }
+
+    /// Removes an annotation and what belongs to it (`dependents`) from
+    /// whichever page lists it: deleted or flattened, its popup and replies
+    /// would otherwise stay behind as loose notes and empty popups.
+    fn detach_with_dependents(&mut self, id: ObjectId) {
+        let Some(page) = self.page_containing(id) else { return };
+        for child in self.dependents(page, id) {
+            let a = self.page_annots(page);
+            a.items.retain(|o| *o != Object::Reference(child));
+        }
+        self.detach(id);
+    }
+
+    /// Moves what belongs to `id` (`dependents`) from page `from` to page
+    /// `to` along with it, pointing their `/P` at the new page.
+    fn move_dependents(&mut self, id: ObjectId, from: ObjectId, to: ObjectId) -> Result<(), AppError> {
+        for child in self.dependents(from, id) {
+            let a = self.page_annots(from);
+            a.items.retain(|o| *o != Object::Reference(child));
+            a.dirty = true;
+            self.attach(to, child);
+            self.inc
+                .opt_clone_object_to_new_document(child)
+                .map_err(invalid)?;
+            if let Ok(d) = self.inc.new_document.get_dictionary_mut(child)
+                && d.has(b"P")
+            {
+                d.set("P", to);
+            }
+        }
+        Ok(())
+    }
+
     /// Rearranges the page's `/Annots` so the listed annotations come in the
     /// order given. Each is found by the ref this save wrote it to (`refs`),
     /// else by the ref it was saved as, if that object is still it. Entries
@@ -571,10 +637,10 @@ impl Writer {
             self.flatten(dto, page_id, rotation, existing)?;
             return Ok(None);
         }
-        let Some((mut annot, ap)) = build_annotation(dto, rotation)? else {
+        let Some((mut annot, mut ap)) = build_annotation(dto, rotation)? else {
             // Nothing to draw (e.g. every stroke erased): drop any saved version.
             if let Some(id) = existing {
-                self.detach(id);
+                self.detach_with_dependents(id);
             }
             return Ok(None);
         };
@@ -589,15 +655,27 @@ impl Writer {
             }
             annot.set("JuliePDF", private);
         }
+        // A dashed border made elsewhere stays dashed (JuliePDF itself draws solid ones).
+        if let Some(id) = existing
+            && matches!(dto, AnnotationDto::Shape { .. } | AnnotationDto::Line { .. } | AnnotationDto::Ink { .. })
+            && let Some(dash) = self.prev().get_dictionary(id).ok().and_then(|d| dash_pattern(self.prev(), d))
+        {
+            set_dash(&mut annot, &mut ap, &dash);
+        }
         let ap_id = add_appearance(&mut self.inc.new_document, &ap, image.map(|im| im.xobject))?;
         annot.set("Rect", nums(&ap.rect()));
         annot.set("AP", dictionary! { "N" => ap_id });
         annot.set("P", page_id);
         common_entries(&mut annot, common);
 
+        let mut moved_from = None;
         let id = match existing {
             Some(id) => {
-                if self.page_containing(id) != Some(page_id) {
+                if let Some(from) = self.page_containing(id)
+                    && from != page_id
+                {
+                    // Its popup and replies follow it to the new page (after it, below).
+                    moved_from = Some(from);
                     self.detach(id);
                 }
                 // Keep keys JuliePDF does not own (/Contents, /Popup, /RC,
@@ -622,15 +700,22 @@ impl Writer {
                 for key in stale {
                     merged.remove(key);
                 }
+                // Flags set elsewhere (Locked, ReadOnly, NoZoom, NoRotate …)
+                // stay; JuliePDF only makes sure it prints and is visible.
+                let flags = annotation_flags(self.prev(), &merged);
                 for (k, v) in annot {
                     merged.set(k, v);
                 }
+                merged.set("F", (flags & !HIDDEN_FLAGS) | PRINT_FLAG);
                 self.inc.new_document.set_object(id, merged);
                 id
             }
             None => self.inc.new_document.add_object(annot),
         };
         self.attach(page_id, id);
+        if let Some(from) = moved_from {
+            self.move_dependents(id, from, page_id)?;
+        }
         Ok(Some((common.id.clone(), format_source_ref(id))))
     }
 
@@ -646,7 +731,7 @@ impl Writer {
         existing: Option<ObjectId>,
     ) -> Result<(), AppError> {
         if let Some(id) = existing {
-            self.detach(id);
+            self.detach_with_dependents(id);
         }
         let Some((_, ap)) = build_annotation(dto, rotation)? else {
             return Ok(());
@@ -969,9 +1054,10 @@ fn build_annotation(
             };
             Ok(Some((d, ap)))
         }
-        AnnotationDto::Underline { quads, color, host_id, .. }
-        | AnnotationDto::Strikeout { quads, color, host_id, .. } => {
-            check_finite(quads.iter().flatten().chain(color))?;
+        AnnotationDto::Underline { quads, color, host_id, opacity, .. }
+        | AnnotationDto::Strikeout { quads, color, host_id, opacity, .. } => {
+            let opacity = opacity.unwrap_or(1.0);
+            check_finite(quads.iter().flatten().chain(color).chain([&opacity]))?;
             if quads.is_empty() {
                 return Ok(None);
             }
@@ -988,11 +1074,11 @@ fn build_annotation(
             let d = dictionary! {
                 "Subtype" => subtype,
                 "C" => nums(color),
-                "CA" => 1,
+                "CA" => num(opacity),
                 "QuadPoints" => nums(&quads.concat()),
                 "JuliePDF" => private,
             };
-            Ok(Some((d, text_line_appearance(quads, kind, *color))))
+            Ok(Some((d, text_line_appearance(quads, kind, *color, opacity))))
         }
         AnnotationDto::Freetext {
             rect,
@@ -1016,14 +1102,17 @@ fn build_annotation(
             if text.trim().is_empty() {
                 return Ok(None);
             }
+            // A tab has no WinAnsi code and no glyph in the symbol font (other
+            // viewers would show "?"): it is saved as a space, as textLayout.ts measures it.
+            let untab = |s: &str| s.replace('\t', " ");
+            let text = &untab(text);
             // The TS side wraps; a DTO without lines falls back to the hard breaks.
-            let fallback: Vec<String>;
-            let lines = if lines.is_empty() {
-                fallback = text.split('\n').map(|l| l.trim_end_matches('\r').to_string()).collect();
-                &fallback
+            let lines: Vec<String> = if lines.is_empty() {
+                text.split('\n').map(|l| l.trim_end_matches('\r').to_string()).collect()
             } else {
-                lines
+                lines.iter().map(|l| untab(l)).collect()
             };
+            let lines = &lines;
             let face = Face::of(*bold, *italic);
             let mut ap = freetext_appearance(
                 *rect,
@@ -1309,6 +1398,25 @@ fn check_finite<'a>(values: impl IntoIterator<Item = &'a f64>) -> Result<(), App
     }
 }
 
+/// `/F` Print (bit 3): JuliePDF's annotations print, as they look on screen.
+const PRINT_FLAG: i64 = 4;
+
+/// Makes a border dashed with `dash`: `/BS /S /D` with the pattern in `/BS
+/// /D`, and the appearance strokes with it (set before anything is drawn,
+/// so it applies to every stroke; fills are not affected).
+fn set_dash(annot: &mut Dictionary, ap: &mut Appearance, dash: &[f64]) {
+    if let Ok(Object::Dictionary(bs)) = annot.get_mut(b"BS") {
+        bs.set("S", "D");
+        bs.set("D", nums(dash));
+    }
+    let pattern: Vec<String> = dash.iter().map(|&v| fmt_num(v)).collect();
+    let op = format!("[{}] 0 d\n", pattern.join(" ")).into_bytes();
+    ap.content.splice(0..0, op.iter().copied());
+    if let Some(group) = &mut ap.group {
+        group.splice(0..0, op);
+    }
+}
+
 fn common_entries(d: &mut Dictionary, c: &Common) {
     d.set("Type", "Annot");
     d.set("NM", text_string(&c.id));
@@ -1318,7 +1426,7 @@ fn common_entries(d: &mut Dictionary, c: &Common) {
     );
     let author = if c.author.is_empty() { "JuliePDF" } else { &c.author };
     d.set("T", text_string(author));
-    d.set("F", 4);
+    d.set("F", PRINT_FLAG);
 }
 
 fn num(v: f64) -> Object {

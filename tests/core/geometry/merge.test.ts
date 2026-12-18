@@ -7,7 +7,7 @@ import {
   mergeHighlightQuads,
   sameStyle,
 } from '../../../src/core/geometry/merge'
-import type { Annotation, HighlightAnnotation, InkAnnotation, Point, Quad } from '../../../src/core/session/model'
+import type { Annotation, HighlightAnnotation, InkAnnotation, Point, Quad, TextLineAnnotation } from '../../../src/core/session/model'
 
 /** Upright quad (PDF y up) from x1..x2 and y1 (bottom)..y2 (top), QuadPoints order TL, TR, BL, BR. */
 const q = (x1: number, x2: number, y1: number, y2: number): Quad => [x1, y2, x2, y2, x1, y1, x2, y1]
@@ -275,5 +275,17 @@ describe('text markup on text boxes (hostId)', () => {
     const other = hl('other', [q(40, 90, 100, 110)], { hostId: 'box2' })
     const same = hl('same', [q(40, 90, 100, 110)], { hostId: 'box1' })
     expect(findMergeableTextMarkup([page, other, same], a).map((x) => x.id)).toEqual(['same'])
+  })
+})
+
+describe('sameStyle of text lines', () => {
+  const line = (opacity?: number): TextLineAnnotation => ({
+    kind: 'underline', id: 'u', page: 0, sourceRef: null, modifiedAt: '', author: '', quads: [], color: [1, 0, 0], ...(opacity === undefined ? {} : { opacity }),
+  })
+  it('compares opacity: a foreign 50 % underline is not the same look as an opaque one', () => {
+    expect(sameStyle(line(), line())).toBe(true)
+    expect(sameStyle(line(), line(1))).toBe(true)
+    expect(sameStyle(line(0.5), line(0.5))).toBe(true)
+    expect(sameStyle(line(), line(0.5))).toBe(false)
   })
 })

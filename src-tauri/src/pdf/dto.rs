@@ -181,6 +181,9 @@ pub enum AnnotationDto {
         /// Id of the host freetext annotation when underlining text inside a text box.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         host_id: Option<String>,
+        /// Opacity (`/CA`) of text lines made elsewhere; absent: 1, as JuliePDF draws them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        opacity: Option<f64>,
     },
     /// Struck-through text, as `Underline`.
     Strikeout {
@@ -191,6 +194,9 @@ pub enum AnnotationDto {
         /// Id of the host freetext annotation when striking through text inside a text box.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         host_id: Option<String>,
+        /// Opacity (`/CA`) of text lines made elsewhere; absent: 1, as JuliePDF draws them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        opacity: Option<f64>,
     },
     Ink {
         #[serde(flatten)]

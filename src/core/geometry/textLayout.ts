@@ -101,7 +101,8 @@ function symbols() {
 function measure(s: string, size: number, widths: Map<number, number>, unknown: number): number {
   let units = 0
   for (const ch of s) {
-    const c = ch.codePointAt(0)!
+    // A tab is saved as a space (no font here has it), so it is as wide as one.
+    const c = ch === '\t' ? 0x20 : ch.codePointAt(0)!
     units += widths.get(c) ?? symbols()[widths === BOLD_WIDTHS ? 'bold' : 'regular'].get(c) ?? unknown
   }
   return (units * size) / 1000

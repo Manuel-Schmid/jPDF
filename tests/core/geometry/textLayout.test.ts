@@ -145,6 +145,11 @@ describe('measureHelvetica', () => {
     expect(measureHelvetica('😀', 1000)).toBe(556)
     expect(measureHelvetica('あ', 1000)).toBe(556)
   })
+
+  it('measures a tab like the space it is saved as', () => {
+    expect(measureHelvetica('a\tb', 1000)).toBe(measureHelvetica('a b', 1000))
+    expect(measureHelveticaBold('\t', 1000)).toBe(measureHelveticaBold(' ', 1000))
+  })
 })
 
 describe('lineX', () => {

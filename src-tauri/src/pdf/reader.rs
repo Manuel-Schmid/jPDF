@@ -72,12 +72,38 @@ fn annotations_of(doc: &Document) -> Vec<AnnotationDto> {
 }
 
 /// `/F` Hidden (bit 2) and NoView (bit 6).
-const HIDDEN_FLAGS: i64 = 2 | 32;
+pub(crate) const HIDDEN_FLAGS: i64 = 2 | 32;
+
+/// The annotation's `/F` flags (0 when absent).
+pub(crate) fn annotation_flags(doc: &Document, d: &Dictionary) -> i64 {
+    number(doc, d.get(b"F").ok()).unwrap_or(0.0) as i64
+}
+
+/// The dash pattern of a dashed border: `/BS /D` (default `[3]`) when
+/// `/BS /S` is `/D`; without `/BS`, a non-empty dash array as the fourth
+/// entry of `/Border`. None for a solid (or any other) border, and for a
+/// pattern that is not usable (negative entries, or all zero).
+pub(crate) fn dash_pattern(doc: &Document, d: &Dictionary) -> Option<Vec<f64>> {
+    let dash = match d.get_deref(b"BS", doc).and_then(Object::as_dict) {
+        Ok(bs) => {
+            if bs.get_deref(b"S", doc).and_then(Object::as_name).ok()? != b"D" {
+                return None;
+            }
+            let d = numbers(doc, bs.get(b"D").ok());
+            if d.is_empty() { vec![3.0] } else { d }
+        }
+        Err(_) => {
+            let border = d.get_deref(b"Border", doc).and_then(Object::as_array).ok()?;
+            numbers(doc, border.get(3))
+        }
+    };
+    let usable = dash.iter().all(|v| v.is_finite() && *v >= 0.0) && dash.iter().any(|v| *v > 0.0);
+    usable.then_some(dash)
+}
 
 fn map_annotation(doc: &Document, d: &Dictionary, common: Common) -> Option<AnnotationDto> {
     let subtype = deref(doc, d.get(b"Subtype").ok()?).as_name().ok()?;
-    let flags = number(doc, d.get(b"F").ok()).unwrap_or(0.0) as i64;
-    if flags & HIDDEN_FLAGS != 0 {
+    if annotation_flags(doc, d) & HIDDEN_FLAGS != 0 {
         return None;
     }
     let private = d.get_deref(b"JuliePDF", doc).and_then(Object::as_dict).ok();
@@ -95,12 +121,7 @@ fn map_annotation(doc: &Document, d: &Dictionary, common: Common) -> Option<Anno
             if strokes.iter().all(|s| s.is_empty()) {
                 return None;
             }
-            let width = d
-                .get_deref(b"BS", doc)
-                .and_then(Object::as_dict)
-                .ok()
-                .and_then(|bs| number(doc, bs.get(b"W").ok()))
-                .unwrap_or(1.0);
+            let width = border_width(doc, d);
             let role = match private_name(b"role") {
                 Some(b"marker") => InkRole::Marker,
                 _ => InkRole::Pen,
@@ -155,10 +176,12 @@ fn map_annotation(doc: &Document, d: &Dictionary, common: Common) -> Option<Anno
                 return None;
             }
             let host_id = private.and_then(|p| text(doc, p, b"hostId")).filter(|s| !s.is_empty());
+            // JuliePDF draws text lines opaque; only a foreign opacity is kept.
+            let opacity = Some(opacity).filter(|&o| o != 1.0);
             Some(if subtype == b"Underline" {
-                AnnotationDto::Underline { common, quads, color, host_id }
+                AnnotationDto::Underline { common, quads, color, host_id, opacity }
             } else {
-                AnnotationDto::Strikeout { common, quads, color, host_id }
+                AnnotationDto::Strikeout { common, quads, color, host_id, opacity }
             })
         }
         b"FreeText" => {

@@ -24,7 +24,8 @@ export interface HighlightAnnotation extends Base { kind: 'highlight'; quads: Qu
  * highlights); the line is drawn inside each quad (see geometry/textLines.ts).
  * Saved as /Underline or /StrikeOut. `hostId`: id of the host text box, if any.
  */
-export interface TextLineAnnotation extends Base { kind: 'underline' | 'strikeout'; quads: Quad[]; color: RGB; hostId?: string }
+/** `opacity`: only text lines made elsewhere have one (`/CA`); absent: opaque, as JuliePDF draws them. */
+export interface TextLineAnnotation extends Base { kind: 'underline' | 'strikeout'; quads: Quad[]; color: RGB; hostId?: string; opacity?: number }
 /** Annotations made from selected text (their quads are the text's line boxes). */
 export type TextMarkupAnnotation = HighlightAnnotation | TextLineAnnotation
 /**

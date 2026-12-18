@@ -390,12 +390,14 @@ fn underline_and_strikeout_roundtrip() {
         quads: quads.clone(),
         color: [0.118, 0.533, 0.898],
         host_id: None,
+        opacity: None,
     };
     let s = AnnotationDto::Strikeout {
         common: Common { id: "s".into(), ..base },
         quads,
         color: [1.0, 0.0, 0.0],
         host_id: None,
+        opacity: None,
     };
     let (out, refs) = write(&orig, &[u.clone(), s.clone()], &[]);
     let got = read_annotations(&out).unwrap();
@@ -436,12 +438,14 @@ fn text_box_markup_link_roundtrip() {
         quads: quads.clone(),
         color: [0.0, 0.0, 1.0],
         host_id: Some("box".into()),
+        opacity: None,
     };
     let s = AnnotationDto::Strikeout {
         common: Common { id: "s".into(), ..base },
         quads,
         color: [1.0, 0.0, 0.0],
         host_id: Some("box".into()),
+        opacity: None,
     };
     let plain = highlight("plain", 0);
     let list = [box_, h.clone(), u.clone(), s.clone(), plain.clone()];
@@ -2373,4 +2377,130 @@ fn export_imports_pasted_pages() {
     let doc = Document::load_mem(&out).unwrap();
     assert_eq!(doc.get_pages().len(), 2);
     assert_eq!(page_text(&doc, 0), page_text(&Document::load_mem(&src).unwrap(), 1));
+}
+
+/// The annotations of the foreign-details fixture, by id.
+fn foreign_details() -> (Vec<u8>, std::collections::HashMap<String, AnnotationDto>) {
+    let orig = fixtures::pdf_with_foreign_details();
+    let got = read_annotations(&orig).unwrap();
+    let by_id = got.into_iter().map(|a| (common(&a).id.clone(), a)).collect();
+    (orig, by_id)
+}
+
+/// Subtypes and `/NM` (or "-") of the annotations a page lists.
+fn listed(doc: &Document, page: usize) -> Vec<String> {
+    refs_of(&page_annots(doc, page))
+        .into_iter()
+        .map(|id| {
+            let d = doc.get_dictionary(id).unwrap();
+            let subtype = String::from_utf8_lossy(d.get(b"Subtype").unwrap().as_name().unwrap()).into_owned();
+            let nm = d.get(b"NM").ok().and_then(|o| o.as_str().ok()).map(|s| String::from_utf8_lossy(s).into_owned());
+            format!("{subtype}:{}", nm.unwrap_or_else(|| "-".into()))
+        })
+        .collect()
+}
+
+#[test]
+fn foreign_details_are_read() {
+    let (_, a) = foreign_details();
+    // Width only in /Border.
+    assert!(matches!(a["fk"], AnnotationDto::Ink { width, .. } if width == 3.0), "{:?}", a["fk"]);
+    assert!(matches!(a["fu"], AnnotationDto::Underline { opacity: Some(o), .. } if o == 0.5), "{:?}", a["fu"]);
+}
+
+#[test]
+fn deleting_an_annotation_removes_its_popup_and_replies() {
+    let (orig, a) = foreign_details();
+    let r = common(&a["fh"]).source_ref.clone().unwrap();
+    let (out, _) = write(&orig, &[], &[("fh", &r)]);
+    let doc = Document::load_mem(&out).unwrap();
+    let left = listed(&doc, 0);
+    // The grouped note is a separate annotation; the line keeps its own popup.
+    assert_eq!(
+        left,
+        ["Text:fg", "Square:fs", "Ink:fk", "Underline:fu", "Line:fl", "Popup:-", "Ink:nocolor"],
+        "{left:?}"
+    );
+}
+
+#[test]
+fn flattening_an_annotation_removes_its_popup_and_replies() {
+    let (orig, a) = foreign_details();
+    let mut h = a["fh"].clone();
+    if let AnnotationDto::Highlight { common, .. } = &mut h {
+        common.flattened = true;
+    }
+    let (out, _) = write(&orig, &[h], &[]);
+    let left = listed(&Document::load_mem(&out).unwrap(), 0);
+    assert!(!left.iter().any(|s| s == "Highlight:fh" || s == "Text:fr"), "{left:?}");
+    assert_eq!(left.iter().filter(|s| s.starts_with("Popup:")).count(), 1, "only the line's popup: {left:?}");
+}
+
+#[test]
+fn moving_an_annotation_to_another_page_takes_its_popup_along() {
+    let (orig, a) = foreign_details();
+    let mut l = a["fl"].clone();
+    if let AnnotationDto::Line { common, .. } = &mut l {
+        common.page = 1;
+    }
+    let (out, _) = write(&orig, &[l], &[]);
+    let doc = Document::load_mem(&out).unwrap();
+    assert!(!listed(&doc, 0).iter().any(|s| s == "Line:fl"));
+    assert_eq!(listed(&doc, 1), ["Line:fl", "Popup:-"]);
+    let page1 = doc.page_iter().nth(1).unwrap();
+    let popup = refs_of(&page_annots(&doc, 1))[1];
+    assert_eq!(doc.get_dictionary(popup).unwrap().get(b"P").unwrap().as_reference().unwrap(), page1);
+    // Its other popups stay where they are.
+    assert_eq!(listed(&doc, 0).iter().filter(|s| s.starts_with("Popup:")).count(), 2);
+}
+
+#[test]
+fn rewriting_keeps_dashes_border_widths_opacity_and_flags() {
+    let (orig, a) = foreign_details();
+    let (out, refs) = write(&orig, &[a["fs"].clone(), a["fk"].clone(), a["fu"].clone()], &[]);
+    let doc = Document::load_mem(&out).unwrap();
+
+    let square = annot_dict(&doc, &refs["fs"]);
+    let bs = square.get(b"BS").unwrap().as_dict().unwrap();
+    assert_eq!(bs.get(b"S").unwrap().as_name().unwrap(), b"D");
+    assert_eq!(bs.get(b"D").unwrap(), &Object::Array(vec![4.into(), 2.into()]));
+    let content = String::from_utf8_lossy(&ap_stream(&doc, square).decompressed_content().unwrap()).into_owned();
+    assert!(content.starts_with("[4 2] 0 d\n"), "{content}");
+
+    let ink = annot_dict(&doc, &refs["fk"]);
+    assert_eq!(ink.get(b"F").unwrap().as_i64().unwrap(), 4 | 8 | 128, "Locked and NoZoom stay");
+    let bs = ink.get(b"BS").unwrap().as_dict().unwrap();
+    assert_eq!(bs.get(b"W").unwrap().as_float().unwrap(), 3.0);
+
+    let underline = annot_dict(&doc, &refs["fu"]);
+    assert_eq!(underline.get(b"CA").unwrap().as_float().unwrap(), 0.5);
+    assert_eq!(appearance_gs0(&doc, &refs["fu"]).get(b"CA").unwrap().as_float().unwrap(), 0.5);
+    let content = String::from_utf8_lossy(&ap_stream(&doc, underline).decompressed_content().unwrap()).into_owned();
+    assert!(content.starts_with("q\n/GS0 gs\n"), "{content}");
+
+    // Read back the same.
+    let again: std::collections::HashMap<_, _> =
+        read_annotations(&out).unwrap().into_iter().map(|a| (common(&a).id.clone(), a)).collect();
+    assert!(matches!(again["fk"], AnnotationDto::Ink { width, .. } if width == 3.0));
+    assert!(matches!(again["fu"], AnnotationDto::Underline { opacity: Some(o), .. } if o == 0.5));
+}
+
+#[test]
+fn hidden_flags_are_cleared_but_the_rest_kept_on_juliepdfs_own_annotations() {
+    let orig = fixtures::simple_pdf(1);
+    let (out, refs) = write(&orig, &[ink("a", 0, [1.0, 0.0, 0.0])], &[]);
+    let doc = Document::load_mem(&out).unwrap();
+    assert_eq!(annot_dict(&doc, &refs["a"]).get(b"F").unwrap().as_i64().unwrap(), 4);
+}
+
+#[test]
+fn tabs_in_text_boxes_are_saved_as_spaces() {
+    let orig = fixtures::simple_pdf(1);
+    let (out, refs) = write(&orig, &[freetext("t", 0, "a\tb", None)], &[]);
+    let doc = Document::load_mem(&out).unwrap();
+    let d = annot_dict(&doc, &refs["t"]);
+    assert_eq!(d.get(b"Contents").unwrap().as_str().unwrap(), b"a b");
+    let content = String::from_utf8_lossy(&ap_stream(&doc, d).decompressed_content().unwrap()).into_owned();
+    assert!(content.contains("(a b) Tj"), "{content}");
+    assert!(!content.contains('?'), "{content}");
 }
