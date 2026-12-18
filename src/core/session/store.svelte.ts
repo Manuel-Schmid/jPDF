@@ -10,9 +10,12 @@ import type { Annotation } from './model'
  * sourceRef with it. So objects held by undo/redo commands never resurrect a
  * stale ref (e.g. null after the annotation was saved).
  *
- * Change tracking: an annotation is in changedSince() if it was added or
- * updated since load/markSaved and is still present (a re-added annotation
- * counts as added, even if unchanged since the last save). deletedSourceRefs()
+ * Change tracking: an annotation is in changedSince() if it was added,
+ * updated or moved to another page by remapPages() since load/markSaved and
+ * is still present (a re-added annotation counts as added, even if unchanged
+ * since the last save). onlyMoved() tells the moved ones that were not added
+ * or updated: their file object needs no rewrite where the saved file keeps
+ * the page object listing it (see pendingChanges). deletedSourceRefs()
  * are the refs of ids that have a file object but are currently absent;
  * re-adding one drops it from that set. pageOrders() are the pages whose
  * z-order changed (reorder(), or an insert below the top) since then.
@@ -31,6 +34,8 @@ export class AnnotationStore {
   private byId = new SvelteMap<string, Annotation>()
   private pages = new SvelteMap<number, Annotation[]>()
   private changed = new Set<string>()
+  /** Ids remapPages() moved since load/markSaved (also when in `changed`). */
+  private moved = new Set<string>()
   /** id -> sourceRef of the annotation's object in the file (kept while removed). */
   private refs = new Map<string, string>()
   /** Pages whose z-order changed since load/markSaved. */
@@ -99,13 +104,28 @@ export class AnnotationStore {
     this.byId.delete(id)
     this.dropFromPage(old)
     this.changed.delete(id)
+    this.moved.delete(id)
+  }
+
+  /**
+   * Puts back `input`, an earlier object of annotation `input.id` with the
+   * same fields as the current one (undo of a page operation restoring the
+   * exact objects it moved): not a change. Any other object is an update().
+   */
+  restore(input: Annotation): void {
+    const old = this.byId.get(input.id)
+    const next = this.withRef(input)
+    if (!old || !sameFields(old, next)) return this.update(input.id, input)
+    if (old === next) return
+    this.byId.set(next.id, next)
+    this.pages.set(old.page, this.byPage(old.page).map((x) => (x.id === next.id ? next : x)))
   }
 
   /**
    * Moves every annotation on page p to page `to(p)` (page operations: pages
    * inserted or deleted before it), keeping each page's z-order. Moved
-   * annotations count as changed. `to` must map pages that have annotations
-   * to distinct pages.
+   * annotations count as changed, but as onlyMoved() unless also edited.
+   * `to` must map pages that have annotations to distinct pages.
    */
   remapPages(to: (page: number) => number): void {
     const moves = [...this.pages].map(([p, list]) => ({ p, q: to(p), list })).filter((m) => m.q !== m.p)
@@ -118,7 +138,7 @@ export class AnnotationStore {
       const moved = list.map((a) => ({ ...a, page: q }))
       for (const a of moved) {
         this.byId.set(a.id, a)
-        this.changed.add(a.id)
+        this.moved.add(a.id)
       }
       this.pages.set(q, moved)
     }
@@ -137,6 +157,7 @@ export class AnnotationStore {
     }
     for (const [p, l] of perPage) this.pages.set(p, l)
     this.changed.clear()
+    this.moved.clear()
     this.reordered.clear()
   }
 
@@ -161,7 +182,12 @@ export class AnnotationStore {
   }
 
   changedSince(): Annotation[] {
-    return this.all().filter((a) => this.changed.has(a.id))
+    return this.all().filter((a) => this.changed.has(a.id) || this.moved.has(a.id))
+  }
+
+  /** Whether `id` is in changedSince() only because remapPages() moved it. */
+  onlyMoved(id: string): boolean {
+    return this.moved.has(id) && !this.changed.has(id)
   }
 
   /**
@@ -197,6 +223,7 @@ export class AnnotationStore {
       this.pages.set(a.page, this.byPage(a.page).map((x) => (x.id === id ? next : x)))
     }
     this.changed.clear()
+    this.moved.clear()
   }
 
   private dropFromPage(a: Annotation): void {
@@ -210,4 +237,12 @@ export class AnnotationStore {
     const ref = this.refs.get(a.id) ?? null
     return a.sourceRef === ref ? a : { ...a, sourceRef: ref }
   }
+}
+
+/** Whether `a` and `b` have the same keys with identical (===) values. */
+function sameFields(a: Annotation, b: Annotation): boolean {
+  const x = a as unknown as Record<string, unknown>
+  const y = b as unknown as Record<string, unknown>
+  const keys = Object.keys(x)
+  return keys.length === Object.keys(y).length && keys.every((k) => k in y && x[k] === y[k])
 }

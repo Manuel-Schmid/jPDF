@@ -8,6 +8,7 @@ import { setBookmarks, type PageBookmarks } from '../core/session/bookmarks'
 import { setExplanations, type PageExplanations } from '../core/session/explanations'
 import type { Command } from '../core/session/history.svelte'
 import type { Annotation } from '../core/session/model'
+import { keptPages } from '../core/session/pages'
 import type { DocumentSession } from '../core/session/session.svelte'
 import type { DeletedRef, PageOrder } from '../core/session/store.svelte'
 import { confirmReplaceAdded } from '../ui/confirmReplace'
@@ -72,6 +73,11 @@ function refuseBroken(s: DocumentSession): boolean {
  * The annotation changes a save of `s` writes into its file: changed
  * annotations (with an author), deletions of annotations no longer present,
  * and the z-orders of reordered pages. Printing writes the same (printFlow).
+ *
+ * An annotation a page operation only moved is left out while its page
+ * entry keeps the file page object that lists it (keptPages): its object
+ * stays as it is, appearance stream and all. It moved with its page, so
+ * that entry is its own file page's.
  */
 export function pendingChanges(s: DocumentSession): {
   upserts: Annotation[]
@@ -80,8 +86,10 @@ export function pendingChanges(s: DocumentSession): {
 } {
   const { store } = s
   const present = new Set(store.all().map((a) => a.sourceRef).filter((r) => r !== null))
+  const kept = keptPages(s.pages)
+  const untouched = (a: Annotation) => a.sourceRef !== null && store.onlyMoved(a.id) && kept.has(a.page)
   return {
-    upserts: store.changedSince().map(withAuthor),
+    upserts: store.changedSince().filter((a) => !untouched(a)).map(withAuthor),
     deletes: store.deletedRefs().filter((d) => !present.has(d.sourceRef)),
     orders: store.pageOrders(),
   }

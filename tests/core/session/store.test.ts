@@ -195,6 +195,47 @@ describe('AnnotationStore z-order', () => {
     expect(s.pageOrders()).toEqual([])
   })
 
+  it('remapPages counts a move as changed, but as onlyMoved until the annotation is edited', () => {
+    const s = new AnnotationStore()
+    s.load([hl('a', 0, '1R'), hl('b', 1, '2R'), hl('c', 2, '3R')])
+    s.remapPages((p) => (p === 0 ? 0 : p + 1))
+    expect(s.changedSince().map((x) => `${x.id}@${x.page}`)).toEqual(['b@2', 'c@3'])
+    expect(['a', 'b', 'c'].map((id) => s.onlyMoved(id))).toEqual([false, true, true])
+    s.update('c', { ...s.get('c')!, opacity: 0.9 })
+    expect(s.onlyMoved('c')).toBe(false)
+    expect(s.changedSince().map((x) => x.id)).toEqual(['b', 'c'])
+    s.markSaved({}, [])
+    expect(s.changedSince()).toEqual([])
+    expect(s.onlyMoved('b')).toBe(false)
+  })
+
+  it('an added annotation that is then moved is not onlyMoved; a removed one forgets the move', () => {
+    const s = new AnnotationStore()
+    s.add(hl('a'))
+    s.remapPages((p) => p + 1)
+    expect(s.onlyMoved('a')).toBe(false)
+    s.load([hl('b', 0, '2R')])
+    s.remapPages((p) => p + 1)
+    s.remove('b')
+    s.add(hl('b', 1, '2R'))
+    expect(s.onlyMoved('b')).toBe(false)
+  })
+
+  it('restore puts back an equal earlier object without a change; a different one is an update', () => {
+    const s = new AnnotationStore()
+    const a = hl('a', 0, '1R')
+    s.load([a, hl('b', 0, '2R')])
+    s.remapPages((p) => p + 1)
+    s.remapPages((p) => p - 1)
+    s.restore(a)
+    expect(s.get('a')).toBe(a)
+    expect(s.byPage(0)[0]).toBe(a)
+    expect(s.onlyMoved('a')).toBe(true)
+    s.restore({ ...a, opacity: 0.9 })
+    expect(s.get('a')?.opacity).toBe(0.9)
+    expect(s.onlyMoved('a')).toBe(false)
+  })
+
   it('page operations move recorded orders with their page; load forgets them', () => {
     const s = new AnnotationStore()
     s.load([hl('a'), hl('b')])

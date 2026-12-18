@@ -23,7 +23,7 @@ import { KeybindingRegistry } from '../../src/core/registry/keybindings'
 import { addAnnotations } from '../../src/core/session/commands'
 import { History } from '../../src/core/session/history.svelte'
 import type { InkAnnotation } from '../../src/core/session/model'
-import type { PageSpec } from '../../src/core/session/pages'
+import { identityPages, type PageSpec } from '../../src/core/session/pages'
 import type { DocumentSession } from '../../src/core/session/session.svelte'
 import { AnnotationStore } from '../../src/core/session/store.svelte'
 import { toasts } from '../../src/ui/toasts.svelte'
@@ -47,6 +47,7 @@ function fakeSession() {
     broken: false,
     plan: null as PageSpec[] | null,
     pagePlan: vi.fn((): Promise<PageSpec[]> | null => (s.plan ? Promise.resolve(s.plan) : null)),
+    pages: identityPages(1),
     pendingEdit: null as (() => void) | null,
     commitPendingEdit() {
       const commit = s.pendingEdit
