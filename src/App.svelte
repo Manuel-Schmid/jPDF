@@ -438,12 +438,13 @@
    * to version `updatingTo`): Save / Don't save / Cancel for the dirty tabs
    * (one prompt for all of them, confirmCloseAll, which waits for saves
    * still running), then the tabs to reopen next time, the window state and
-   * settings are saved. False when the user cancelled.
+   * settings are saved. False when the user cancelled (also when they
+   * stopped waiting for a save that did not finish).
    */
   async function prepareToQuit(updatingTo?: string): Promise<boolean> {
     if (!(await confirmCloseAll(tabs.sessions))) return false
     // No write may still be running when the window goes (a tab closed earlier may have one).
-    await savesSettled()
+    if (!(await savesSettled())) return false
     // Every tab was saved or its changes discarded: no snapshot is needed.
     await recovery.forgetAll()
     for (const s of tabs.sessions) rememberView(settings, s)
@@ -626,7 +627,9 @@
       toggleThumbnails,
     })
     const disposeRecentFiles = registerRecentFilesCommand()
-    const disposeView = registerViewCommands(() => tabs.active)
+    // Off while the Document Builder covers the document: Home / End then
+    // scroll the builder's page grid, and the hidden zoom stays as it is.
+    const disposeView = registerViewCommands(() => (builderOpen ? null : tabs.active))
     const disposeAnnotationView = registerAnnotationViewCommands(() => tabs.active !== null)
     const stopFind = find.start()
     const disposeFind = registerFindCommands(find, () => tabs.active !== null)

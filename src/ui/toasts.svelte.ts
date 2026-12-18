@@ -20,12 +20,15 @@ export class ToastStore {
   private seq = 0
   private timers = new Map<number, ReturnType<typeof setTimeout>>()
 
-  /** Shows a toast (newest last, at most 3); returns its id. */
-  show(message: string, kind: ToastKind = 'info', action?: ToastAction): number {
+  /**
+   * Shows a toast (newest last, at most 3); returns its id. A `sticky` one
+   * stays until dismissed (by its caller, when what it reports is over).
+   */
+  show(message: string, kind: ToastKind = 'info', action?: ToastAction, options?: { sticky?: boolean }): number {
     const id = ++this.seq
     this.items.push({ id, message, kind, action })
     while (this.items.length > MAX) this.dismiss(this.items[0].id)
-    this.timers.set(id, setTimeout(() => this.dismiss(id), DURATION_MS[kind]))
+    if (!options?.sticky) this.timers.set(id, setTimeout(() => this.dismiss(id), DURATION_MS[kind]))
     return id
   }
 
