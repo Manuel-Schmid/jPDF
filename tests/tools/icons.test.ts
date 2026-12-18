@@ -96,6 +96,26 @@ describe('shape icon', () => {
     expect(g.getAttribute('stroke-dasharray')).toBe('2 2')
   })
 
+  it('shows a dashed or dotted border, scaled to the icon stroke (width 2 pt: 1.7 units), with flat ends', () => {
+    const pattern = (g: Element) => g.getAttribute('stroke-dasharray')!.split(' ').map(Number)
+    const dashed = shape({ shape: 'rect', border: { ...red, dash: [3, 2] }, fill: null }).g
+    expect(pattern(dashed)[0]).toBeCloseTo(5.1)
+    expect(pattern(dashed)[1]).toBeCloseTo(3.4)
+    expect(dashed.getAttribute('stroke-linecap')).toBe('butt')
+    const dotted = shape({ shape: 'line', border: { ...red, dash: [1, 1] }, fill: null }).g
+    expect(pattern(dotted).map((v) => +v.toFixed(2))).toEqual([1.7, 1.7])
+    // Solid: no pattern, the icon's round ends.
+    expect(shape({ shape: 'rect', border: red, fill: null }).g.hasAttribute('stroke-linecap')).toBe(false)
+  })
+
+  it('a dashed arrow keeps a solid head, as on the page', () => {
+    const { g } = shape({ shape: 'arrow', border: { ...red, dash: [3, 2] }, fill: null })
+    const paths = g.querySelectorAll('path')
+    expect(paths).toHaveLength(2)
+    expect(paths[1].getAttribute('stroke-dasharray')).toBe('none')
+    expect(shape({ shape: 'arrow', border: red, fill: null }).g.querySelectorAll('path')).toHaveLength(1)
+  })
+
   it('lines use the remembered border and no fill', () => {
     const { g } = shape({ shape: 'line', border: null, fill: blueFill, lastBorder: red })
     expect(g.getAttribute('stroke')).toBe('#ff0000')
