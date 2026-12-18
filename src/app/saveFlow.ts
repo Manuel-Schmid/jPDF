@@ -21,6 +21,24 @@ const PDF_FILTER = [{ name: 'PDF', extensions: ['pdf'] }]
 
 /** Saves of one session run one after another. */
 const inFlight = new WeakMap<DocumentSession, Promise<unknown>>()
+/** Every save still running, also of sessions whose tab is closed. */
+const running = new Set<Promise<unknown>>()
+
+/**
+ * Waits for the save of `s` in flight, if any, however it ends. `dirty`
+ * only clears when a save has finished, so closing waits before it asks.
+ */
+async function saveSettled(s: DocumentSession): Promise<void> {
+  await inFlight.get(s)?.catch(() => {})
+}
+
+/**
+ * Waits until no save is running (before the window is destroyed: a write
+ * cut off there is lost and can leave its temp file next to the PDF).
+ */
+export async function savesSettled(): Promise<void> {
+  while (running.size > 0) await Promise.allSettled([...running])
+}
 
 function withAuthor(a: Annotation): Annotation {
   return a.author ? a : { ...a, author: DEFAULT_AUTHOR }
@@ -209,9 +227,11 @@ export function saveSession(s: DocumentSession, targetPath?: string): Promise<bo
   // Start right away when idle so the written state is the state at the call.
   const run = prev ? prev.then(write, write) : write()
   inFlight.set(s, run)
+  running.add(run)
   recovery.saving(s, run)
   run
     .finally(() => {
+      running.delete(run)
       if (inFlight.get(s) === run) inFlight.delete(s)
     })
     .catch(() => {})
@@ -252,11 +272,14 @@ export async function saveSessionAs(s: DocumentSession): Promise<boolean> {
 }
 
 /**
- * Asks Save / Don't save / Cancel for a dirty session. True if the session may
- * close (not dirty, saved, or discarded), false on Cancel or a failed save.
+ * Asks Save / Don't save / Cancel for a dirty session, after a save of it
+ * that is still running. True if the session may close (not dirty, saved, or
+ * discarded), false on Cancel or a failed save.
  */
 export async function confirmAndClose(s: DocumentSession): Promise<boolean> {
   s.commitPendingEdit()
+  // What a running save writes is not unsaved: ask only about what it leaves.
+  await saveSettled(s)
   // Broken: what was saved is on disk; what is shown can no longer be saved.
   if (!s.dirty || s.broken) return true
   // Show the document the question is about.
@@ -269,13 +292,16 @@ export async function confirmAndClose(s: DocumentSession): Promise<boolean> {
 }
 
 /**
- * Asks once whether `sessions` may close (quitting, closing several tabs).
+ * Asks once whether `sessions` may close (quitting, closing several tabs),
+ * after their saves that are still running.
  * With one unsaved session this is confirmAndClose; with several, one
  * dialog lists them all: Save all saves each (saveAll), Don't save discards
  * them all, Cancel keeps everything. True if all may close.
  */
 export async function confirmCloseAll(sessions: readonly DocumentSession[]): Promise<boolean> {
   for (const s of sessions) s.commitPendingEdit()
+  // Saves still running first (see confirmAndClose).
+  await Promise.all(sessions.map(saveSettled))
   // Broken: nothing more can be saved (see confirmAndClose).
   const unsaved = sessions.filter((s) => s.dirty && !s.broken)
   if (unsaved.length === 0) return true

@@ -9,7 +9,7 @@ pub mod pdf;
 
 use commands::files::{
     LaunchFiles, UntitledFiles, create_blank_pdf, export_without_annotations, get_launch_files, merge_pdfs, open_pdf, path_exists, pdf_args,
-    read_document, remove_blank_pdf, save_pdf, startup_files,
+    read_document, remove_blank_pdf, save_pdf, startup_files, sweep_blank_pdfs,
 };
 use commands::links::{open_url, reveal_file};
 use commands::page_sources::{PageSourceStore, page_source_bytes, snapshot_page_source};
@@ -74,6 +74,7 @@ pub fn run() {
             open_pdf,
             create_blank_pdf,
             remove_blank_pdf,
+            sweep_blank_pdfs,
             get_launch_files,
             load_settings,
             save_settings,

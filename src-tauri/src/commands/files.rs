@@ -1,7 +1,9 @@
 use std::collections::{HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::SystemTime;
 
 use serde::Serialize;
 use tauri::State;
@@ -355,17 +357,32 @@ pub async fn path_exists(path: String) -> Result<bool, AppError> {
 
 /// Temp PDFs created for untitled tabs, tracked so only our own temp files are
 /// removed when saved under a real name, closed, or when the app exits.
-#[derive(Default)]
-pub struct UntitledFiles(Mutex<HashSet<PathBuf>>);
+pub struct UntitledFiles {
+    paths: Mutex<HashSet<PathBuf>>,
+    /// When this run started: temp files last written before it are not ours.
+    started: SystemTime,
+}
+
+impl Default for UntitledFiles {
+    fn default() -> Self {
+        UntitledFiles { paths: Mutex::default(), started: SystemTime::now() }
+    }
+}
 
 impl UntitledFiles {
     pub fn track(&self, path: PathBuf) {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).insert(path);
+        self.paths.lock().unwrap_or_else(|e| e.into_inner()).insert(path);
+    }
+
+    /// The file names of the temp files this run tracks.
+    fn names(&self) -> Vec<OsString> {
+        let paths = self.paths.lock().unwrap_or_else(|e| e.into_inner());
+        paths.iter().filter_map(|p| p.file_name().map(OsString::from)).collect()
     }
 
     /// Deletes `path` if it is one of ours; whether it was.
     pub fn remove(&self, path: &Path) -> bool {
-        let ours = self.0.lock().unwrap_or_else(|e| e.into_inner()).remove(path);
+        let ours = self.paths.lock().unwrap_or_else(|e| e.into_inner()).remove(path);
         if ours {
             let _ = std::fs::remove_file(path);
         }
@@ -373,14 +390,17 @@ impl UntitledFiles {
     }
 
     pub fn remove_all(&self) {
-        let paths: Vec<PathBuf> = self.0.lock().unwrap_or_else(|e| e.into_inner()).drain().collect();
+        let paths: Vec<PathBuf> = self.paths.lock().unwrap_or_else(|e| e.into_inner()).drain().collect();
         for p in paths {
             let _ = std::fs::remove_file(p);
         }
     }
 }
 
-const BLANK_PREFIX: &str = "juliepdf-new-";
+/// Test builds (`tauri dev`) share the temp folder with the installed app but
+/// not its recovery files (see dev.rs): a prefix of their own keeps each
+/// app's sweep (`sweep_blank_pdfs`) away from the other's temp files.
+const BLANK_PREFIX: &str = if cfg!(dev) { "juliepdf-dev-new-" } else { "juliepdf-new-" };
 
 /// Writes a minimal one-page A4 blank PDF into `dir` under a fresh UUID name.
 pub fn create_blank_file_in(dir: &Path) -> Result<PathBuf, AppError> {
@@ -402,15 +422,53 @@ pub async fn create_blank_pdf(state: State<'_, UntitledFiles>) -> Result<String,
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// Whether `name` is a file name `create_blank_file_in` gives a blank PDF
+/// (`juliepdf-new-<uuid>.pdf`).
+fn is_blank_name(name: &OsStr) -> bool {
+    name.to_str()
+        .and_then(|n| n.strip_prefix(BLANK_PREFIX)?.strip_suffix(".pdf"))
+        .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+}
+
 /// Whether `path` is named like a blank PDF `create_blank_file_in(dir)` writes
-/// (`juliepdf-new-<uuid>.pdf` directly in `dir`).
+/// (directly in `dir`).
 fn is_blank_file_in(path: &Path, dir: &Path) -> bool {
-    path.parent() == Some(dir)
-        && path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .and_then(|n| n.strip_prefix(BLANK_PREFIX)?.strip_suffix(".pdf"))
-            .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+    path.parent() == Some(dir) && path.file_name().is_some_and(is_blank_name)
+}
+
+/// Deletes the blank PDFs in `dir` that earlier runs left behind: those last
+/// written before `before` (this run's are newer) whose file name is not in
+/// `keep`. Returns how many were deleted. Only names are read, and the
+/// metadata of the few that match.
+pub fn sweep_blank_files_in(dir: &Path, keep: &HashSet<OsString>, before: SystemTime) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if !is_blank_name(&name) || keep.contains(&name) {
+            continue;
+        }
+        let old = entry.metadata().and_then(|m| m.modified()).is_ok_and(|m| m < before);
+        if old && std::fs::remove_file(entry.path()).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+/// Deletes the temp PDFs of untitled tabs that a crashed run left behind and
+/// nothing uses any more: an untitled tab without edits has no recovery
+/// snapshot, so nothing else would ever delete its file. `keep` are the paths
+/// the recovery snapshots refer to; this run's own files are kept too.
+#[tauri::command]
+pub async fn sweep_blank_pdfs(keep: Vec<String>, state: State<'_, UntitledFiles>) -> Result<usize, AppError> {
+    let mut keep: HashSet<OsString> =
+        keep.iter().filter_map(|p| Path::new(p).file_name().map(OsString::from)).collect();
+    keep.extend(state.names());
+    let before = state.started;
+    blocking(move || Ok(sweep_blank_files_in(&std::env::temp_dir(), &keep, before))).await
 }
 
 /// Removes an untitled tab's temp PDF: one this run tracks, or one a crashed
@@ -559,8 +617,41 @@ mod tests {
         let other = tempfile::tempdir().unwrap();
         assert!(!is_blank_file_in(&blank, other.path()), "only directly in the temp dir");
         assert!(!is_blank_file_in(&dir.path().join("user.pdf"), dir.path()));
-        assert!(!is_blank_file_in(&dir.path().join("juliepdf-new-notes.pdf"), dir.path()));
-        let uuid_named = format!("juliepdf-new-{}.txt", uuid::Uuid::new_v4());
+        assert!(!is_blank_file_in(&dir.path().join(format!("{BLANK_PREFIX}notes.pdf")), dir.path()));
+        let uuid_named = format!("{BLANK_PREFIX}{}.txt", uuid::Uuid::new_v4());
         assert!(!is_blank_file_in(&dir.path().join(uuid_named), dir.path()));
+    }
+
+    #[test]
+    fn sweep_deletes_blank_pdfs_left_behind_but_not_kept_newer_or_other_files() {
+        use std::time::Duration;
+        let dir = tempfile::tempdir().unwrap();
+        let left = create_blank_file_in(dir.path()).unwrap();
+        let in_snapshot = create_blank_file_in(dir.path()).unwrap();
+        let user = dir.path().join("user.pdf");
+        std::fs::write(&user, b"%PDF-1.4").unwrap();
+        let look_alike = dir.path().join(format!("{BLANK_PREFIX}notes.pdf"));
+        std::fs::write(&look_alike, b"%PDF-1.4").unwrap();
+        let keep = HashSet::from([in_snapshot.file_name().unwrap().to_owned()]);
+
+        // A run that started before the files were written: they are its own.
+        let earlier = SystemTime::now() - Duration::from_secs(60);
+        assert_eq!(sweep_blank_files_in(dir.path(), &keep, earlier), 0);
+        assert!(left.exists());
+
+        // A later run: only the file no snapshot refers to goes.
+        let later = SystemTime::now() + Duration::from_secs(60);
+        assert_eq!(sweep_blank_files_in(dir.path(), &keep, later), 1);
+        assert!(!left.exists());
+        assert!(in_snapshot.exists() && user.exists() && look_alike.exists());
+
+        assert_eq!(sweep_blank_files_in(&dir.path().join("missing"), &keep, later), 0);
+    }
+
+    #[test]
+    fn untitled_files_names_its_tracked_files() {
+        let tracked = UntitledFiles::default();
+        tracked.track(PathBuf::from("dir").join("a.pdf"));
+        assert_eq!(tracked.names(), vec![OsString::from("a.pdf")]);
     }
 }
