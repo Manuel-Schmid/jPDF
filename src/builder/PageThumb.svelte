@@ -16,7 +16,6 @@
     renderSize,
     selected,
     lifted = false,
-    drop = null,
     observe,
     onselect,
     onopen,
@@ -33,10 +32,8 @@
     /** Box size the thumbnail is rendered for (the slider's committed value). */
     renderSize: number
     selected: boolean
-    /** One of the pages being dragged (dimmed). */
+    /** One of the pages being dragged (its page dimmed, its selection kept). */
     lifted?: boolean
-    /** Drop marker on this tile's side: the dragged pages land before or after it. */
-    drop?: 'before' | 'after' | null
     /** Calls back with whether the tile is near the viewport; returns the unsubscribe. */
     observe: (el: Element, cb: (visible: boolean) => void) => () => void
     onselect: (i: number, e: MouseEvent) => void
@@ -135,8 +132,6 @@
   class="tile"
   class:selected
   class:lifted
-  class:drop-before={drop === 'before'}
-  class:drop-after={drop === 'after'}
   data-index={index}
   style:--box="{size}px"
   aria-pressed={selected}
@@ -168,7 +163,6 @@
 
 <style>
   .tile {
-    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -187,25 +181,13 @@
   .tile:hover {
     background: var(--surface-hover);
   }
-  .tile.lifted {
-    opacity: 0.4;
+  /* Dragged: the page fades, its selection outline stays (dashed). */
+  .tile.lifted canvas,
+  .tile.lifted .annotations {
+    opacity: 0.35;
   }
-  /* Inside the tile: content-visibility clips anything drawn outside it. */
-  .tile.drop-before::before,
-  .tile.drop-after::after {
-    content: '';
-    position: absolute;
-    top: 8px;
-    bottom: 8px;
-    width: 3px;
-    border-radius: 2px;
-    background: var(--accent);
-  }
-  .tile.drop-before::before {
-    left: 0;
-  }
-  .tile.drop-after::after {
-    right: 0;
+  .tile.selected.lifted .page {
+    outline-style: dashed;
   }
   .tile.selected {
     background: var(--accent-soft);

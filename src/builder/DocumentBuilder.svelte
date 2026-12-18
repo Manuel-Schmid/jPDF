@@ -6,6 +6,7 @@
   import { onMount, tick } from 'svelte'
   import { edgeScroll, type EdgeScroll } from '../toolbar/edgeScroll'
   import { DRAG_THRESHOLD } from '../toolbar/reorder'
+  import { dropLine, type DropLine } from './dropLine'
   import { firstOccurrences } from '../core/session/pages'
   import type { DocumentSession } from '../core/session/session.svelte'
   import { toasts } from '../ui/toasts.svelte'
@@ -121,22 +122,25 @@
 
   /*
    * Dragging tiles: a press becomes a drag past DRAG_THRESHOLD. It moves the
-   * selected pages when the pressed tile is one of them, else only that
-   * page. Tiles stay where they are; a marker on the tile under the pointer
-   * shows where the pages land, and the page list changes once, on drop.
+   * selected pages when the pressed tile is one of them, else only that page
+   * (which becomes the selection). Tiles stay where they are, dimmed; a label
+   * by the pointer names what is dragged, one line in the gap shows where it
+   * lands, and the page list changes once, on drop.
    */
   let press: { i: number; x: number; y: number; pointerId: number } | null = null
-  let drag = $state<{ pages: number[]; tile: number; after: boolean } | null>(null)
-  let pointer = { x: 0, y: 0 }
+  let drag = $state<{ pages: number[]; gap: number | null; line: DropLine | null } | null>(null)
+  /** Pointer in client px (the label follows it). */
+  let pointer = $state({ x: 0, y: 0 })
   let edge: EdgeScroll | null = null
   let suppressClick = false
-  /** Gap of the page list the dragged pages land in; null while it would change nothing. */
-  const dropGap = $derived.by(() => {
-    if (!drag || drag.tile < 0) return null
-    const gap = drag.after ? drag.tile + 1 : drag.tile
-    return movesNothing(drag.pages, gap) ? null : gap
-  })
+  let grid: HTMLDivElement
   const lifted = $derived(new Set(drag?.pages ?? []))
+  /** The drop line in grid px; hidden where the drop would change nothing. */
+  const line = $derived.by(() => {
+    if (!drag?.line || drag.gap === null || movesNothing(drag.pages, drag.gap)) return null
+    const g = grid.getBoundingClientRect()
+    return { x: drag.line.x - g.left, top: drag.line.top - g.top, height: drag.line.bottom - drag.line.top }
+  })
 
   function onpress(i: number, e: PointerEvent) {
     if (e.button !== 0 || press) return
@@ -151,7 +155,8 @@
     pointer = { x: e.clientX, y: e.clientY }
     if (!drag) {
       if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < DRAG_THRESHOLD) return
-      drag = { pages: sel.selected.has(press.i) ? sortedSelection(sel) : [press.i], tile: -1, after: false }
+      if (!sel.selected.has(press.i)) sel = selectOnly([press.i])
+      drag = { pages: sortedSelection(sel), gap: null, line: null }
       edge = edgeScroll(scroller, true, press.y)
       scroller.addEventListener('scroll', track)
     }
@@ -159,23 +164,29 @@
     track()
   }
 
-  /** Puts the marker at the tile under the pointer (also as the grid scrolls under it). */
+  const tileBox = (i: number) => (i >= 0 && i < count ? grid.children[i]?.getBoundingClientRect() ?? null : null)
+
+  /** Finds the gap under the pointer (also as the grid scrolls under it). */
   function track() {
     if (!drag) return
     const { x, y } = pointer
     const tile = document.elementFromPoint(x, y)?.closest<HTMLElement>('.tile')
-    if (tile && scroller.contains(tile)) {
+    let gap: number
+    let onPrev: boolean
+    if (tile && grid.contains(tile)) {
+      const i = Number(tile.dataset.index)
       const r = tile.getBoundingClientRect()
-      drag.tile = Number(tile.dataset.index)
-      drag.after = x > r.left + r.width / 2
-      return
+      onPrev = x > r.left + r.width / 2
+      gap = onPrev ? i + 1 : i
+    } else {
+      // Past the last tile (the empty end of its row, or below it): after it.
+      const last = tileBox(count - 1)
+      if (!last || !(y > last.bottom || (y > last.top && x > last.right))) return
+      gap = count
+      onPrev = true
     }
-    // Past the last tile (the empty end of its row, or below it): after it.
-    const last = scroller.querySelector<HTMLElement>('.tile:last-child')?.getBoundingClientRect()
-    if (last && (y > last.bottom || (y > last.top && x > last.right))) {
-      drag.tile = count - 1
-      drag.after = true
-    }
+    drag.gap = gap
+    drag.line = dropLine(tileBox(gap - 1), tileBox(gap), onPrev)
   }
 
   function stopDrag() {
@@ -191,7 +202,7 @@
   function endDrag(e: PointerEvent) {
     if (press && e.pointerId !== press.pointerId) return
     const d = drag
-    const gap = dropGap
+    const gap = d && d.gap !== null && !movesNothing(d.pages, d.gap) ? d.gap : null
     stopDrag()
     drag = null
     if (!d) return
@@ -328,7 +339,7 @@
   </header>
 
   <div class="scroller" class:dragging={drag !== null} bind:this={scroller}>
-    <div class="grid" style:--tile="{size + 24}px">
+    <div class="grid" style:--tile="{size + 24}px" bind:this={grid}>
       {#each session.pages as entry, i (i)}
         <PageThumb
           {session}
@@ -339,15 +350,22 @@
           {renderSize}
           selected={sel.selected.has(i)}
           lifted={lifted.has(i)}
-          drop={dropGap === null || drag?.tile !== i ? null : drag.after ? 'after' : 'before'}
           {observe}
           {onselect}
           {onpress}
           onopen={(i) => onclose(i + 1)}
         />
       {/each}
+      {#if line}
+        <div class="drop-line" style:left="{line.x}px" style:top="{line.top}px" style:height="{line.height}px"></div>
+      {/if}
     </div>
   </div>
+  {#if drag}
+    <div class="drag-label" style:left="{pointer.x + 14}px" style:top="{pointer.y + 14}px">
+      {drag.pages.length === 1 ? `Page ${drag.pages[0] + 1}` : `${drag.pages.length} pages`}
+    </div>
+  {/if}
 
   <footer>
     <button type="button" class="action count" onclick={toggleAll} title={withShortcut('Select all / none', 'builder.selectAll')}>
@@ -425,10 +443,34 @@
     cursor: grabbing;
   }
   .grid {
+    position: relative;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(var(--tile), 1fr));
     gap: 4px;
     justify-items: center;
+  }
+  /* Not a grid item: absolutely placed in the gap (see dropLine). */
+  .drop-line {
+    position: absolute;
+    width: 4px;
+    margin-left: -2px;
+    border-radius: 2px;
+    background: var(--accent);
+    box-shadow: 0 0 0 2px var(--bg);
+    pointer-events: none;
+  }
+  .drag-label {
+    position: fixed;
+    z-index: 10;
+    padding: 3px 8px;
+    border-radius: var(--radius-sm);
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    pointer-events: none;
+    box-shadow: var(--page-shadow);
   }
   footer {
     display: flex;
