@@ -1,7 +1,9 @@
 import type { PageViewport } from 'pdfjs-dist'
 import { annotationKinds } from '../../core/registry/annotationKinds'
 import type { PageFrame } from '../../core/registry/tools'
-import type { Annotation, Point } from '../../core/session/model'
+import { rectCentre } from '../../core/geometry/rotation'
+import { normalizeRotation } from '../../core/geometry/textLayout'
+import type { Annotation, Point, Rect } from '../../core/session/model'
 import { toScreenRect } from './handles'
 
 export type { PageFrame }
@@ -20,6 +22,33 @@ export function clampShift(d: number, lo: number, hi: number): number {
   return Math.min(Math.max(d, Math.min(lo, 0)), Math.max(hi, 0))
 }
 
+/**
+ * `a` as it must be stored on a page whose rotation (`/Rotate`) is `delta`
+ * degrees more than its own page's, so it looks the same on screen there.
+ * Annotations are stored in the page's unrotated space: ink and lines are
+ * turned by `delta` (counter-clockwise in PDF space, undoing the page's
+ * clockwise turn). Text boxes, shapes and images are drawn upright in their
+ * screen box, so their rect only swaps width and height (around its centre)
+ * on a quarter turn: their own turn and a text box's lines stay as they are.
+ */
+export function turnedForPage(a: Annotation, delta: number): Annotation {
+  const d = normalizeRotation(delta)
+  if (d === 0) return a
+  if (a.kind === 'freetext' || a.kind === 'image' || a.kind === 'shape') {
+    return d === 180 ? a : { ...a, rect: swappedRect(a.rect) }
+  }
+  const kind = annotationKinds.get(a.kind)
+  return kind.rotate ? kind.rotate(a, rectCentre(kind.bounds(a)), d) : a
+}
+
+/** `r` with width and height swapped, around its centre. */
+function swappedRect(r: Rect): Rect {
+  const [cx, cy] = rectCentre(r)
+  const w = r[3] - r[1]
+  const h = r[2] - r[0]
+  return [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2]
+}
+
 /** `a` moved onto page `page` so its screen box's top-left is `[left, top]` (page px). */
 function placeOn(a: Annotation, page: number, vp: PageViewport, left: number, top: number): Annotation {
   const kind = annotationKinds.get(a.kind)
@@ -36,7 +65,8 @@ function placeOn(a: Annotation, page: number, vp: PageViewport, left: number, to
  * edge, then it snaps flush onto the facing edge of the previous or next page
  * (or lands where the pointer puts it there, after a fast move) and the drag
  * is re-based there. Snaps chain; without a mounted neighbour at most half of
- * it goes out.
+ * it goes out. Onto a page of another rotation it is turned to look the same
+ * (turnedForPage), once per snap.
  */
 export function dragAcrossPages(
   drag: CrossPageDrag,
@@ -52,23 +82,26 @@ export function dragAcrossPages(
   let naturalTop = client[1] - drag.anchor[1] + box0[1]
   let page = drag.base.page
   let frame = start
+  /** The element as stored on `page` (turned at each snap onto another rotation). */
+  let base = drag.base
   let left = box0[0] + dx
   let snapped = false
   // Each pass moves one page, always in the same direction (a snap down never
   // asks for the page above and vice versa), until a page has no neighbour.
   for (;;) {
-    const box = toScreenRect(kind.bounds(drag.base), frame.vp)
+    const box = toScreenRect(kind.bounds(base), frame.vp)
     const h = box[3] - box[1]
     const H = frame.vp.height
     const top = naturalTop - frame.origin[1]
     const next = top + h - H > h / 2 ? page + 1 : -top > h / 2 ? page - 1 : null
     const to = next === null || next < 0 ? null : frameOf(next)
     if (next === null || !to) {
-      const a = placeOn(drag.base, page, frame.vp, left, Math.min(Math.max(top, -h / 2), H - h / 2))
+      const a = placeOn(base, page, frame.vp, left, Math.min(Math.max(top, -h / 2), H - h / 2))
       const anchor: Point = [client[0] - frame.origin[0], client[1] - frame.origin[1]]
       return { annotation: a, drag: snapped ? { base: a, anchor } : drag }
     }
-    const toBox = toScreenRect(kind.bounds(drag.base), to.vp)
+    const turned = turnedForPage(base, (to.vp.rotation ?? 0) - (frame.vp.rotation ?? 0))
+    const toBox = toScreenRect(kind.bounds(turned), to.vp)
     const th = toBox[3] - toBox[1]
     const relTop = naturalTop - to.origin[1]
     // Snap flush onto the facing edge unless the pointer already put it further in.
@@ -77,6 +110,7 @@ export function dragAcrossPages(
     naturalTop = to.origin[1] + t
     page = next
     frame = to
+    base = turned
     snapped = true
   }
 }
