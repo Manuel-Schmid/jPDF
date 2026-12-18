@@ -53,6 +53,12 @@ export interface Rotatable { rotation?: number }
  */
 export interface FreeTextAnnotation extends Base, Rotatable { kind: 'freetext'; rect: Rect; text: string; lines: string[]; fontSize: number; textColor: RGB; background: { color: RGB; opacity: number } | null; align: TextAlign; bold?: boolean; italic?: boolean }
 /**
+ * The stroke of a shape's border or of a line. `dash`: the dash pattern
+ * (on, off, …) in multiples of `width`, so it scales with the width, drawn
+ * with flat ends (saved as `/BS /S /D`); absent: solid.
+ */
+export interface StrokeStyle { color: RGB; width: number; opacity: number; dash?: number[] }
+/**
  * Rectangle or circle. `rect` is the geometric outline (centre of the border
  * stroke, x1 < x2, y1 < y2), for circles the circle's bounding box (an
  * ellipse once resized). At least one of border and fill is set.
@@ -61,7 +67,7 @@ export interface ShapeAnnotation extends Base, Rotatable {
   kind: 'shape'
   shape: 'rect' | 'circle'
   rect: Rect
-  border: { color: RGB; width: number; opacity: number } | null
+  border: StrokeStyle | null
   fill: { color: RGB; opacity: number } | null
 }
 /**
@@ -73,7 +79,7 @@ export interface LineAnnotation extends Base {
   kind: 'line'
   points: Point[]
   arrow: boolean
-  border: { color: RGB; width: number; opacity: number }
+  border: StrokeStyle
 }
 /**
  * A pasted image, drawn upright on screen and stretched to fill `rect`

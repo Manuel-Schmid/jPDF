@@ -11,23 +11,33 @@
     return `${x} ${y}`
   }
   // One path for line and arrowhead: where they meet, a translucent stroke is
-  // not darkened twice (as in the saved appearance).
-  const d = $derived.by(() => {
-    let out = a.points.map((p, i) => `${i === 0 ? 'M' : 'L'}${xy(p)}`).join(' ')
-    const head = a.arrow ? arrowHead(a.points, a.border.width) : null
-    if (head) out += ` M${xy(head[0])} L${xy(head[1])} L${xy(head[2])}`
-    return out
+  // not darkened twice (as in the saved appearance). A dashed line's
+  // arrowhead is a path of its own, drawn solid: dashed, its short wings
+  // would fall apart.
+  const line = $derived(a.points.map((p, i) => `${i === 0 ? 'M' : 'L'}${xy(p)}`).join(' '))
+  const head = $derived.by(() => {
+    const h = a.arrow ? arrowHead(a.points, a.border.width) : null
+    return h ? `M${xy(h[0])} L${xy(h[1])} L${xy(h[2])}` : null
+  })
+  const stroke = $derived({
+    fill: 'none',
+    stroke: cssColor(a.border.color),
+    'stroke-width': a.border.width * vp.scale,
+    'stroke-opacity': a.border.opacity < 1 ? a.border.opacity : undefined,
+    'stroke-linejoin': 'round' as const,
   })
 </script>
 
 <g>
-  <path
-    {d}
-    fill="none"
-    stroke={cssColor(a.border.color)}
-    stroke-width={a.border.width * vp.scale}
-    stroke-opacity={a.border.opacity < 1 ? a.border.opacity : undefined}
-    stroke-linecap="round"
-    stroke-linejoin="round"
-  />
+  {#if a.border.dash}
+    <path
+      d={line}
+      {...stroke}
+      stroke-dasharray={a.border.dash.map((v) => v * a.border.width * vp.scale).join(' ')}
+      stroke-linecap="butt"
+    />
+    {#if head}<path d={head} {...stroke} stroke-linecap="round" />{/if}
+  {:else}
+    <path d={head ? `${line} ${head}` : line} {...stroke} stroke-linecap="round" />
+  {/if}
 </g>

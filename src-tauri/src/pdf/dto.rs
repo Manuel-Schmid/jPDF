@@ -138,6 +138,20 @@ pub struct Stroke {
     pub color: [f64; 3],
     pub width: f64,
     pub opacity: f64,
+    /// Dash pattern (on, off, …) in multiples of `width`, so it scales with
+    /// the width; drawn with flat ends, as `/BS /D` is. Absent: solid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dash: Option<Vec<f64>>,
+}
+
+impl Stroke {
+    /// The dash pattern in pt, if dashed. A pattern PDF does not allow
+    /// (empty, negative entries, or all zero) is drawn solid.
+    pub fn dash_pt(&self) -> Option<Vec<f64>> {
+        let d = self.dash.as_ref()?;
+        let usable = d.iter().all(|v| v.is_finite() && *v >= 0.0) && d.iter().any(|v| *v > 0.0);
+        usable.then(|| d.iter().map(|v| v * self.width).collect())
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]

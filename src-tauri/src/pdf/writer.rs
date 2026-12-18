@@ -655,9 +655,10 @@ impl Writer {
             }
             annot.set("JuliePDF", private);
         }
-        // A dashed border made elsewhere stays dashed (JuliePDF itself draws solid ones).
+        // Ink has no dash in the model: one made elsewhere stays dashed
+        // (shapes and lines keep theirs in `Stroke::dash`).
         if let Some(id) = existing
-            && matches!(dto, AnnotationDto::Shape { .. } | AnnotationDto::Line { .. } | AnnotationDto::Ink { .. })
+            && matches!(dto, AnnotationDto::Ink { .. })
             && let Some(dash) = self.prev().get_dictionary(id).ok().and_then(|d| dash_pattern(self.prev(), d))
         {
             set_dash(&mut annot, &mut ap, &dash);
@@ -1143,7 +1144,7 @@ fn build_annotation(
             check_finite(
                 rect.iter()
                     .chain([rotation])
-                    .chain(border.iter().flat_map(|b| b.color.iter().chain([&b.width, &b.opacity])))
+                    .chain(border.iter().flat_map(|b| b.color.iter().chain([&b.width, &b.opacity]).chain(b.dash.iter().flatten())))
                     .chain(fill.iter().flat_map(|f| f.color.iter().chain([&f.opacity]))),
             )?;
             let r = normalized(*rect);
@@ -1170,7 +1171,8 @@ fn build_annotation(
                     .iter()
                     .flatten()
                     .chain(&border.color)
-                    .chain([&border.width, &border.opacity]),
+                    .chain([&border.width, &border.opacity])
+                    .chain(border.dash.iter().flatten()),
             )?;
             if points.len() < 2 {
                 return Ok(None);
@@ -1192,6 +1194,14 @@ fn build_annotation(
     }
 }
 
+/// `/BS`: width `w`, solid (`/S /S`) or dashed (`/S /D`, pattern `/D` in pt).
+fn border_style(w: f64, dash: Option<Vec<f64>>) -> Dictionary {
+    match dash {
+        Some(d) => dictionary! { "W" => num(w), "S" => "D", "D" => nums(&d) },
+        None => dictionary! { "W" => num(w), "S" => "S" },
+    }
+}
+
 /// `/C` is the border colour and `/IC` the fill colour, each an empty array
 /// when absent (so an update also clears a previously saved colour); `/BS /W`
 /// is 0 without a border. `/CA` stays 1: fill and border opacity differ and
@@ -1207,7 +1217,7 @@ fn shape_dict(shape: ShapeKind, rect: [f64; 4], border: Option<&Stroke>, fill: O
         "Subtype" => subtype,
         "C" => border.map_or(Object::Array(Vec::new()), |b| nums(&b.color)),
         "IC" => fill.map_or(Object::Array(Vec::new()), |f| nums(&f.color)),
-        "BS" => dictionary! { "W" => num(border.map_or(0.0, |b| b.width)), "S" => "S" },
+        "BS" => border_style(border.map_or(0.0, |b| b.width), border.and_then(Stroke::dash_pt)),
         "CA" => 1,
         "JuliePDF" => dictionary! {
             "v" => 1,
@@ -1228,7 +1238,7 @@ fn line_dict(points: &[[f64; 2]], arrow: bool, border: &Stroke) -> Dictionary {
     let mut d = dictionary! {
         "C" => nums(&border.color),
         "CA" => num(border.opacity),
-        "BS" => dictionary! { "W" => num(border.width), "S" => "S" },
+        "BS" => border_style(border.width, border.dash_pt()),
         "LE" => vec![Object::Name(b"None".to_vec()), Object::Name(end.as_bytes().to_vec())],
         "JuliePDF" => dictionary! { "v" => 1 },
     };

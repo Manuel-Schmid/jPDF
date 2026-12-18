@@ -49,6 +49,12 @@ describe('shape kind rendering', () => {
       .toEqual(['rgb(0,0,255)', '0.25', 'rgb(255,0,0)', '4', '0.5'])
   })
 
+  it('a dashed border: the pattern scaled by width and zoom', () => {
+    const r = mount(shape({ border: { color: [1, 0, 0], width: 2, opacity: 1, dash: [3, 2] } })).querySelector('rect')!
+    expect(r.getAttribute('stroke-dasharray')).toBe('12 8')
+    expect(mount(shape()).querySelector('rect')!.hasAttribute('stroke-dasharray')).toBe(false)
+  })
+
   it('renders a circle as an ellipse, fill none and stroke none when absent', () => {
     const outline = mount(shape({ shape: 'circle', fill: null })).querySelector('ellipse')!
     expect(attrs(outline, ['cx', 'cy', 'rx', 'ry'])).toEqual(['60', '140', '40', '20'])

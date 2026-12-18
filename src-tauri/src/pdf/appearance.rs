@@ -955,7 +955,7 @@ pub fn shape_appearance(shape: ShapeKind, rect: [f64; 4], border: Option<&Stroke
         gstates.push(NamedGState { name: "GSf", fill_opacity: Some(f.opacity), stroke_opacity: None });
     }
     if let Some(b) = border {
-        c.push_str(&format!("q\n/GSs gs\n{} w\n{} RG\n{path}S\nQ\n", fmt_num(b.width), rgb(b.color)));
+        c.push_str(&format!("q\n/GSs gs\n{} w\n{}{} RG\n{path}S\nQ\n", fmt_num(b.width), dash_ops(b), rgb(b.color)));
         gstates.push(NamedGState { name: "GSs", fill_opacity: None, stroke_opacity: Some(b.opacity) });
     }
     Appearance {
@@ -969,6 +969,18 @@ pub fn shape_appearance(shape: ShapeKind, rect: [f64; 4], border: Option<&Stroke
         gstates,
         group: None,
         image: false,
+    }
+}
+
+/// The dash operators of a dashed stroke (its pattern in pt and flat ends,
+/// as viewers draw `/BS /D`); empty for a solid one.
+fn dash_ops(b: &Stroke) -> String {
+    match b.dash_pt() {
+        Some(d) => {
+            let pattern: Vec<String> = d.iter().map(|&v| fmt_num(v)).collect();
+            format!("[{}] 0 d\n0 J\n", pattern.join(" "))
+        }
+        None => String::new(),
     }
 }
 
@@ -993,7 +1005,9 @@ pub fn arrow_head(points: &[[f64; 2]], width: f64) -> Option<[[f64; 2]; 3]> {
     Some([left, tip, right])
 }
 
-/// Line/PolyLine appearance: one stroked path (round caps and joins) through
+/// Line/PolyLine appearance: one stroked path (round caps and joins; flat
+/// caps when dashed, see `dash_ops`, with the arrowhead then stroked
+/// separately and solid) through
 /// `points` and, with `arrow`, the arrowhead's wings, so a translucent stroke
 /// is not darkened twice where they meet. Opacity in `GS0`; `bbox` = the
 /// points and wing ends, expanded by half the width plus 1. Callers pass at
@@ -1015,9 +1029,10 @@ pub fn line_appearance(points: &[[f64; 2]], arrow: bool, border: &Stroke) -> App
 {} w
 1 J
 1 j
-{} {} {} RG
+{}{} {} {} RG
 ",
         fmt_num(border.width),
+        dash_ops(border),
         fmt_num(c[0]),
         fmt_num(c[1]),
         fmt_num(c[2])
@@ -1026,15 +1041,14 @@ pub fn line_appearance(points: &[[f64; 2]], arrow: bool, border: &Stroke) -> App
         out.push_str(&format!("{} {}
 ", pt(*p), if i == 0 { "m" } else { "l" }));
     }
-    if let Some([left, tip, right]) = head {
-        out.push_str(&format!("{} m
-{} l
-{} l
-", pt(left), pt(tip), pt(right)));
+    let wings = head.map(|[left, tip, right]| format!("{} m\n{} l\n{} l\n", pt(left), pt(tip), pt(right)));
+    match (wings, border.dash_pt().is_some()) {
+        // A dashed line's arrowhead is stroked on its own, solid with round
+        // caps: dashed, its short wings would fall apart.
+        (Some(w), true) => out.push_str(&format!("S\n[] 0 d\n1 J\n{w}S\nQ\n")),
+        (Some(w), false) => out.push_str(&format!("{w}S\nQ\n")),
+        (None, _) => out.push_str("S\nQ\n"),
     }
-    out.push_str("S
-Q
-");
     Appearance {
         bbox: [x1 - pad, y1 - pad, x2 + pad, y2 + pad],
         content: out.into_bytes(),
@@ -1065,7 +1079,7 @@ mod tests {
 
     #[test]
     fn line_appearance_strokes_line_and_arrowhead_in_one_path() {
-        let border = super::Stroke { color: [1.0, 0.0, 0.0], width: 2.0, opacity: 0.5 };
+        let border = super::Stroke { color: [1.0, 0.0, 0.0], width: 2.0, opacity: 0.5, dash: None };
         let a = super::line_appearance(&[[0.0, 0.0], [50.0, 0.0], [50.0, 40.0]], true, &border);
         let c = String::from_utf8(a.content.clone()).unwrap();
         assert!(c.starts_with("q
@@ -1127,7 +1141,7 @@ mod tests {
 
     #[test]
     fn shape_appearance_rect_fill_then_stroke() {
-        let border = Stroke { color: [1.0, 0.0, 0.0], width: 2.0, opacity: 0.5 };
+        let border = Stroke { color: [1.0, 0.0, 0.0], width: 2.0, opacity: 0.5, dash: None };
         let fill = Fill { color: [0.0, 0.0, 1.0], opacity: 0.25 };
         let a = shape_appearance(ShapeKind::Rect, [30.0, 40.0, 10.0, 20.0], Some(&border), Some(&fill));
         assert_eq!(

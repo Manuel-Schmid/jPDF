@@ -43,6 +43,22 @@ describe('line kind rendering', () => {
     expect(p.getAttribute('stroke-linecap')).toBe('round')
   })
 
+  it('a dashed line: the pattern scaled by width and zoom, with flat ends', () => {
+    const p = mount(line({ border: { color: [1, 0, 0], width: 2, opacity: 1, dash: [1, 1] } })).querySelector('path')!
+    expect(p.getAttribute('stroke-dasharray')).toBe('4 4')
+    expect(p.getAttribute('stroke-linecap')).toBe('butt')
+    expect(mount(line()).querySelector('path')!.hasAttribute('stroke-dasharray')).toBe(false)
+  })
+
+  it("a dashed arrow's head is drawn solid, as a path of its own", () => {
+    const paths = mount(line({ arrow: true, border: { color: [1, 0, 0], width: 2, opacity: 1, dash: [3, 2] } })).querySelectorAll('path')
+    expect(paths).toHaveLength(2)
+    expect(paths[0].getAttribute('d')).toBe('M20 160 L100 160')
+    expect(paths[0].getAttribute('stroke-dasharray')).toBe('12 8')
+    expect(paths[1].hasAttribute('stroke-dasharray')).toBe(false)
+    expect(paths[1].getAttribute('stroke-linecap')).toBe('round')
+  })
+
   it('an arrow adds the arrowhead to the same path', () => {
     const d = mount(line({ arrow: true })).querySelector('path')!.getAttribute('d')!
     expect(d.startsWith('M20 160 L100 160 M')).toBe(true)

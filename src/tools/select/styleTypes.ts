@@ -1,4 +1,4 @@
-import type { Annotation, RGB, ShapeAnnotation, TextAlign } from '../../core/session/model'
+import type { Annotation, RGB, ShapeAnnotation, StrokeStyle, TextAlign } from '../../core/session/model'
 
 /**
  * Which set of style controls edits a selection: the same controls the tool
@@ -39,7 +39,7 @@ export interface ShapeKindStyle {
 }
 export interface LineStyle {
   arrow: boolean
-  border: { color: RGB; width: number; opacity: number }
+  border: StrokeStyle
 }
 export type StyleValue = TextStyle | PenStyle | MarkerStyle | TextLineStyle | ShapeKindStyle | LineStyle
 

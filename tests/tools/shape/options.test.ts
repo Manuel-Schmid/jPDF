@@ -83,3 +83,26 @@ describe('shape tool options', () => {
     expect(update).toHaveBeenLastCalledWith({ border: { ...settings.border, width: 5.5 }, fill: null })
   })
 })
+
+describe('line style', () => {
+  it('switches the border between solid, dashed and dotted, keeping colour, width and opacity', async () => {
+    const update = vi.fn()
+    const r = render(Options, { props: { settings, update } })
+    const group = r.getByRole('radiogroup', { name: 'Border style' })
+    expect(within(group).getByRole('radio', { name: 'Solid' }).getAttribute('aria-checked')).toBe('true')
+    await fireEvent.click(within(group).getByRole('radio', { name: 'Dashed' }))
+    expect(update).toHaveBeenLastCalledWith({ border: { ...settings.border, dash: [3, 2] }, fill: null })
+    await fireEvent.click(within(group).getByRole('radio', { name: 'Dotted' }))
+    expect(update).toHaveBeenLastCalledWith({ border: { ...settings.border, dash: [1, 1] }, fill: null })
+  })
+
+  it('lines have it too, and show their current style', async () => {
+    const update = vi.fn()
+    const dotted = { ...settings, shape: 'line' as const, border: { ...settings.border!, dash: [1, 1] } }
+    const r = render(Options, { props: { settings: dotted, update } })
+    const group = r.getByRole('radiogroup', { name: 'Line style' })
+    expect(within(group).getByRole('radio', { name: 'Dotted' }).getAttribute('aria-checked')).toBe('true')
+    await fireEvent.click(within(group).getByRole('radio', { name: 'Solid' }))
+    expect(update).toHaveBeenLastCalledWith({ border: settings.border })
+  })
+})
