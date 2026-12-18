@@ -197,7 +197,11 @@
     background: var(--surface);
     color: var(--text-strong);
   }
+  /* Takes all free space, so the close button sits at the tab's right edge
+     however short the name is. */
   .name {
+    flex: 1 1 auto;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
