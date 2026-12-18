@@ -32,7 +32,7 @@ import { commands } from '../../src/core/registry/commands'
 import { addAnnotations, deleteAnnotations, flattenAnnotations, reorderAnnotations, updateAnnotation } from '../../src/core/session/commands'
 import { History } from '../../src/core/session/history.svelte'
 import type { Explanation, InkAnnotation } from '../../src/core/session/model'
-import { deletePage, insertBlankPage } from '../../src/core/session/pageCommands'
+import { deletePage, insertBlankPage, movePages } from '../../src/core/session/pageCommands'
 import { identityPages, type PageEntry, type PageSpec } from '../../src/core/session/pages'
 import type { DocumentSession } from '../../src/core/session/session.svelte'
 import { AnnotationStore } from '../../src/core/session/store.svelte'
@@ -359,6 +359,14 @@ describe('pendingChanges after page operations', () => {
     expect(upserts).toEqual([])
     expect(deletes).toEqual([{ id: 'a', sourceRef: '10R' }])
     s.history.execute(insertBlankPage(s, -1, { width: 10, height: 10, rotate: 0 }))
+    expect(pendingChanges(s).upserts).toEqual([])
+  })
+
+  it('leaves out saved annotations on moved pages', () => {
+    const s = threePages()
+    s.history.execute(movePages(s, [0], 3)!)
+    s.history.execute(movePages(s, [0, 2], 1)!)
+    expect(s.store.all().map((a) => `${a.id}@${a.page}`).sort()).toEqual(['a@1', 'b@0', 'c@2'])
     expect(pendingChanges(s).upserts).toEqual([])
   })
 

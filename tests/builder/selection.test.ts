@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  clampSelection, clickPage, emptySelection, selectAll, selectOnly, sortedSelection,
+  clampSelection, clickPage, emptySelection, selectAll, selectOnly, sortedSelection, movesNothing,
 } from '../../src/builder/selection'
 
 const ids = (s: { selected: ReadonlySet<number> }) => [...s.selected].sort((a, b) => a - b)
@@ -42,5 +42,20 @@ describe('page selection', () => {
     const c = clampSelection(s, 3)
     expect(ids(c)).toEqual([1])
     expect(c.anchor).toBeNull()
+  })
+})
+
+describe('movesNothing', () => {
+  it('is true for a gap at or inside one run of moved pages', () => {
+    expect(movesNothing([2], 2)).toBe(true)
+    expect(movesNothing([2], 3)).toBe(true)
+    expect(movesNothing([2, 3, 4], 4)).toBe(true)
+    expect(movesNothing([], 0)).toBe(true)
+  })
+
+  it('is false for any other gap, or pages that are not one run', () => {
+    expect(movesNothing([2], 1)).toBe(false)
+    expect(movesNothing([2], 4)).toBe(false)
+    expect(movesNothing([1, 3], 2)).toBe(false)
   })
 })

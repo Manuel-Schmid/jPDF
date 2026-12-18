@@ -15,9 +15,11 @@
     size,
     renderSize,
     selected,
+    lifted = false,
     observe,
     onselect,
     onopen,
+    onpress,
   }: {
     session: DocumentSession
     /** 0-based position in the page list. */
@@ -30,10 +32,14 @@
     /** Box size the thumbnail is rendered for (the slider's committed value). */
     renderSize: number
     selected: boolean
+    /** One of the pages being dragged (its page dimmed, its selection kept). */
+    lifted?: boolean
     /** Calls back with whether the tile is near the viewport; returns the unsubscribe. */
     observe: (el: Element, cb: (visible: boolean) => void) => () => void
     onselect: (i: number, e: MouseEvent) => void
     onopen: (i: number) => void
+    /** A press on the tile, which may start a drag. */
+    onpress?: (i: number, e: PointerEvent) => void
   } = $props()
 
   let el: HTMLButtonElement
@@ -125,9 +131,12 @@
   type="button"
   class="tile"
   class:selected
+  class:lifted
+  data-index={index}
   style:--box="{size}px"
   aria-pressed={selected}
   aria-label="Page {index + 1}"
+  onpointerdown={(e) => onpress?.(index, e)}
   onclick={(e) => onselect(index, e)}
   ondblclick={() => onopen(index)}
 >
@@ -171,6 +180,14 @@
   }
   .tile:hover {
     background: var(--surface-hover);
+  }
+  /* Dragged: the page fades, its selection outline stays (dashed). */
+  .tile.lifted canvas,
+  .tile.lifted .annotations {
+    opacity: 0.35;
+  }
+  .tile.selected.lifted .page {
+    outline-style: dashed;
   }
   .tile.selected {
     background: var(--accent-soft);

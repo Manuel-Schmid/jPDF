@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  firstOccurrences, identityPages, insertEntry, isIdentity, pagePlan, pageSizesOf, remapForDelete,
-  remapForInsert, removeEntry, rotateEntry, type PageEntry,
+  firstOccurrences, identityPages, insertEntry, isIdentity, moveOrder, pagePlan, pageSizesOf, remapForDelete,
+  remapForInsert, removeEntry, rotateEntry, stepOrder, type PageEntry,
 } from '../../../src/core/session/pages'
 
 const src = (source: number, rotate = 0): PageEntry => ({ kind: 'source', source, rotate })
@@ -107,5 +107,36 @@ describe('pages of another file (foreign)', () => {
       { kind: 'foreign', file: 'src1', index: 2, rotate: 0 },
       { kind: 'source', index: 0, rotate: 0 },
     ])
+  })
+})
+
+describe('moveOrder', () => {
+  it('puts the moved pages together, in page order, at the gap', () => {
+    expect(moveOrder(5, [1], 4)).toEqual([0, 2, 3, 1, 4])
+    expect(moveOrder(5, [3], 1)).toEqual([0, 3, 1, 2, 4])
+    expect(moveOrder(5, [0, 3], 5)).toEqual([1, 2, 4, 0, 3])
+    expect(moveOrder(5, [1, 4], 3)).toEqual([0, 2, 1, 4, 3])
+    expect(moveOrder(5, [2, 4], 0)).toEqual([2, 4, 0, 1, 3])
+  })
+
+  it('keeps the order for a gap next to or inside a run of moved pages', () => {
+    expect(moveOrder(4, [1, 2], 1)).toEqual([0, 1, 2, 3])
+    expect(moveOrder(4, [1, 2], 2)).toEqual([0, 1, 2, 3])
+    expect(moveOrder(4, [1, 2], 3)).toEqual([0, 1, 2, 3])
+  })
+})
+
+describe('stepOrder', () => {
+  it('moves each page one place, runs as one', () => {
+    expect(stepOrder(4, [2], -1)).toEqual([0, 2, 1, 3])
+    expect(stepOrder(4, [1, 2], -1)).toEqual([1, 2, 0, 3])
+    expect(stepOrder(4, [1, 2], 1)).toEqual([0, 3, 1, 2])
+    expect(stepOrder(5, [1, 3], 1)).toEqual([0, 2, 1, 4, 3])
+  })
+
+  it('leaves pages already at that end where they are', () => {
+    expect(stepOrder(4, [0, 1], -1)).toEqual([0, 1, 2, 3])
+    expect(stepOrder(4, [0, 2], -1)).toEqual([0, 2, 1, 3])
+    expect(stepOrder(4, [3], 1)).toEqual([0, 1, 2, 3])
   })
 })

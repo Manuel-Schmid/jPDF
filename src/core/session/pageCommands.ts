@@ -4,7 +4,7 @@ import type { PageExplanations } from './explanations'
 import type { ChangeTarget, Command } from './history.svelte'
 import { newId, type Annotation, type Explanation, type Rect } from './model'
 import {
-  insertEntry, remapForDelete, remapForInsert, removeEntry, rotateEntry, type PageEntry,
+  insertEntry, moveOrder, remapForDelete, remapForInsert, removeEntry, rotateEntry, stepOrder, type PageEntry,
 } from './pages'
 import type { AnnotationStore } from './store.svelte'
 
@@ -303,6 +303,52 @@ export function deletePages(host: PageHost, indices: Iterable<number>): Command 
     (slots) => slots.filter((_, k) => !gone.has(k)),
     // Redone: where each page was removed (the page that took its place).
   ), (phase) => (phase === 'redo' ? list.map(shift) : list))
+}
+
+/**
+ * Puts the pages in `order` (old indices, in their new order; a permutation
+ * of the page list) in one undo step, with their annotations, explanations
+ * and bookmarks. `moved` are the pages the user moved: undo and redo show
+ * them. Null when the order does not change.
+ */
+function reorderPages(host: PageHost, order: readonly number[], moved: readonly number[]): Command | null {
+  if (order.every((old, i) => old === i)) return null
+  /** New index of each old page. */
+  const to = new Map(order.map((old, i) => [old, i]))
+  const toPage = (p: number) => to.get(p) ?? p
+  const back = (p: number) => order[p] ?? p
+  return showing(pageCommand(
+    moved.length === 1 ? 'Move page' : 'Move pages',
+    host,
+    (s, pages) => {
+      s.remapPages(toPage)
+      return order.map((i) => pages[i])
+    },
+    (s) => s.remapPages(back),
+    (slots, fill) => order.map((i, k) => (i < slots.length ? slots[i] : fill(k))),
+  ), (phase) => (phase === 'redo' ? moved.map(toPage) : [...moved]))
+}
+
+/**
+ * Moves the pages `indices` together, in page order, to `gap` (a gap of the
+ * current list: 0 before the first page, the page count after the last).
+ * Null when nothing moves.
+ */
+export function movePages(host: PageHost, indices: Iterable<number>, gap: number): Command | null {
+  const list = normalizeIndices(host, indices)
+  const n = host.pages.length
+  if (list.length === 0 || !Number.isInteger(gap) || gap < 0 || gap > n) return null
+  return reorderPages(host, moveOrder(n, list, gap), list)
+}
+
+/**
+ * Moves each of the pages `indices` one place toward `dir` (-1 to the
+ * front, 1 to the back); see stepOrder. Null when nothing moves.
+ */
+export function stepPages(host: PageHost, indices: Iterable<number>, dir: -1 | 1): Command | null {
+  const list = normalizeIndices(host, indices)
+  if (list.length === 0) return null
+  return reorderPages(host, stepOrder(host.pages.length, list, dir), list)
 }
 
 /** One page to turn: its index, its file page's /Rotate and its unrotated user-space box. */

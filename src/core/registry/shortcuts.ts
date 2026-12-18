@@ -414,6 +414,13 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
     fixed: true,
   },
   {
+    id: 'builder.movePages',
+    group: 'builder',
+    label: 'Move pages back / forward',
+    defaultChords: ['Alt+ArrowLeft', 'Alt+ArrowRight'],
+    fixed: true,
+  },
+  {
     id: 'builder.close',
     group: 'builder',
     label: 'Clear the selection, then close',

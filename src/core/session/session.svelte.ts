@@ -10,15 +10,15 @@ import { renderCache } from '../viewer/renderCache'
 import { thumbnailCache } from '../viewer/thumbnails'
 import { frameSize, layoutLines, normalizeRotation } from '../geometry/textLayout'
 import { toasts } from '../../ui/toasts.svelte'
-import { History } from './history.svelte'
+import { History, type Command } from './history.svelte'
 import { bookmarkSlots, hasAnyBookmark, setBookmarks, type PageBookmarks } from './bookmarks'
 import {
   explanationSlots, hasAnyExplanation, setExplanations, type ExplanationsCommand, type PageExplanations,
 } from './explanations'
 import type { Annotation, Explanation, Rect } from './model'
 import {
-  deletePage, deletePages, duplicatePage, duplicatePages, insertBlankPage, pastePages, rotatePage, rotatePages,
-  type PastedPage, type PageTurn,
+  deletePage, deletePages, duplicatePage, duplicatePages, insertBlankPage, movePages, pastePages, rotatePage,
+  rotatePages, stepPages, type PastedPage, type PageTurn,
 } from './pageCommands'
 import { identityPages, isIdentity, pagePlan, pageSizesOf, type PageEntry, type PageSize, type PageSpec } from './pages'
 import { AnnotationStore } from './store.svelte'
@@ -841,6 +841,31 @@ export class DocumentSession {
     if (!cmd) return false
     this.history.execute(cmd)
     return true
+  }
+
+  /**
+   * Moves the pages together, in page order, to `gap` (0 before the first
+   * page, the page count after the last); returns their new indices (the
+   * old ones when nothing moved).
+   */
+  movePages(indices: readonly number[], gap: number): number[] {
+    this.commitPendingEdit()
+    return this.reorder(indices, movePages(this, indices, gap))
+  }
+
+  /** Moves each of the pages one place toward `dir` (see stepPages); returns their new indices. */
+  stepPages(indices: readonly number[], dir: -1 | 1): number[] {
+    this.commitPendingEdit()
+    return this.reorder(indices, stepPages(this, indices, dir))
+  }
+
+  /** Runs a reorder command; the new indices of the pages `indices` (entries keep their objects). */
+  private reorder(indices: readonly number[], cmd: Command | null): number[] {
+    const before = this.pages
+    const list = [...new Set(indices)].filter((i) => before[i]).sort((a, b) => a - b)
+    if (!cmd) return list
+    this.history.execute(cmd)
+    return list.map((i) => this.pages.indexOf(before[i]))
   }
 
   /** Turns the pages by ±90 degrees. */
