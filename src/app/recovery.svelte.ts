@@ -184,6 +184,9 @@ export class RecoveryWriter {
     const done = () => {
       if (t.saving !== run) return
       t.saving = null
+      // Closed meanwhile (forget): its changes were saved or discarded, so a
+      // save that ends now, even a failed one, must not bring a snapshot back.
+      if (this.tracked.get(s.id) !== t) return
       t.file = undefined
       void this.flush(s)
     }
@@ -532,6 +535,11 @@ export interface RestoreDeps {
   flush: (s: RecoverableSession) => Promise<void>
   /** Deletes the blank temp file of a crashed run's untitled tab (once its snapshot is restored or dropped). */
   removeTemp?: (path: string) => Promise<void>
+  /**
+   * Deletes the blank temp files crashed runs left that no snapshot refers
+   * to (`keep`: the paths the snapshots found name).
+   */
+  sweepTemp?: (keep: string[]) => Promise<unknown>
 }
 
 function fileNameOf(path: string): string {
@@ -551,6 +559,13 @@ export async function restoreRecovered(deps: RestoreDeps): Promise<void> {
     console.error('Could not read crash recovery snapshots', e)
     return
   }
+  // An untitled tab without edits had no snapshot: after a crash only this
+  // deletes its temp file. In the background; the prompts below don't wait.
+  const keep = found.flatMap(({ snapshot }) => {
+    const path = (snapshot as { path?: unknown } | null)?.path
+    return typeof path === 'string' ? [path] : []
+  })
+  void Promise.resolve(deps.sweepTemp?.(keep)).catch((e: unknown) => console.error('Could not clean up temp files', e))
   for (const { id, snapshot } of found) {
     try {
       await restoreOne(id, snapshot, deps)
@@ -591,7 +606,16 @@ async function restoreOne(id: string, value: unknown, deps: RestoreDeps): Promis
     await done()
     return
   }
-  if (!snap.pagesChanged && snap.upserts.length === 0 && snap.deletes.length === 0 && snap.orders.length === 0) {
+  // Explanations and bookmarks are in a snapshot only when there are some to
+  // keep; whether they differ from the file's shows once it is open.
+  const empty =
+    !snap.pagesChanged &&
+    snap.upserts.length === 0 &&
+    snap.deletes.length === 0 &&
+    snap.orders.length === 0 &&
+    !snap.explanations &&
+    !snap.bookmarks
+  if (empty) {
     await done()
     return
   }

@@ -10,9 +10,11 @@
   import { chatDialog } from './ai/chatRequest.svelte'
   import RestorePrompt, { askToRestore } from './app/RestorePrompt.svelte'
   import { recovery, restoreRecovered, trackPointerDown } from './app/recovery.svelte'
-  import { createBlankPdf, deleteRecovery, fileStamp, listRecovery, pathExists, readRecoveryImage, removeBlankPdf } from './core/ipc/api'
+  import {
+    createBlankPdf, deleteRecovery, fileStamp, listRecovery, pathExists, readRecoveryImage, removeBlankPdf, sweepBlankPdfs,
+  } from './core/ipc/api'
   import { registerPrintCommands } from './app/printFlow'
-  import { confirmCloseAll, registerSaveCommands } from './app/saveFlow'
+  import { confirmCloseAll, registerSaveCommands, savesSettled } from './app/saveFlow'
   import { commands } from './core/registry/commands'
   import { getCurrentWindow } from '@tauri-apps/api/window'
   import { DocumentSession, fileNameOf } from './core/session/session.svelte'
@@ -426,11 +428,14 @@
   /**
    * Gets ready for the app to exit (window close, or installing the update
    * to version `updatingTo`): Save / Don't save / Cancel for the dirty tabs
-   * (one prompt for all of them, confirmCloseAll), then the tabs to reopen next time, the window state and settings are
-   * saved. False when the user cancelled.
+   * (one prompt for all of them, confirmCloseAll, which waits for saves
+   * still running), then the tabs to reopen next time, the window state and
+   * settings are saved. False when the user cancelled.
    */
   async function prepareToQuit(updatingTo?: string): Promise<boolean> {
     if (!(await confirmCloseAll(tabs.sessions))) return false
+    // No write may still be running when the window goes (a tab closed earlier may have one).
+    await savesSettled()
     // Every tab was saved or its changes discarded: no snapshot is needed.
     await recovery.forgetAll()
     for (const s of tabs.sessions) rememberView(settings, s)
@@ -571,6 +576,7 @@
       },
       openUntitled: (title) => openUntitledTab(title),
       removeTemp: removeBlankPdf,
+      sweepTemp: sweepBlankPdfs,
       flush: (s) => recovery.flush(s),
     })
     // A few seconds in, off the startup path; not while developing (tauri dev).

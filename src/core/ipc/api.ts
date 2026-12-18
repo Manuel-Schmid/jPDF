@@ -44,6 +44,15 @@ export function removeBlankPdf(path: string): Promise<void> {
 }
 
 /**
+ * Deletes the temp PDFs of untitled tabs that a crashed run left behind,
+ * except those named in `keep` (the paths recovery snapshots refer to) and
+ * this run's own. Returns how many were deleted.
+ */
+export function sweepBlankPdfs(keep: string[]): Promise<number> {
+  return invoke<number>('sweep_blank_pdfs', { keep })
+}
+
+/**
  * Keeps a snapshot of the file at `path` in the backend for pasting its
  * pages into other documents (see pageSources); returns its id.
  */

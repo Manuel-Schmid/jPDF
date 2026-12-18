@@ -285,6 +285,23 @@ describe('RecoveryWriter', () => {
     expect((ipc.writeRecovery.mock.calls[1] as unknown[])[1]).toMatchObject({ file: { size: 120, modified: 2 } })
   })
 
+  it("writes no snapshot when the save of a tab closed meanwhile fails (Don't save)", async () => {
+    const ipc = fakeIpc()
+    const w = new RecoveryWriter(ipc, () => false, manualTimers())
+    const s = fakeSession()
+    s.history.execute(addAnnotations([ink('a')]))
+    let fail!: (e: unknown) => void
+    const run = new Promise<boolean>((_, reject) => (fail = reject))
+    w.saving(s, run)
+    await w.forget(s)
+    fail(new Error('disk full'))
+    await settle()
+    // Still dirty, but closed: tracking it again would offer its changes back at the next start.
+    expect(s.dirty).toBe(true)
+    expect(ipc.writeRecovery).not.toHaveBeenCalled()
+    expect(ipc.fileStamp).not.toHaveBeenCalled()
+  })
+
   it('forgetAll deletes every snapshot (window closed after Save / Don\'t save)', async () => {
     const ipc = fakeIpc()
     const w = new RecoveryWriter(ipc, () => false, manualTimers())
@@ -696,6 +713,62 @@ describe('restoreRecovered', () => {
     expect(untitledSession.dirty).toBe(true)
     expect(d.remove).toHaveBeenCalledWith('snap-untitled')
     expect(removeTemp).toHaveBeenCalledWith('C:\\temp\\gone.pdf')
+  })
+
+  it('offers a snapshot that holds only explanations, and restores them', async () => {
+    const ex: Explanation = { text: 'generated', model: null, createdAt: 't' }
+    const { d, session } = deps({
+      list: vi.fn(async () => [{ id: 'snap-1', snapshot: snapshotOf({ explanations: [null, ex, null] }) }]),
+    })
+    await restoreRecovered(d)
+    expect(d.ask).toHaveBeenCalledWith('a.pdf', false)
+    expect(session.explanations).toEqual([null, ex, null])
+    expect(session.dirty).toBe(true)
+    expect(d.flush).toHaveBeenCalledWith(session)
+    expect(d.remove).toHaveBeenCalledWith('snap-1')
+  })
+
+  it('offers a snapshot that holds only bookmarks, and restores them', async () => {
+    const { d, session } = deps({
+      list: vi.fn(async () => [{ id: 'snap-1', snapshot: snapshotOf({ bookmarks: [false, false, true] }) }]),
+    })
+    await restoreRecovered(d)
+    expect(d.ask).toHaveBeenCalledWith('a.pdf', false)
+    expect(session.bookmarks).toEqual([false, false, true])
+    expect(session.dirty).toBe(true)
+    expect(d.remove).toHaveBeenCalledWith('snap-1')
+  })
+
+  it('deletes a snapshot with no changes at all without asking', async () => {
+    const { d } = deps({ list: vi.fn(async () => [{ id: 'snap-1', snapshot: snapshotOf({}) }]) })
+    await restoreRecovered(d)
+    expect(d.ask).not.toHaveBeenCalled()
+    expect(d.remove).toHaveBeenCalledWith('snap-1')
+  })
+
+  it('sweeps leftover temp files, keeping the ones the snapshots refer to; a failed sweep changes nothing', async () => {
+    const sweepTemp = vi.fn(async () => {
+      throw new Error('temp folder unreadable')
+    })
+    const { d, session } = deps({
+      list: vi.fn(async () => [
+        { id: 'untitled', snapshot: snapshotOf({ path: 'C:\\temp\\blank.pdf', untitled: 'Untitled', file: null, upserts: [ink('sketch')] }) },
+        { id: 'broken', snapshot: { path: 'C:\\temp\\other.pdf' } },
+        { id: 'real', snapshot: snapshotOf({ upserts: [ink('new')] }) },
+      ]),
+      ask: vi.fn().mockResolvedValueOnce('later').mockResolvedValueOnce('restore'),
+      sweepTemp,
+    })
+    await restoreRecovered(d)
+    expect(sweepTemp).toHaveBeenCalledExactlyOnceWith(['C:\\temp\\blank.pdf', 'C:\\temp\\other.pdf', 'C:\\docs\\a.pdf'])
+    expect(session.store.get('new')).toBeTruthy()
+  })
+
+  it('does not sweep when the snapshots cannot be listed', async () => {
+    const sweepTemp = vi.fn(async () => 0)
+    const { d } = deps({ list: vi.fn(async () => Promise.reject(new Error('no folder'))), sweepTemp })
+    await restoreRecovered(d)
+    expect(sweepTemp).not.toHaveBeenCalled()
   })
 
   it("deletes the crashed run's temp file of an untitled snapshot once restored or discarded, never a real file", async () => {

@@ -25,6 +25,7 @@ import {
   saveChanges,
   saveSession,
   saveSessionAs,
+  savesSettled,
 } from '../../src/app/saveFlow'
 import { commands } from '../../src/core/registry/commands'
 import { addAnnotations, deleteAnnotations, flattenAnnotations, reorderAnnotations, updateAnnotation } from '../../src/core/session/commands'
@@ -697,6 +698,84 @@ describe('confirmAndClose', () => {
     h.askToSave.mockResolvedValueOnce('cancel')
     expect(await confirmAndClose(s)).toBe(false)
     expect(h.savePdf).not.toHaveBeenCalled()
+  })
+})
+
+describe('closing while a save is running', () => {
+  it('waits for the save and closes without asking about what it writes', async () => {
+    const s = fakeSession()
+    s.history.execute(addAnnotations([ink('a')]))
+    const write = deferred<{ refs: Record<string, string> }>()
+    h.savePdf.mockReturnValueOnce(write.promise)
+    void saveSession(s)
+    let closed: boolean | null = null
+    const closing = confirmAndClose(s).then((ok) => (closed = ok))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(closed).toBeNull()
+    write.resolve({ refs: { a: '20R' } })
+    await closing
+    expect(closed).toBe(true)
+    expect(h.askToSave).not.toHaveBeenCalled()
+    expect(h.savePdf).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks once the save has finished when it failed or left edits unsaved', async () => {
+    const failing = fakeSession('C:\\failing.pdf')
+    failing.history.execute(addAnnotations([ink('a')]))
+    h.savePdf.mockRejectedValueOnce({ code: 'Io', message: 'disk full' })
+    void saveSession(failing)
+    h.askToSave.mockResolvedValue('cancel')
+    expect(await confirmAndClose(failing)).toBe(false)
+    expect(h.askToSave).toHaveBeenCalledWith('failing.pdf')
+
+    const edited = fakeSession('C:\\edited.pdf')
+    edited.history.execute(addAnnotations([ink('b')]))
+    const write = deferred<{ refs: Record<string, string> }>()
+    h.savePdf.mockReturnValueOnce(write.promise)
+    void saveSession(edited)
+    const closing = confirmAndClose(edited)
+    edited.history.execute(addAnnotations([ink('c')]))
+    write.resolve({ refs: { b: '20R' } })
+    expect(await closing).toBe(false)
+    expect(h.askToSave).toHaveBeenLastCalledWith('edited.pdf')
+  })
+
+  it('closing several tabs (or quitting) waits for all their saves', async () => {
+    const a = fakeSession('C:\\a.pdf')
+    const b = fakeSession('C:\\b.pdf')
+    const writes = [a, b].map((s) => {
+      s.history.execute(addAnnotations([ink(`ink-${s.id}`)]))
+      const write = deferred<{ refs: Record<string, string> }>()
+      h.savePdf.mockReturnValueOnce(write.promise)
+      void saveSession(s)
+      return write
+    })
+    let closed: boolean | null = null
+    const closing = confirmCloseAll([a, b]).then((ok) => (closed = ok))
+    writes[0].resolve({ refs: {} })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(closed).toBeNull()
+    writes[1].resolve({ refs: {} })
+    await closing
+    expect(closed).toBe(true)
+    expect(h.askToSave).not.toHaveBeenCalled()
+    expect(h.askToSaveAll).not.toHaveBeenCalled()
+  })
+
+  it('savesSettled waits for every running write, whatever tab it belongs to', async () => {
+    await savesSettled()
+    const s = fakeSession()
+    s.history.execute(addAnnotations([ink('a')]))
+    const write = deferred<{ refs: Record<string, string> }>()
+    h.savePdf.mockReturnValueOnce(write.promise)
+    void saveSession(s)
+    let settled = false
+    const waiting = savesSettled().then(() => (settled = true))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(settled).toBe(false)
+    write.resolve({ refs: { a: '20R' } })
+    await waiting
+    expect(settled).toBe(true)
   })
 })
 
