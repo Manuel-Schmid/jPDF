@@ -11,13 +11,13 @@ import type { Annotation } from '../core/session/model'
 import { keptPages } from '../core/session/pages'
 import type { DocumentSession } from '../core/session/session.svelte'
 import type { DeletedRef, PageOrder } from '../core/session/store.svelte'
+import { DEFAULT_AUTHOR, settings } from '../core/settings/settings.svelte'
 import { confirmReplaceAdded } from '../ui/confirmReplace'
 import { toasts } from '../ui/toasts.svelte'
 import { askToSave, askToSaveAll } from './ConfirmClose.svelte'
 import { recovery } from './recovery.svelte'
 import { tabs } from './tabs.svelte'
 
-const DEFAULT_AUTHOR = 'JuliePDF'
 const PDF_FILTER = [{ name: 'PDF', extensions: ['pdf'] }]
 
 /** Saves of one session run one after another. */
@@ -251,6 +251,7 @@ export function saveSession(s: DocumentSession, targetPath?: string): Promise<bo
  * failed. A typed name whose added ".pdf" names an existing file asks to
  * replace it (the dialog only asked about the name as typed). Refuses (error
  * toast, nothing written) a temporary file and a file open in another tab.
+ * The saved file goes first in the recent files, as if it had been opened.
  */
 export async function saveSessionAs(s: DocumentSession): Promise<boolean> {
   s.commitPendingEdit()
@@ -276,7 +277,9 @@ export async function saveSessionAs(s: DocumentSession): Promise<boolean> {
     toasts.show('This file is open in another tab — close it first', 'error')
     return false
   }
-  return saveSession(s, target)
+  const saved = await saveSession(s, target)
+  if (saved) settings.addRecentFile(target)
+  return saved
 }
 
 /**

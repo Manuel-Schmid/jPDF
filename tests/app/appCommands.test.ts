@@ -4,7 +4,7 @@ import { registerAppCommands, type AppCommandActions } from '../../src/app/appCo
 import { CommandRegistry } from '../../src/core/registry/commands'
 import { KeybindingRegistry } from '../../src/core/registry/keybindings'
 
-function setup(hasTab = true) {
+function setup(hasTab = true, hasClosedTab = true) {
   const cmds = new CommandRegistry()
   const keys = new KeybindingRegistry(cmds)
   const a: AppCommandActions = {
@@ -13,6 +13,8 @@ function setup(hasTab = true) {
     settings: vi.fn(),
     shortcuts: vi.fn(),
     closeTab: vi.fn(),
+    reopenClosedTab: vi.fn(),
+    hasClosedTab: () => hasClosedTab,
     nextTab: vi.fn(),
     prevTab: vi.fn(),
     hasTab: () => hasTab,
@@ -39,6 +41,14 @@ describe('registerAppCommands', () => {
     expect(a.open).toHaveBeenCalled()
     expect(a.settings).toHaveBeenCalled()
     expect(cmds.canExecute('tab.close')).toBe(false)
+  })
+
+  it('Ctrl+Shift+T reopens the last closed tab, also with no tab open; needs a closed tab', () => {
+    const { a, cmds, press } = setup(false)
+    press({ key: 'T', ctrlKey: true, shiftKey: true })
+    expect(a.reopenClosedTab).toHaveBeenCalledOnce()
+    expect(setup(true, false).cmds.canExecute('tab.reopenClosed')).toBe(false)
+    expect(cmds.canExecute('tab.reopenClosed')).toBe(true)
   })
 
   it('registers the thumbnails command without binding it (App binds it after the selection commands)', () => {

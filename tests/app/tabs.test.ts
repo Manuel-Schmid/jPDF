@@ -149,8 +149,21 @@ describe('TabsStore', () => {
     expect(onClose).not.toHaveBeenCalled()
     guard.mockResolvedValueOnce(true)
     await t.close(a.id)
-    expect(onClose).toHaveBeenCalledExactlyOnceWith(a)
+    expect(onClose).toHaveBeenCalledExactlyOnceWith(a, 0)
     expect(a.dispose).toHaveBeenCalled()
+  })
+
+  it('onClose gets the index the closing tab had in the strip', async () => {
+    const onClose = vi.fn()
+    const t = new TabsStore(async () => true, onClose)
+    const [a, b, c] = [fake('C:\\a.pdf'), fake('C:\\b.pdf'), fake('C:\\c.pdf')]
+    t.add(a)
+    t.add(b)
+    t.add(c)
+    await t.close(b.id)
+    expect(onClose).toHaveBeenLastCalledWith(b, 1)
+    await t.closeMany([a.id, c.id])
+    expect(onClose.mock.calls.slice(1)).toEqual([[a, 0], [c, 0]])
   })
 
   it('closing a tab stops its explanation generation and forgets it', async () => {

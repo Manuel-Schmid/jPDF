@@ -28,7 +28,7 @@
   import X from '@lucide/svelte/icons/x'
   import type { Component } from 'svelte'
   import type { MarkerLook, PageColors, ReopenAt, Theme, ToolbarPosition } from '../core/settings/preferences'
-  import type { PaletteKey, SettingsStore } from '../core/settings/settings.svelte'
+  import { DEFAULT_AUTHOR, type PaletteKey, type SettingsStore } from '../core/settings/settings.svelte'
   import { defaultPreferences } from '../core/settings/preferences'
   import PaletteEditor from './PaletteEditor.svelte'
   import ToolbarCode from './ToolbarCode.svelte'
@@ -290,6 +290,26 @@
         </div>
         <div class="setting">
           <div class="setting-text">
+            <label class="setting-label" for="settings-author">Author name</label>
+            <span class="setting-hint">Shown as the author of new comments and markings in other PDF viewers.</span>
+          </div>
+          <input
+            id="settings-author"
+            class="settings-field author"
+            type="text"
+            spellcheck="false"
+            maxlength="80"
+            placeholder={DEFAULT_AUTHOR}
+            value={store.data.author}
+            onchange={(e) => {
+              store.setAuthor(e.currentTarget.value)
+              // A blank name falls back to the default: show it.
+              e.currentTarget.value = store.data.author
+            }}
+          />
+        </div>
+        <div class="setting">
+          <div class="setting-text">
             <span class="setting-label">Recent files</span>
             <span class="setting-hint">
               {store.data.recent.length === 0
@@ -455,6 +475,9 @@
 </Modal>
 
 <style>
+  .author {
+    width: 220px;
+  }
   .settings {
     display: grid;
     grid-template-columns: 168px 1fr;

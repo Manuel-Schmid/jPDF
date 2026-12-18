@@ -38,6 +38,7 @@ import type { DocumentSession } from '../../src/core/session/session.svelte'
 import { AnnotationStore } from '../../src/core/session/store.svelte'
 import { tabs } from '../../src/app/tabs.svelte'
 import { toasts } from '../../src/ui/toasts.svelte'
+import { settings } from '../../src/core/settings/settings.svelte'
 
 function ink(id: string, sourceRef: string | null = null, author = 'JuliePDF'): InkAnnotation {
   return {
@@ -613,6 +614,38 @@ describe('saveSessionAs', () => {
       filters: [{ name: 'PDF', extensions: ['pdf'] }],
     })
     expect(s.path).toBe('D:\\out\\b.pdf')
+  })
+
+  it('puts the saved file first in the recent files; not when the save fails or is cancelled', async () => {
+    const add = vi.spyOn(settings, 'addRecentFile').mockImplementation(() => {})
+    try {
+      const s = fakeSession('C:\\docs\\a.pdf')
+      h.saveDialog.mockResolvedValueOnce(null)
+      expect(await saveSessionAs(s)).toBe(false)
+      h.saveDialog.mockResolvedValue('D:\\out\\b.pdf')
+      h.savePdf.mockRejectedValueOnce(new Error('disk full'))
+      vi.spyOn(console, 'error').mockImplementationOnce(() => {})
+      expect(await saveSessionAs(s)).toBe(false)
+      expect(add).not.toHaveBeenCalled()
+      h.savePdf.mockResolvedValue({ refs: {} })
+      expect(await saveSessionAs(s)).toBe(true)
+      expect(add).toHaveBeenCalledExactlyOnceWith('D:\\out\\b.pdf')
+    } finally {
+      add.mockRestore()
+    }
+  })
+
+  it('an untitled tab saved for the first time goes into the recent files', async () => {
+    const add = vi.spyOn(settings, 'addRecentFile').mockImplementation(() => {})
+    try {
+      const s = fakeSession('C:\\temp\\blank.pdf', [], { title: 'Untitled' })
+      h.saveDialog.mockResolvedValue('D:\\out\\new.pdf')
+      h.savePdf.mockResolvedValue({ refs: {} })
+      expect(await saveChanges(s)).toBe(true)
+      expect(add).toHaveBeenCalledExactlyOnceWith('D:\\out\\new.pdf')
+    } finally {
+      add.mockRestore()
+    }
   })
 
   it('refuses a target that is open in another tab', async () => {
