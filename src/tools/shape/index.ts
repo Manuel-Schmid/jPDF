@@ -7,7 +7,7 @@ import type { PagePointerEvent, ToolContext, ToolDefinition, ToolHandler } from 
 import { createPreviewFrame } from '../shared/previewFrame'
 import Icon from './Icon.svelte'
 import Options from './Options.svelte'
-import { copyStyle, isLineShape, lineBorder, type LineShape, type ShapeSettings } from './settings'
+import { copyBorder, copyStyle, isLineShape, lineBorder, type LineShape, type ShapeSettings } from './settings'
 
 export type { ShapeSettings }
 
@@ -125,13 +125,12 @@ export function createShapeHandler(ctx: ToolContext, settings: () => ShapeSettin
   }
 
   function buildLine(d: LineDraft, points: Point[]): LineAnnotation {
-    const b = lineBorder(settings())
     return {
       ...base(d.page),
       kind: 'line',
       points: points.map((p) => [p[0], p[1]] as Point),
       arrow: d.shape === 'arrow',
-      border: { color: [b.color[0], b.color[1], b.color[2]], width: b.width, opacity: b.opacity },
+      border: copyBorder(lineBorder(settings())),
     }
   }
 

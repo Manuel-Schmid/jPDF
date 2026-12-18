@@ -40,12 +40,42 @@ export const DEFAULT_FILL: ShapeFill = { color: [1, 0.922, 0.231], opacity: 0.4 
 
 const copyColor = (c: RGB): RGB => [c[0], c[1], c[2]]
 
+/** A plain copy of a border or line stroke (settings are reactive proxies; annotations must not share them). */
+export function copyBorder(b: ShapeBorder): ShapeBorder {
+  const out: ShapeBorder = { color: copyColor(b.color), width: b.width, opacity: b.opacity }
+  if (b.dash) out.dash = [...b.dash]
+  return out
+}
+
 /** A plain copy (settings are reactive proxies; annotations must not share them). */
 export function copyStyle(s: ShapeStyle): ShapeStyle {
   return {
-    border: s.border && { color: copyColor(s.border.color), width: s.border.width, opacity: s.border.opacity },
+    border: s.border && copyBorder(s.border),
     fill: s.fill && { color: copyColor(s.fill.color), opacity: s.fill.opacity },
   }
+}
+
+/** How a stroke is drawn: solid, dashed or dotted. */
+export type LineStyle = 'solid' | 'dashed' | 'dotted'
+
+/**
+ * Dash patterns of the line styles, in multiples of the stroke width (as
+ * `StrokeStyle.dash`), drawn with flat ends: dashes three widths long with
+ * gaps of two, and square dots one width apart.
+ */
+export const DASH_PATTERNS: Record<Exclude<LineStyle, 'solid'>, number[]> = { dashed: [3, 2], dotted: [1, 1] }
+
+/** The style a stroke shows as: dotted for the dotted pattern, dashed for any other pattern (also one made elsewhere). */
+export function lineStyleOf(b: ShapeBorder): LineStyle {
+  if (!b.dash?.length) return 'solid'
+  const dotted = DASH_PATTERNS.dotted
+  return b.dash.length === dotted.length && b.dash.every((v, i) => v === dotted[i]) ? 'dotted' : 'dashed'
+}
+
+/** `b` drawn in `style` (its colour, width and opacity unchanged). */
+export function withLineStyle(b: ShapeBorder, style: LineStyle): ShapeBorder {
+  const { dash: _, ...rest } = b
+  return style === 'solid' ? rest : { ...rest, dash: [...DASH_PATTERNS[style]] }
 }
 
 /**

@@ -88,7 +88,7 @@ fn line(id: &str, page: u32, points: Vec<[f64; 2]>, arrow: bool) -> AnnotationDt
 }
 
 fn red_border() -> Option<Stroke> {
-    Some(Stroke { color: [0.898, 0.224, 0.208], width: 2.5, opacity: 0.75 })
+    Some(Stroke { color: [0.898, 0.224, 0.208], width: 2.5, opacity: 0.75, dash: None })
 }
 
 fn yellow_fill() -> Option<Fill> {
@@ -1511,7 +1511,7 @@ fn shape_circle_roundtrip() {
         "c",
         0,
         ShapeKind::Circle,
-        Some(Stroke { color: [k, 0.5, 1.0], width: 0.5, opacity: 0.1 }),
+        Some(Stroke { color: [k, 0.5, 1.0], width: 0.5, opacity: 0.1, dash: None }),
         Some(Fill { color: [0.094, 1.0, 1.0], opacity: 0.0 }),
     );
     let (out, refs) = write(&orig, std::slice::from_ref(&a), &[]);
@@ -1613,7 +1613,7 @@ fn foreign_square_annotation_is_read() {
     let AnnotationDto::Shape { shape, rect, border, fill, .. } = &got[0] else { panic!("{got:?}") };
     assert_eq!(*shape, ShapeKind::Rect);
     assert_eq!(*rect, [102.0, 202.0, 298.0, 398.0], "/Rect shrunk by /BS /W / 2");
-    assert_eq!(*border, Some(Stroke { color: [0.0, 0.0, 1.0], width: 4.0, opacity: 0.5 }));
+    assert_eq!(*border, Some(Stroke { color: [0.0, 0.0, 1.0], width: 4.0, opacity: 0.5, dash: None }));
     assert_eq!(*fill, None, "no /IC = no fill");
     let AnnotationDto::Shape { shape, rect, border, fill, .. } = &got[1] else { panic!("{got:?}") };
     assert_eq!(*shape, ShapeKind::Circle);
@@ -1840,11 +1840,11 @@ fn foreign_lines_are_read() {
     // the arrow at the start becomes the end.
     assert_eq!(*points, vec![[200.0, 90.0], [100.0, 90.0]]);
     assert!(*arrow);
-    assert_eq!(*border, Stroke { color: [0.0, 1.0, 0.0], width: 2.0, opacity: 1.0 });
+    assert_eq!(*border, Stroke { color: [0.0, 1.0, 0.0], width: 2.0, opacity: 1.0, dash: None });
     let AnnotationDto::Line { points, arrow, border, .. } = &got[1] else { panic!("{got:?}") };
     assert_eq!(*points, vec![[10.0, 10.0], [50.0, 60.0], [90.0, 10.0]]);
     assert!(!*arrow);
-    assert_eq!(*border, Stroke { color: [0.0, 0.0, 1.0], width: 3.0, opacity: 0.5 });
+    assert_eq!(*border, Stroke { color: [0.0, 0.0, 1.0], width: 3.0, opacity: 0.5, dash: None });
 
     // Saving the foreign line drops its leader lines (the appearance draws none).
     let r = common(&got[0]).source_ref.clone().unwrap();
@@ -1854,7 +1854,7 @@ fn foreign_lines_are_read() {
     let AnnotationDto::Line { points: p, arrow: a, border: b, .. } = &read_annotations(&out).unwrap()[0] else {
         panic!()
     };
-    assert_eq!((p, a, b), (points_of(&got[0]), &true, &Stroke { color: [0.0, 1.0, 0.0], width: 2.0, opacity: 1.0 }));
+    assert_eq!((p, a, b), (points_of(&got[0]), &true, &Stroke { color: [0.0, 1.0, 0.0], width: 2.0, opacity: 1.0, dash: None }));
 }
 
 fn points_of(a: &AnnotationDto) -> &Vec<[f64; 2]> {
@@ -2468,7 +2468,7 @@ fn rewriting_keeps_dashes_border_widths_opacity_and_flags() {
     assert_eq!(bs.get(b"S").unwrap().as_name().unwrap(), b"D");
     assert_eq!(bs.get(b"D").unwrap(), &Object::Array(vec![4.into(), 2.into()]));
     let content = String::from_utf8_lossy(&ap_stream(&doc, square).decompressed_content().unwrap()).into_owned();
-    assert!(content.starts_with("[4 2] 0 d\n"), "{content}");
+    assert!(content.contains("2 w\n[4 2] 0 d\n0 J\n"), "{content}");
 
     let ink = annot_dict(&doc, &refs["fk"]);
     assert_eq!(ink.get(b"F").unwrap().as_i64().unwrap(), 4 | 8 | 128, "Locked and NoZoom stay");
@@ -2506,4 +2506,70 @@ fn tabs_in_text_boxes_are_saved_as_spaces() {
     let content = String::from_utf8_lossy(&ap_stream(&doc, d).decompressed_content().unwrap()).into_owned();
     assert!(content.contains("(a b) Tj"), "{content}");
     assert!(!content.contains('?'), "{content}");
+}
+
+fn dashed(border: Option<Stroke>, dash: &[f64]) -> Option<Stroke> {
+    border.map(|b| Stroke { dash: Some(dash.to_vec()), ..b })
+}
+
+#[test]
+fn dashed_and_dotted_shapes_and_lines_roundtrip() {
+    let orig = fixtures::simple_pdf(1);
+    let rect = shape("r", 0, ShapeKind::Rect, dashed(red_border(), &[3.0, 2.0]), None);
+    let mut dotted = line("l", 0, vec![[100.0, 100.0], [300.0, 120.0]], true);
+    if let AnnotationDto::Line { border, .. } = &mut dotted {
+        border.dash = Some(vec![1.0, 1.0]);
+    }
+    let (out, refs) = write(&orig, &[rect.clone(), dotted.clone()], &[]);
+    let doc = Document::load_mem(&out).unwrap();
+
+    // The pattern is saved in pt (width 2.5): /BS /S /D and the appearance agree.
+    for (id, pattern, ops) in [("r", vec![7.5, 5.0], "[7.5 5] 0 d\n0 J\n"), ("l", vec![2.5, 2.5], "[2.5 2.5] 0 d\n0 J\n")] {
+        let d = annot_dict(&doc, &refs[id]);
+        let bs = d.get(b"BS").unwrap().as_dict().unwrap();
+        assert_eq!(bs.get(b"S").unwrap().as_name().unwrap(), b"D", "{id}");
+        let saved: Vec<f64> = bs.get(b"D").unwrap().as_array().unwrap().iter().map(|v| v.as_float().unwrap() as f64).collect();
+        assert_eq!(saved, pattern, "{id}");
+        let content = String::from_utf8_lossy(&ap_stream(&doc, d).decompressed_content().unwrap()).into_owned();
+        assert!(content.contains(ops), "{id}: {content}");
+    }
+    // The dotted arrow's head is stroked separately, solid.
+    let arrow = String::from_utf8_lossy(&ap_stream(&doc, annot_dict(&doc, &refs["l"])).decompressed_content().unwrap()).into_owned();
+    assert!(arrow.contains("S\n[] 0 d\n1 J\n"), "{arrow}");
+
+    // Read back in multiples of the width.
+    let got = read_annotations(&out).unwrap();
+    let border_of = |id: &str| match got.iter().find(|a| common(a).id == id).unwrap() {
+        AnnotationDto::Shape { border, .. } => border.clone().unwrap(),
+        AnnotationDto::Line { border, .. } => border.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(border_of("r").dash, Some(vec![3.0, 2.0]));
+    assert_eq!(border_of("l").dash, Some(vec![1.0, 1.0]));
+}
+
+#[test]
+fn solid_shapes_have_no_dash_and_unusable_patterns_are_saved_solid() {
+    let orig = fixtures::simple_pdf(1);
+    let solid = shape("s", 0, ShapeKind::Circle, red_border(), None);
+    let zero = shape("z", 0, ShapeKind::Rect, dashed(red_border(), &[0.0, 0.0]), None);
+    let (out, refs) = write(&orig, &[solid, zero], &[]);
+    let doc = Document::load_mem(&out).unwrap();
+    for id in ["s", "z"] {
+        let d = annot_dict(&doc, &refs[id]);
+        assert_eq!(d.get(b"BS").unwrap().as_dict().unwrap().get(b"S").unwrap().as_name().unwrap(), b"S", "{id}");
+        let content = String::from_utf8_lossy(&ap_stream(&doc, d).decompressed_content().unwrap()).into_owned();
+        assert!(!content.contains(" d\n"), "{id}: {content}");
+    }
+    let got = read_annotations(&out).unwrap();
+    assert!(got.iter().all(|a| matches!(a, AnnotationDto::Shape { border: Some(b), .. } if b.dash.is_none())), "{got:?}");
+}
+
+#[test]
+fn foreign_dashes_are_read_relative_to_the_width() {
+    let (_, a) = foreign_details();
+    // /BS /W 2 /D [4 2]: twice and once the width.
+    assert!(matches!(&a["fs"], AnnotationDto::Shape { border: Some(b), .. } if b.dash == Some(vec![2.0, 1.0])), "{:?}", a["fs"]);
+    // No dash: solid.
+    assert!(matches!(&a["fl"], AnnotationDto::Line { border, .. } if border.dash.is_none()), "{:?}", a["fl"]);
 }

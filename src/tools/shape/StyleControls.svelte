@@ -4,7 +4,7 @@
   import Segmented from '../../ui/Segmented.svelte'
   import Slider from '../../ui/Slider.svelte'
   import { settings } from '../../core/settings/settings.svelte'
-  import { toggleBorder, toggleFill, type ShapeStyle, type StyleMemory } from './settings'
+  import { lineStyleOf, toggleBorder, toggleFill, withLineStyle, type LineStyle, type ShapeStyle, type StyleMemory } from './settings'
 
   // Border and fill controls of the shape tool's options and of a selected
   // shape. Every change reports the whole style: `onchange` for each step of a
@@ -68,6 +68,16 @@
       precision={1}
       onchange={(width) => onchange({ ...style, border: { ...b, width } })}
       oncommit={(width) => commit({ ...style, border: { ...b, width } })}
+    />
+    <Segmented
+      label={`${stroke} style`}
+      options={[
+        { value: 'solid', label: 'Solid' },
+        { value: 'dashed', label: 'Dashed' },
+        { value: 'dotted', label: 'Dotted' },
+      ]}
+      value={lineStyleOf(b)}
+      onchange={(v) => commit({ ...style, border: withLineStyle(b, v as LineStyle) })}
     />
     <Slider
       label={`${stroke} opacity`}

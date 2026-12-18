@@ -14,6 +14,8 @@
     stroke: a.border ? cssColor(a.border.color) : 'none',
     'stroke-width': a.border ? a.border.width * vp.scale : undefined,
     'stroke-opacity': a.border?.opacity,
+    // Dashes scale with the width (flat ends, as saved).
+    'stroke-dasharray': a.border?.dash?.map((v) => v * a.border!.width * vp.scale).join(' '),
   })
 </script>
 

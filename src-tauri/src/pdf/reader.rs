@@ -301,6 +301,7 @@ fn map_shape(
                     color: snap_rgb(color),
                     width,
                     opacity: private_num(b"borderOpacity").unwrap_or(1.0),
+                    dash: relative_dash(doc, d, width),
                 }),
             },
             match private_bool(b"hasFill") {
@@ -312,7 +313,7 @@ fn map_shape(
             },
         ),
         None => (
-            c.filter(|_| width > 0.0).map(|color| Stroke { color, width, opacity }),
+            c.filter(|_| width > 0.0).map(|color| Stroke { color, width, opacity, dash: relative_dash(doc, d, width) }),
             ic.map(|color| Fill { color, opacity }),
         ),
     };
@@ -375,6 +376,13 @@ fn saved_turn(doc: &Document, private: Option<&Dictionary>, outer: Option<[f64; 
     } else {
         Some(([r[0] + dx, r[1] + dy, r[2] + dx, r[3] + dy], rotation))
     }
+}
+
+/// The dash pattern (`dash_pattern`, in pt) in multiples of the border
+/// width, as the model keeps it.
+fn relative_dash(doc: &Document, d: &Dictionary, width: f64) -> Option<Vec<f64>> {
+    let w = width.max(f64::MIN_POSITIVE);
+    dash_pattern(doc, d).map(|p| p.iter().map(|v| v / w).collect())
 }
 
 /// Border width: `/BS /W`, else the third entry of `/Border`, else 1.
@@ -446,7 +454,12 @@ fn map_line(
         common,
         points,
         arrow,
-        border: Stroke { color: if own { snap_rgb(color) } else { color }, width, opacity },
+        border: Stroke {
+            color: if own { snap_rgb(color) } else { color },
+            width,
+            opacity,
+            dash: relative_dash(doc, d, width),
+        },
     })
 }
 
