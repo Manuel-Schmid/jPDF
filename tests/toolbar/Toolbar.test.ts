@@ -335,6 +335,31 @@ describe('Toolbar', () => {
     expect(r.store.data.toolbar.map((i) => i.instanceId)).toEqual(['a', 'b', 'c'])
   })
 
+  it('follows the strip scrolling under the pointer during a drag', async () => {
+    const r = mount(fakeSetup([
+      { instanceId: 'a', type: 'pen', settings: { width: 1 } },
+      { instanceId: 'b', type: 'pen', settings: { width: 2 } },
+      { instanceId: 'c', type: 'hand', settings: {} },
+    ]))
+    const buttons = toolButtons(r)
+    buttons.forEach((b, i) => {
+      b.getBoundingClientRect = () =>
+        ({ top: i * 48, bottom: i * 48 + 40, left: 0, right: 40, width: 40, height: 40, x: 0, y: i * 48 }) as DOMRect
+    })
+    const list = r.container.querySelector<HTMLElement>('.list')!
+    let scroll = 0
+    Object.defineProperty(list, 'scrollTop', { configurable: true, get: () => scroll, set: (v) => (scroll = v) })
+    await fireEvent.pointerDown(buttons[0], { button: 0, clientX: 20, clientY: 20, pointerId: 1 })
+    await fireEvent.pointerMove(buttons[0], { clientX: 20, clientY: 30, pointerId: 1 })
+    expect(shifts(buttons)).toEqual([10, 0, 0])
+    // The strip scrolls 60px with the pointer held still: the button passes b's centre.
+    scroll = 60
+    await fireEvent.scroll(list)
+    expect(shifts(buttons)).toEqual([70, -48, 0])
+    await fireEvent.pointerUp(buttons[0], { clientX: 20, clientY: 30, pointerId: 1 })
+    expect(r.store.data.toolbar.map((i) => i.instanceId)).toEqual(['b', 'a', 'c'])
+  })
+
   it('a cancelled drag slides back and does not reorder', async () => {
     const r = mount()
     const buttons = toolButtons(r)

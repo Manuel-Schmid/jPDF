@@ -14,6 +14,7 @@
   import ContextMenu, { type MenuItem } from '../ui/ContextMenu.svelte'
   import Flyout from '../ui/Flyout.svelte'
   import { findTool } from './activeTool.svelte'
+  import { edgeScroll, scrollShift, type EdgeScroll } from './edgeScroll'
   import { DRAG_THRESHOLD, SLIDE_MS, followOffset, insertionIndex, reorderTarget, slotOffsets } from './reorder'
   import { toolbarAxis, towardPage } from './placement'
   import { isLockable, isLocked } from './toolLock'
@@ -78,11 +79,20 @@
     /** Leading edges and centres along the axis, measured once when the drag becomes active. */
     starts: number[]
     centres: number[]
+    /** The strip's scroll position along the axis when they were measured. */
+    scroll0: number
     /** Where along the axis the button was grabbed, relative to its centre. */
     grab: number
-    /** The dragged button's centre along the axis, following the pointer. */
+    /** The pointer's client coordinate along the axis. */
+    pointer: number
+    /** The dragged button's centre along the axis, following the pointer (in the measurements' coordinates). */
     at: number
   } | null>(null)
+  /**
+   * The active drag's auto-scroll near the strip's ends; the drag follows any
+   * scrolling through the strip's scroll events.
+   */
+  let edge: EdgeScroll | null = null
   /**
    * Per-button offsets along the axis while dragging (empty otherwise), as in
    * the Windows taskbar: the dragged button tracks the pointer freely, and the
@@ -175,7 +185,9 @@
       slot: 0,
       starts: [],
       centres: [],
+      scroll0: 0,
       grab: 0,
+      pointer: 0,
       at: 0,
     }
     ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
@@ -211,17 +223,34 @@
       drag.centres = rects.map((r) => (vertical ? (r.top + r.bottom) / 2 : (r.left + r.right) / 2))
       drag.from = from
       drag.slot = from
+      drag.scroll0 = vertical ? list.scrollTop : list.scrollLeft
       drag.grab = (vertical ? drag.startY : drag.startX) - drag.centres[from]
       drag.active = true
+      edge = edgeScroll(list, vertical, vertical ? drag.startY : drag.startX)
       clearTimeout(settleTimer)
       settling = false
       flyout = null
       menu = null
     }
-    // The button's centre follows the pointer; a neighbour makes room once the
-    // button covers more than half of it (passes that neighbour's centre, as laid out).
-    drag.at = (vertical ? e.clientY : e.clientX) - drag.grab
+    drag.pointer = vertical ? e.clientY : e.clientX
+    place()
+    edge?.move(drag.pointer)
+  }
+
+  /**
+   * The button's centre follows the pointer, shifted by however far the strip
+   * has scrolled since the drag measured it; a neighbour makes room once the
+   * button covers more than half of it (passes that neighbour's centre, as laid out).
+   */
+  function place() {
+    if (!drag?.active) return
+    drag.at = drag.pointer + scrollShift(list, vertical, drag.scroll0) - drag.grab
     drag.slot = insertionIndex(drag.centres, drag.from, drag.at)
+  }
+
+  function stopEdgeScroll() {
+    edge?.stop()
+    edge = null
   }
 
   /**
@@ -245,6 +274,7 @@
     // Where it is shown, relative to its gap (slot `d.slot` is laid out at centres[d.slot]).
     const held = d.active ? followOffset(d.centres, d.slot, d.at) : 0
     drag = null
+    stopEdgeScroll()
     // A swipe that scrolled is not a click on the button it started on.
     if (d.pan) suppressClick = true
     if (!d.active) return
@@ -267,6 +297,7 @@
       settleTimer = setTimeout(() => (settling = false), SLIDE_MS)
     }
     drag = null
+    stopEdgeScroll()
   }
 
   /** A cancelled press or drag (system gesture, lost pointer). */
@@ -291,7 +322,18 @@
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   })
-  $effect(() => () => clearTimeout(settleTimer))
+  // The strip scrolling during a drag (at its ends, or by the wheel) moves
+  // the buttons under the pointer.
+  $effect(() => {
+    if (!dragging) return
+    const el = list
+    el.addEventListener('scroll', place)
+    return () => el.removeEventListener('scroll', place)
+  })
+  $effect(() => () => {
+    clearTimeout(settleTimer)
+    stopEdgeScroll()
+  })
 
   const busy = $derived(!!flyoutEntry || !!menuEntry || pickerOpen || dragging)
   // Only a change of `busy` reports, not state the callback happens to read.

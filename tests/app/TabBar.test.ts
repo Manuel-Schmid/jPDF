@@ -185,6 +185,23 @@ describe('TabBar reorder by drag', () => {
     expect(tabs.activeId).toBe('C:\\c.pdf')
   })
 
+  it('follows the strip scrolling under the pointer during a drag (edge auto-scroll, wheel)', async () => {
+    const { tabEls, container } = mount()
+    const strip = container.querySelector<HTMLElement>('.strip')!
+    let scroll = 0
+    Object.defineProperty(strip, 'scrollLeft', { configurable: true, get: () => scroll, set: (v) => (scroll = v) })
+    await fireEvent.pointerDown(tabEls[0], { button: 0, clientX: 50, clientY: 20, pointerId: 1 })
+    await fireEvent.pointerMove(tabEls[0], { clientX: 60, clientY: 20, pointerId: 1 })
+    expect(shifts(tabEls)).toEqual([10, 0, 0])
+    // The strip scrolls 150px with the pointer held still: the tab now covers
+    // more than half of b, which makes room.
+    scroll = 150
+    await fireEvent.scroll(strip)
+    expect(shifts(tabEls)).toEqual([160, -100, 0])
+    await fireEvent.pointerUp(tabEls[0], { clientX: 60, clientY: 20, pointerId: 1 })
+    expect(order()).toEqual(['b.pdf', 'a.pdf', 'c.pdf'])
+  })
+
   it('a plain click still activates the tab', async () => {
     const { tabEls } = mount()
     await fireEvent.pointerDown(tabEls[0], { button: 0, clientX: 50, clientY: 20, pointerId: 1 })

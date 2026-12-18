@@ -33,3 +33,15 @@ describe('autoScrollArmed', () => {
     expect(autoScrollArmed(20, 3, 0, 600)).toBe(true)
   })
 })
+
+describe('custom edge bands', () => {
+  const edges = { band: 32, maxSpeed: 12 }
+  it('use their own band width and speed, along any axis', () => {
+    expect(autoScrollSpeed(100, 0, 800, edges)).toBe(0)
+    expect(autoScrollSpeed(16, 0, 800, edges)).toBe(-6)
+    expect(autoScrollSpeed(800, 0, 800, edges)).toBe(12)
+    // Inside the narrow band at the start: armed only after 16px further out.
+    expect(autoScrollArmed(790, 795, 0, 800, edges)).toBe(false)
+    expect(autoScrollArmed(770, 790, 0, 800, edges)).toBe(true)
+  })
+})

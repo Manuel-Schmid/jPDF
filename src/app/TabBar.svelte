@@ -8,6 +8,7 @@
   import { commands } from '../core/registry/commands'
   import { withShortcut } from '../core/registry/shortcuts'
   import ContextMenu, { type MenuItem } from '../ui/ContextMenu.svelte'
+  import { edgeScroll, scrollShift, type EdgeScroll } from '../toolbar/edgeScroll'
   import { DRAG_THRESHOLD, SLIDE_MS, followOffset, insertionIndex, slotOffsets } from '../toolbar/reorder'
   import { isHoldMenu } from '../ui/longPress'
   import { toasts } from '../ui/toasts.svelte'
@@ -53,6 +54,8 @@
    * helpers in toolbar/reorder.ts): past DRAG_THRESHOLD the pressed tab
    * follows the pointer and its neighbours slide one slot aside, like the
    * Windows taskbar. Tabs all share one width, as `slotOffsets` needs.
+   * Near either end the strip scrolls by itself (edgeScroll), and the drag
+   * follows any scrolling through the strip's scroll events.
    */
   let drag = $state<{
     id: string
@@ -75,11 +78,17 @@
     /** Left edges and centres, measured once when the drag becomes active. */
     starts: number[]
     centres: number[]
+    /** The strip's scrollLeft when they were measured. */
+    scroll0: number
     /** Where the tab was grabbed, relative to its centre. */
     grab: number
-    /** The dragged tab's centre, following the pointer. */
+    /** The pointer's client x. */
+    pointer: number
+    /** The dragged tab's centre, following the pointer (in the measurements' coordinates). */
     at: number
   } | null>(null)
+  /** The active drag's auto-scroll at the strip's ends. */
+  let edge: EdgeScroll | null = null
   /** Per-tab x offsets while dragging (empty otherwise). */
   const offsets = $derived.by(() => {
     if (!drag?.active) return []
@@ -126,7 +135,9 @@
       slot: 0,
       starts: [],
       centres: [],
+      scroll0: 0,
       grab: 0,
+      pointer: 0,
       at: 0,
     }
     ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
@@ -153,21 +164,38 @@
       const els = tabElements()
       const rects = els.map((t) => t.getBoundingClientRect())
       const from = els.findIndex((t) => t.dataset.tab === drag!.id)
-      if (from < 0) return
+      if (from < 0 || !strip) return
       drag.starts = rects.map((r) => r.left)
       drag.centres = rects.map((r) => (r.left + r.right) / 2)
       drag.from = from
       drag.slot = from
+      drag.scroll0 = strip.scrollLeft
       drag.grab = drag.startX - drag.centres[from]
       drag.active = true
+      edge = edgeScroll(strip, false, drag.startX)
       clearTimeout(settleTimer)
       settling = false
       menu = null
     }
-    // The tab's centre follows the pointer; a neighbour makes room once the
-    // tab covers more than half of it (passes that neighbour's centre).
-    drag.at = e.clientX - drag.grab
+    drag.pointer = e.clientX
+    place()
+    edge?.move(e.clientX)
+  }
+
+  /**
+   * The tab's centre follows the pointer, shifted by however far the strip
+   * has scrolled since the drag measured it; a neighbour makes room once the
+   * tab covers more than half of it (passes that neighbour's centre).
+   */
+  function place() {
+    if (!drag?.active || !strip) return
+    drag.at = drag.pointer + scrollShift(strip, false, drag.scroll0) - drag.grab
     drag.slot = insertionIndex(drag.centres, drag.from, drag.at)
+  }
+
+  function stopEdgeScroll() {
+    edge?.stop()
+    edge = null
   }
 
   /**
@@ -191,6 +219,7 @@
     // Where it is shown, relative to its gap.
     const held = d.active ? followOffset(d.centres, d.slot, d.at) : 0
     drag = null
+    stopEdgeScroll()
     // A swipe that scrolled is not a click on the tab it started on.
     if (d.pan) suppressClick = true
     if (!d.active) return
@@ -207,6 +236,7 @@
       settleTimer = setTimeout(() => (settling = false), SLIDE_MS)
     }
     drag = null
+    stopEdgeScroll()
   }
 
   /** A cancelled press or drag (system gesture, lost pointer). */
@@ -230,7 +260,18 @@
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   })
-  $effect(() => () => clearTimeout(settleTimer))
+  // The strip scrolling during a drag (at its ends, by the wheel, or by a
+  // resize revealing the active tab) moves the tabs under the pointer.
+  $effect(() => {
+    const el = strip
+    if (!dragging || !el) return
+    el.addEventListener('scroll', place)
+    return () => el.removeEventListener('scroll', place)
+  })
+  $effect(() => () => {
+    clearTimeout(settleTimer)
+    stopEdgeScroll()
+  })
 
   /** The button the recent files menu opens from. */
   let recentButton: HTMLButtonElement | undefined = $state()
@@ -261,8 +302,6 @@
     const onWheel = (e: WheelEvent) => {
       const dx = wheelToScroll(e.deltaX, e.deltaY, e.deltaMode)
       if (dx === 0 || el.scrollWidth <= el.clientWidth) return
-      // Scrolling would move the tabs away from the positions the drag measured.
-      if (drag?.active) return e.preventDefault()
       e.preventDefault()
       el.scrollLeft += dx
     }
