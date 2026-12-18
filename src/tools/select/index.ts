@@ -143,7 +143,8 @@ function sessionLinks(ctx: ToolContext): SelectLinks {
  * annotations are a group, handled as the lasso tool does (its handler is
  * reused): a drag on a member or inside their box moves them all, the box's
  * handles resize and turn them together, and a click on a member without dragging selects
- * just that one.
+ * just that one. Escape during a move, resize or turn (of one or of a group)
+ * cancels it: nothing changes and the selection stays.
  */
 export function createSelectHandler(
   ctx: ToolContext,
@@ -590,6 +591,20 @@ export function createSelectHandler(
       if (pan) endPan()
       if (press) end()
       if (groupPress) endGroup()
+    },
+
+    // Escape during a move, resize or turn drops it (select.cancelDrag in the
+    // shortcut catalog): nothing was committed yet, so the annotations are
+    // back where the drag started, with no undo step and still selected. The
+    // rest of the drag, up to the release, then does nothing. Without a drag
+    // the key is not used here, and deselects.
+    onKeyDown(e) {
+      if (e.key !== 'Escape') return false
+      if (press?.moved) end()
+      else if (groupPress?.moved) endGroup()
+      else return false
+      lastClick = null
+      return true
     },
 
     onDeactivate() {

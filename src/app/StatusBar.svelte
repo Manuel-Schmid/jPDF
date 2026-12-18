@@ -53,12 +53,23 @@
   let zoomEditing = $state(false)
   let zoomDraft = $state('')
 
+  /**
+   * Escape in the page or zoom box only leaves the box (view.leaveBox in the
+   * shortcut catalog): consumed here, so it neither clears the selection nor
+   * switches to the select tool.
+   */
+  function consume(e: KeyboardEvent) {
+    e.preventDefault()
+    e.stopPropagation()
+  }
+
   function onPageKeydown(e: KeyboardEvent) {
     const input = e.currentTarget as HTMLInputElement
     if (e.key === 'Enter') {
       const page = parsePageInput(pageDraft, numPages)
       if (page !== null) session?.goToPage(page)
-    } else if (e.key !== 'Escape') return
+    } else if (e.key === 'Escape') consume(e)
+    else return
     // Leaving edit mode shows session.currentPage again (reverting invalid input).
     pageEditing = false
     input.blur()
@@ -68,7 +79,8 @@
     if (e.key === 'Enter') {
       const scale = parseZoomInput(zoomDraft)
       if (scale !== null) session?.zoomTo(scale)
-    } else if (e.key !== 'Escape') return
+    } else if (e.key === 'Escape') consume(e)
+    else return
     zoomEditing = false
   }
 

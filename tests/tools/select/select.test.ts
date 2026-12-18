@@ -417,6 +417,92 @@ describe('select tool', () => {
   })
 })
 
+describe('select tool: Escape during a drag', () => {
+  const esc = () => ({ key: 'Escape' }) as KeyboardEvent
+  const at = (x: number, y: number): Point => [x / 2, 100 - y / 2]
+
+  /** Nothing changed, nothing to undo, no preview left, and the rest of the drag does nothing. */
+  function expectCancelled(t: ReturnType<typeof setup>, to: Point, before: Annotation[]) {
+    expect(t.state.preview).toBeNull()
+    expect(t.state.pagePreviews).toEqual([])
+    expect(t.state.hidden).toEqual([])
+    expect(t.state.crossDrag).toBeNull()
+    t.h.onPointerMove!(ev(to))
+    expect(t.state.preview).toBeNull()
+    t.h.onPointerUp!(ev(to))
+    for (const a of before) expect(t.store.get(a.id)).toEqual(a)
+    expect(t.history.canUndo).toBe(false)
+  }
+
+  it('cancels a move: the annotation is back, still selected, with no undo step', () => {
+    currentVp = vp
+    const a = box('a', [10, 10, 100, 50])
+    const t = setup([a])
+    t.state.selection = ['a']
+    t.h.onPointerDown!(ev([20, 20]))
+    t.h.onPointerMove!(ev([60, 60]))
+    expect(t.h.onKeyDown!(esc())).toBe(true)
+    expectCancelled(t, [70, 70], [a])
+    expect(t.state.selection).toEqual(['a'])
+  })
+
+  it('cancels a resize', () => {
+    const a = box('a', [10, 10, 100, 50])
+    const t = setup([a])
+    t.state.selection = ['a']
+    // The e handle: the middle of the right edge.
+    t.h.onPointerDown!(ev([100, 30]))
+    t.h.onPointerMove!(ev([140, 30]))
+    expect(t.state.preview).not.toBeNull()
+    expect(t.h.onKeyDown!(esc())).toBe(true)
+    expectCancelled(t, [150, 30], [a])
+    expect(t.state.selection).toEqual(['a'])
+  })
+
+  it('cancels a turn, and the turning box is gone', () => {
+    const s: ShapeAnnotation = {
+      ...base, id: 's', kind: 'shape', shape: 'rect', rect: [50, 40, 90, 60], border: null,
+      fill: { color: [0, 0, 1], opacity: 1 },
+    }
+    const t = setup([s])
+    t.state.selection = ['s']
+    t.h.onPointerDown!(ev(at(140, 142)))
+    t.h.onPointerMove!(ev(at(80, 100)))
+    expect(t.h.rotatingFrame!()).not.toBeNull()
+    expect(t.h.onKeyDown!(esc())).toBe(true)
+    expect(t.h.rotatingFrame!()).toBeNull()
+    expectCancelled(t, at(100, 60), [s])
+    expect(t.state.selection).toEqual(['s'])
+  })
+
+  it('cancels the move of a group, which stays selected', () => {
+    const a = box('a', [10, 10, 40, 30])
+    const b = box('b', [60, 10, 90, 30])
+    const t = setup([a, b])
+    t.click([20, 20])
+    t.modClick([70, 20], { ctrlKey: true })
+    t.h.onPointerDown!(ev([70, 20]))
+    t.h.onPointerMove!(ev([75, 22]))
+    t.h.onPointerMove!(ev([80, 25]))
+    expect(t.h.onKeyDown!(esc())).toBe(true)
+    expectCancelled(t, [90, 30], [a, b])
+    expect(t.state.selection).toEqual(['a', 'b'])
+  })
+
+  it('leaves Escape to the shortcuts (deselect) when nothing is dragged, and other keys always', () => {
+    const t = setup([box('a', [10, 10, 100, 50])])
+    t.state.selection = ['a']
+    expect(t.h.onKeyDown!(esc())).toBe(false)
+    // Pressed, not yet moved: still no drag.
+    t.h.onPointerDown!(ev([20, 20]))
+    expect(t.h.onKeyDown!(esc())).toBe(false)
+    t.h.onPointerMove!(ev([60, 60]))
+    expect(t.h.onKeyDown!({ key: 'Enter' } as KeyboardEvent)).toBe(false)
+    t.h.onPointerUp!(ev([60, 60]))
+    expect(rectOf(t.store, 'a')).toEqual([50, 50, 140, 90])
+  })
+})
+
 describe('select tool rotation', () => {
   const close = (p: readonly number[], q: readonly number[]) => p.forEach((v, i) => expect(v).toBeCloseTo(q[i], 6))
   /** The PDF point at screen (x, y) on `vp`. */

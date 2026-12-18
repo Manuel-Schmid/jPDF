@@ -78,6 +78,8 @@ export const fullscreen = new Fullscreen()
  * Escape priority: the text editor and popups consume the key first (they stop
  * its propagation); then the first enabled Escape command wins, so register
  * these AFTER edit.deselect: a selection is cleared before fullscreen is left.
+ * The Escape that leaves fullscreen does not also switch to the select tool
+ * (see handleAppKey).
  */
 export function registerFullscreenCommands(
   fs: Fullscreen = fullscreen,
