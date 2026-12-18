@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { History } from '../../../src/core/session/history.svelte'
 import type { Annotation, FreeTextAnnotation, ImageAnnotation } from '../../../src/core/session/model'
 import {
-  deletePage, deletePages, duplicatePage, duplicatePages, insertBlankPage, pastePages, rotatePage, rotatePages,
-  type PageHost,
+  deletePage, deletePages, duplicatePage, duplicatePages, insertBlankPage, movePages, pastePages, rotatePage,
+  rotatePages, stepPages, type PageHost,
 } from '../../../src/core/session/pageCommands'
 import { identityPages, type PageEntry } from '../../../src/core/session/pages'
 import { AnnotationStore } from '../../../src/core/session/store.svelte'
@@ -382,5 +382,87 @@ describe('bookmarks follow their pages', () => {
     const { host, history } = setup()
     history.execute(duplicatePage(host, 0))
     expect(host.bookmarks).toBeUndefined()
+  })
+})
+
+describe('movePages', () => {
+  const sources = (host: PageHost) => host.pages.map((p) => (p.kind === 'source' ? p.source : -1))
+
+  it('moves a page with its annotations, explanation and bookmark; undo and redo', () => {
+    const { store, host, history, snapshot } = setup()
+    const explanation = { text: 'why', model: null, createdAt: 't' }
+    host.explanations = [explanation, null, null]
+    host.bookmarks = [true, false, false]
+    const before = snapshot()
+    history.execute(movePages(host, [0], 3)!)
+    expect(sources(host)).toEqual([1, 2, 0])
+    expect(layout(store)).toEqual(['c@0', 'd@1', 'a@2', 'b@2'])
+    expect(store.byPage(2).map((a) => a.id)).toEqual(['a', 'b'])
+    expect(host.explanations).toEqual([null, null, explanation])
+    expect(host.bookmarks).toEqual([false, false, true])
+    history.undo()
+    expect(host.pages).toBe(before.pages)
+    expect(store.all()).toEqual(before.all)
+    expect(store.get('a')).toBe(before.all.find((a) => a.id === 'a'))
+    expect(host.explanations).toEqual([explanation, null, null])
+    expect(host.bookmarks).toEqual([true, false, false])
+    history.redo()
+    expect(sources(host)).toEqual([1, 2, 0])
+    expect(store.byPage(2).map((a) => a.id)).toEqual(['a', 'b'])
+    expect(host.bookmarks).toEqual([false, false, true])
+  })
+
+  it('moves several pages together in page order, and keeps the page entries', () => {
+    const store = new AnnotationStore()
+    store.load([hl('x', 1), hl('y', 3)])
+    const host: PageHost = { pages: identityPages(5) }
+    const entries = host.pages
+    new History(store).execute(movePages(host, [3, 1], 0)!)
+    expect(sources(host)).toEqual([1, 3, 0, 2, 4])
+    expect(host.pages[0]).toBe(entries[1])
+    expect(layout(store)).toEqual(['x@0', 'y@1'])
+  })
+
+  it('counts moved annotations as only moved', () => {
+    const { store, host, history } = setup()
+    history.execute(movePages(host, [1], 0)!)
+    expect(store.onlyMoved('a')).toBe(true)
+    expect(store.onlyMoved('c')).toBe(true)
+  })
+
+  it('is null when nothing moves or the input is invalid', () => {
+    const { host } = setup()
+    expect(movePages(host, [1], 1)).toBeNull()
+    expect(movePages(host, [1], 2)).toBeNull()
+    expect(movePages(host, [0, 1], 0)).toBeNull()
+    expect(movePages(host, [], 0)).toBeNull()
+    expect(movePages(host, [0], 4)).toBeNull()
+    expect(movePages(host, [0], -1)).toBeNull()
+  })
+
+  it('shows the moved pages on undo and redo', () => {
+    const { host } = setup()
+    const cmd = movePages(host, [0], 3)!
+    expect(cmd.targets?.('undo')).toEqual([{ kind: 'page', page: 0 }])
+  })
+})
+
+describe('stepPages', () => {
+  const sources = (host: PageHost) => host.pages.map((p) => (p.kind === 'source' ? p.source : -1))
+
+  it('moves pages one place and their annotations with them', () => {
+    const { store, host, history } = setup()
+    history.execute(stepPages(host, [2], -1)!)
+    expect(sources(host)).toEqual([0, 2, 1])
+    expect(layout(store)).toEqual(['a@0', 'b@0', 'd@1', 'c@2'])
+    history.undo()
+    expect(sources(host)).toEqual([0, 1, 2])
+    expect(layout(store)).toEqual(['a@0', 'b@0', 'c@1', 'd@2'])
+  })
+
+  it('is null at the end it moves toward', () => {
+    const { host } = setup()
+    expect(stepPages(host, [0], -1)).toBeNull()
+    expect(stepPages(host, [1, 2], 1)).toBeNull()
   })
 })

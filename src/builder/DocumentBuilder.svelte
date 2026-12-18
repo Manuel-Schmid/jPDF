@@ -3,7 +3,9 @@
   import { primaryModifier } from '../core/platform'
   import ArrowLeft from '@lucide/svelte/icons/arrow-left'
   import { actionIcons } from '../ui/actionIcons'
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
+  import { edgeScroll, type EdgeScroll } from '../toolbar/edgeScroll'
+  import { DRAG_THRESHOLD } from '../toolbar/reorder'
   import { firstOccurrences } from '../core/session/pages'
   import type { DocumentSession } from '../core/session/session.svelte'
   import { toasts } from '../ui/toasts.svelte'
@@ -13,7 +15,8 @@
   import { MergeFiles } from './merge/mergeFiles.svelte'
   import PageThumb from './PageThumb.svelte'
   import {
-    clampSelection, clickPage, emptySelection, selectAll, selectOnly, sortedSelection, type PageSelection,
+    clampSelection, clickPage, emptySelection, movesNothing, selectAll, selectOnly, sortedSelection,
+    type PageSelection,
   } from './selection'
 
   let {
@@ -111,7 +114,115 @@
   })
 
   function onselect(i: number, e: MouseEvent) {
+    // The click that ends a drag is not a selection.
+    if (suppressClick) return
     sel = clickPage(sel, i, e.shiftKey)
+  }
+
+  /*
+   * Dragging tiles: a press becomes a drag past DRAG_THRESHOLD. It moves the
+   * selected pages when the pressed tile is one of them, else only that
+   * page. Tiles stay where they are; a marker on the tile under the pointer
+   * shows where the pages land, and the page list changes once, on drop.
+   */
+  let press: { i: number; x: number; y: number; pointerId: number } | null = null
+  let drag = $state<{ pages: number[]; tile: number; after: boolean } | null>(null)
+  let pointer = { x: 0, y: 0 }
+  let edge: EdgeScroll | null = null
+  let suppressClick = false
+  /** Gap of the page list the dragged pages land in; null while it would change nothing. */
+  const dropGap = $derived.by(() => {
+    if (!drag || drag.tile < 0) return null
+    const gap = drag.after ? drag.tile + 1 : drag.tile
+    return movesNothing(drag.pages, gap) ? null : gap
+  })
+  const lifted = $derived(new Set(drag?.pages ?? []))
+
+  function onpress(i: number, e: PointerEvent) {
+    if (e.button !== 0 || press) return
+    press = { i, x: e.clientX, y: e.clientY, pointerId: e.pointerId }
+    window.addEventListener('pointermove', onDragMove)
+    window.addEventListener('pointerup', endDrag)
+    window.addEventListener('pointercancel', cancelDrag)
+  }
+
+  function onDragMove(e: PointerEvent) {
+    if (!press || e.pointerId !== press.pointerId) return
+    pointer = { x: e.clientX, y: e.clientY }
+    if (!drag) {
+      if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < DRAG_THRESHOLD) return
+      drag = { pages: sel.selected.has(press.i) ? sortedSelection(sel) : [press.i], tile: -1, after: false }
+      edge = edgeScroll(scroller, true, press.y)
+      scroller.addEventListener('scroll', track)
+    }
+    edge?.move(e.clientY)
+    track()
+  }
+
+  /** Puts the marker at the tile under the pointer (also as the grid scrolls under it). */
+  function track() {
+    if (!drag) return
+    const { x, y } = pointer
+    const tile = document.elementFromPoint(x, y)?.closest<HTMLElement>('.tile')
+    if (tile && scroller.contains(tile)) {
+      const r = tile.getBoundingClientRect()
+      drag.tile = Number(tile.dataset.index)
+      drag.after = x > r.left + r.width / 2
+      return
+    }
+    // Past the last tile (the empty end of its row, or below it): after it.
+    const last = scroller.querySelector<HTMLElement>('.tile:last-child')?.getBoundingClientRect()
+    if (last && (y > last.bottom || (y > last.top && x > last.right))) {
+      drag.tile = count - 1
+      drag.after = true
+    }
+  }
+
+  function stopDrag() {
+    window.removeEventListener('pointermove', onDragMove)
+    window.removeEventListener('pointerup', endDrag)
+    window.removeEventListener('pointercancel', cancelDrag)
+    scroller.removeEventListener('scroll', track)
+    edge?.stop()
+    edge = null
+    press = null
+  }
+
+  function endDrag(e: PointerEvent) {
+    if (press && e.pointerId !== press.pointerId) return
+    const d = drag
+    const gap = dropGap
+    stopDrag()
+    drag = null
+    if (!d) return
+    // The click this pointerup is followed by (dispatched in the same task).
+    suppressClick = true
+    setTimeout(() => (suppressClick = false))
+    if (gap === null) return
+    try {
+      sel = selectOnly(session.movePages(d.pages, gap))
+    } catch (err) {
+      fail('move', err)
+    }
+  }
+
+  function cancelDrag() {
+    stopDrag()
+    drag = null
+  }
+
+  /** Alt+←/→: the selected pages one place back or forward, kept in view. */
+  async function step(dir: -1 | 1) {
+    if (selectedCount === 0) return
+    try {
+      const moved = session.stepPages(sortedSelection(sel), dir)
+      sel = selectOnly(moved)
+      await tick()
+      const lead = dir < 0 ? moved[0] : moved[moved.length - 1]
+      scroller.querySelectorAll('.tile')[lead]?.scrollIntoView({ block: 'nearest' })
+    } catch (e) {
+      fail('move', e)
+    }
   }
 
   function fail(what: string, e: unknown) {
@@ -161,11 +272,15 @@
     const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement
     const ctrl = primaryModifier(e)
     let handled = true
-    if (e.key === 'Escape') {
+    if (e.key === 'Escape' && press) {
+      cancelDrag()
+    } else if (e.key === 'Escape') {
       if (selectedCount > 0) sel = emptySelection
       else onclose()
     } else if (typing) {
       handled = false
+    } else if (e.altKey && !ctrl && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      void step(e.key === 'ArrowLeft' ? -1 : 1)
     } else if (ctrl && !e.shiftKey && e.key.toLowerCase() === 'a') {
       sel = selectAll(count)
     } else if (ctrl && !e.shiftKey && e.key.toLowerCase() === 'd') {
@@ -183,7 +298,10 @@
 
   onMount(() => {
     window.addEventListener('keydown', onKeydown, true)
-    return () => window.removeEventListener('keydown', onKeydown, true)
+    return () => {
+      window.removeEventListener('keydown', onKeydown, true)
+      stopDrag()
+    }
   })
 </script>
 
@@ -209,7 +327,7 @@
     <ExportMenu {session} onopen={onmerged} bind:open={exportOpen} />
   </header>
 
-  <div class="scroller" bind:this={scroller}>
+  <div class="scroller" class:dragging={drag !== null} bind:this={scroller}>
     <div class="grid" style:--tile="{size + 24}px">
       {#each session.pages as entry, i (i)}
         <PageThumb
@@ -220,8 +338,11 @@
           {size}
           {renderSize}
           selected={sel.selected.has(i)}
+          lifted={lifted.has(i)}
+          drop={dropGap === null || drag?.tile !== i ? null : drag.after ? 'after' : 'before'}
           {observe}
           {onselect}
+          {onpress}
           onopen={(i) => onclose(i + 1)}
         />
       {/each}
@@ -296,6 +417,12 @@
     min-height: 0;
     overflow-y: auto;
     padding: 16px;
+  }
+  .scroller.dragging {
+    cursor: grabbing;
+  }
+  .scroller.dragging :global(.tile) {
+    cursor: grabbing;
   }
   .grid {
     display: grid;

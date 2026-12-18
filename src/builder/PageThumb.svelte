@@ -15,9 +15,12 @@
     size,
     renderSize,
     selected,
+    lifted = false,
+    drop = null,
     observe,
     onselect,
     onopen,
+    onpress,
   }: {
     session: DocumentSession
     /** 0-based position in the page list. */
@@ -30,10 +33,16 @@
     /** Box size the thumbnail is rendered for (the slider's committed value). */
     renderSize: number
     selected: boolean
+    /** One of the pages being dragged (dimmed). */
+    lifted?: boolean
+    /** Drop marker on this tile's side: the dragged pages land before or after it. */
+    drop?: 'before' | 'after' | null
     /** Calls back with whether the tile is near the viewport; returns the unsubscribe. */
     observe: (el: Element, cb: (visible: boolean) => void) => () => void
     onselect: (i: number, e: MouseEvent) => void
     onopen: (i: number) => void
+    /** A press on the tile, which may start a drag. */
+    onpress?: (i: number, e: PointerEvent) => void
   } = $props()
 
   let el: HTMLButtonElement
@@ -125,9 +134,14 @@
   type="button"
   class="tile"
   class:selected
+  class:lifted
+  class:drop-before={drop === 'before'}
+  class:drop-after={drop === 'after'}
+  data-index={index}
   style:--box="{size}px"
   aria-pressed={selected}
   aria-label="Page {index + 1}"
+  onpointerdown={(e) => onpress?.(index, e)}
   onclick={(e) => onselect(index, e)}
   ondblclick={() => onopen(index)}
 >
@@ -154,6 +168,7 @@
 
 <style>
   .tile {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -171,6 +186,26 @@
   }
   .tile:hover {
     background: var(--surface-hover);
+  }
+  .tile.lifted {
+    opacity: 0.4;
+  }
+  /* Inside the tile: content-visibility clips anything drawn outside it. */
+  .tile.drop-before::before,
+  .tile.drop-after::after {
+    content: '';
+    position: absolute;
+    top: 8px;
+    bottom: 8px;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+  .tile.drop-before::before {
+    left: 0;
+  }
+  .tile.drop-after::after {
+    right: 0;
   }
   .tile.selected {
     background: var(--accent-soft);

@@ -277,6 +277,41 @@ fn deleting_a_page_leaves_untouched_annotations_on_later_pages_as_they_are() {
     assert_eq!(placed, vec![(0, Some(refs["b"].clone())), (1, Some(refs["c"].clone()))]);
 }
 
+/// Moved pages (the Document Builder's page move), saved without upserts:
+/// the page tree lists the same page objects in the new order, and their
+/// annotations go with them, objects untouched.
+#[test]
+fn moved_pages_keep_their_objects_and_annotations() {
+    let orig = fixtures::simple_pdf(3);
+    let (first, refs) = write_incremental(&orig, &[ink("a", 0), ink("c", 2)], &[]).unwrap();
+    let saved = Document::load_mem(&first).unwrap();
+    let old_pages: Vec<ObjectId> = saved.page_iter().collect();
+    let a = ref_id(&refs["a"]);
+    let a_before = saved.get_dictionary(a).unwrap().clone();
+
+    // Page 1 to the end, then page 3 (now 2nd) to the front: 3, 2, 1.
+    let (out, _) = with_pages(&first, &[], &[source(2, 0), source(1, 0), source(0, 0)]).unwrap();
+
+    let written = defined_objects(&out[first.len()..]);
+    assert!(!written.contains(&a.0), "{written:?}");
+    assert!(!written.contains(&ref_id(&refs["c"]).0), "{written:?}");
+    let doc = Document::load_mem(&out).unwrap();
+    let pages: Vec<ObjectId> = doc.page_iter().collect();
+    assert_eq!(pages, vec![old_pages[2], old_pages[1], old_pages[0]]);
+    assert_eq!(doc.get_dictionary(a).unwrap(), &a_before);
+    let mut placed: Vec<(String, u32, Option<String>)> = read_annotations(&out)
+        .unwrap()
+        .iter()
+        .map(|x| match x {
+            AnnotationDto::Ink { common, .. } => (common.id.clone(), common.page, common.source_ref.clone()),
+            _ => panic!("unexpected {x:?}"),
+        })
+        .collect();
+    placed.sort();
+    let ids: Vec<(u32, Option<String>)> = placed.into_iter().map(|(_, p, r)| (p, r)).collect();
+    assert_eq!(ids, vec![(2, Some(refs["a"].clone())), (0, Some(refs["c"].clone()))]);
+}
+
 /// An empty page inserted before a page with another viewer's annotations,
 /// saved without upserts: they stay exactly as that viewer wrote them.
 #[test]

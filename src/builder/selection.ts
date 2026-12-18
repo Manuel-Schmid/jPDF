@@ -45,3 +45,14 @@ export function clampSelection(sel: PageSelection, count: number): PageSelection
 export function sortedSelection(sel: PageSelection): number[] {
   return [...sel.selected].sort((a, b) => a - b)
 }
+
+/**
+ * Whether moving the pages `moved` (sorted) to `gap` leaves the order as it
+ * is: they are one run and the gap is at or inside it.
+ */
+export function movesNothing(moved: readonly number[], gap: number): boolean {
+  if (moved.length === 0) return true
+  const first = moved[0]
+  const last = moved[moved.length - 1]
+  return last - first + 1 === moved.length && gap >= first && gap <= last + 1
+}

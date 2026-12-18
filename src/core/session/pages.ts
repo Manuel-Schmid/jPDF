@@ -158,3 +158,38 @@ export function pagePlan(pages: readonly PageEntry[], fileRotations: readonly nu
     return { kind: 'source', index: p.source, rotate: normRotate((fileRotations[p.source] ?? 0) + p.rotate) }
   })
 }
+
+/**
+ * A new page order (old indices, in their new order) with the pages `moved`
+ * taken out and put back together, in page order, at `gap`: a gap of the
+ * old list (0 before the first page, n after the last). `moved` must be
+ * sorted, distinct and in range.
+ */
+export function moveOrder(n: number, moved: readonly number[], gap: number): number[] {
+  const set = new Set(moved)
+  const at = moved.filter((i) => i < gap).length
+  const rest = Array.from({ length: n }, (_, i) => i).filter((i) => !set.has(i))
+  rest.splice(gap - at, 0, ...moved)
+  return rest
+}
+
+/**
+ * A new page order with each of the pages `moved` one place toward `dir`
+ * (-1 to the front, 1 to the back), past the next page that is not moved:
+ * a run of moved pages moves as one, and one already at that end stays.
+ * `moved` must be sorted, distinct and in range.
+ */
+export function stepOrder(n: number, moved: readonly number[], dir: -1 | 1): number[] {
+  const order = Array.from({ length: n }, (_, i) => i)
+  const set = new Set(moved)
+  const list = dir < 0 ? moved : [...moved].reverse()
+  // Taken from the end they move toward, so each page is still at its old
+  // index when its turn comes (earlier swaps only touched places before it).
+  for (const i of list) {
+    const q = i + dir
+    if (q < 0 || q >= n || set.has(order[q])) continue
+    order[i] = order[q]
+    order[q] = i
+  }
+  return order
+}
