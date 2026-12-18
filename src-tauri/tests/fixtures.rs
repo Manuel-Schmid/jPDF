@@ -137,6 +137,7 @@ fn foreign_ink(doc: &mut Document, nm: Option<&str>, x: i64, extra: lopdf::Dicti
         "Subtype" => "Ink",
         "Rect" => vec![(x - 10).into(), 90.into(), (x + 60).into(), 160.into()],
         "InkList" => vec![Object::Array(vec![x.into(), 100.into(), (x + 50).into(), 150.into()])],
+        "C" => vec![0.into(), 0.into(), 0.into()],
     };
     if let Some(nm) = nm {
         d.set("NM", Object::string_literal(nm));

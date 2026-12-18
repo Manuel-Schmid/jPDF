@@ -2403,6 +2403,9 @@ fn listed(doc: &Document, page: usize) -> Vec<String> {
 #[test]
 fn foreign_details_are_read() {
     let (_, a) = foreign_details();
+    // Ink and text markup without /C are left unread: "no colour" cannot be
+    // expressed, and black would be wrong.
+    assert!(!a.contains_key("nocolor"));
     // Width only in /Border.
     assert!(matches!(a["fk"], AnnotationDto::Ink { width, .. } if width == 3.0), "{:?}", a["fk"]);
     assert!(matches!(a["fu"], AnnotationDto::Underline { opacity: Some(o), .. } if o == 0.5), "{:?}", a["fu"]);

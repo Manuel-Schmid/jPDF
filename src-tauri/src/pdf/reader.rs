@@ -109,7 +109,10 @@ fn map_annotation(doc: &Document, d: &Dictionary, common: Common) -> Option<Anno
     let private = d.get_deref(b"JuliePDF", doc).and_then(Object::as_dict).ok();
     let private_name =
         |key: &[u8]| private.and_then(|p| p.get_deref(key, doc).and_then(Object::as_name).ok());
-    let color = color_of(doc, d.get(b"C").ok()).unwrap_or(BLACK);
+    // A missing (or empty) /C means no colour, which ink and text markup
+    // cannot express: such annotations are left unread, so they keep the
+    // look the other app gave them (drawn by pdf.js, untouched on save).
+    let color = color_of(doc, d.get(b"C").ok());
     let opacity = number(doc, d.get(b"CA").ok()).unwrap_or(1.0);
     match subtype {
         b"Ink" => {
@@ -139,7 +142,7 @@ fn map_annotation(doc: &Document, d: &Dictionary, common: Common) -> Option<Anno
             Some(AnnotationDto::Ink {
                 common,
                 strokes,
-                color,
+                color: color?,
                 width,
                 opacity,
                 blend,
@@ -163,7 +166,7 @@ fn map_annotation(doc: &Document, d: &Dictionary, common: Common) -> Option<Anno
             Some(AnnotationDto::Highlight {
                 common,
                 quads,
-                color,
+                color: color?,
                 opacity,
                 blend,
                 host_id,
@@ -178,6 +181,7 @@ fn map_annotation(doc: &Document, d: &Dictionary, common: Common) -> Option<Anno
             let host_id = private.and_then(|p| text(doc, p, b"hostId")).filter(|s| !s.is_empty());
             // JuliePDF draws text lines opaque; only a foreign opacity is kept.
             let opacity = Some(opacity).filter(|&o| o != 1.0);
+            let color = color?;
             Some(if subtype == b"Underline" {
                 AnnotationDto::Underline { common, quads, color, host_id, opacity }
             } else {
