@@ -12,6 +12,7 @@ import { keptPages } from '../core/session/pages'
 import type { DocumentSession } from '../core/session/session.svelte'
 import type { DeletedRef, PageOrder } from '../core/session/store.svelte'
 import { DEFAULT_AUTHOR, settings } from '../core/settings/settings.svelte'
+import { confirmAction } from '../ui/ConfirmDialog.svelte'
 import { confirmReplaceAdded } from '../ui/confirmReplace'
 import { toasts } from '../ui/toasts.svelte'
 import { askToSave, askToSaveAll } from './ConfirmClose.svelte'
@@ -22,23 +23,91 @@ const PDF_FILTER = [{ name: 'PDF', extensions: ['pdf'] }]
 
 /** Saves of one session run one after another. */
 const inFlight = new WeakMap<DocumentSession, Promise<unknown>>()
-/** Every save still running, also of sessions whose tab is closed. */
-const running = new Set<Promise<unknown>>()
+/** Every save still running, also of sessions whose tab is closed, with the name of its file. */
+const running = new Map<Promise<unknown>, string>()
+
+/** How long a close waits for a running save before a toast says what it waits for. */
+export const SAVE_WAIT_NOTICE_MS = 600
+/** How long a close waits for a running save before the user is asked whether to go on waiting. */
+export const SAVE_WAIT_LIMIT_MS = 15_000
 
 /**
- * Waits for the save of `s` in flight, if any, however it ends. `dirty`
- * only clears when a save has finished, so closing waits before it asks.
+ * Waits for `saves` (still running; `names`: their files) before something
+ * closes, however they end. A wait longer than a moment shows a toast saying
+ * what it waits for; after SAVE_WAIT_LIMIT_MS the user is asked whether to
+ * keep waiting (another period) or to cancel closing, so a hanging save
+ * (network drive, OneDrive) never makes closing look as if it did nothing.
+ * True once the saves have settled, false when the user cancelled.
  */
-async function saveSettled(s: DocumentSession): Promise<void> {
-  await inFlight.get(s)?.catch(() => {})
+async function waitForSaves(saves: readonly Promise<unknown>[], names: readonly string[]): Promise<boolean> {
+  if (saves.length === 0) return true
+  const files = [...new Set(names)]
+  const what = files.length === 1 ? files[0] : `${files.length} files`
+  let settled = false
+  const done = Promise.allSettled(saves).then(() => {
+    settled = true
+  })
+  let toast: number | null = null
+  const notice = () => {
+    toast ??= toasts.show(`Waiting for ${what} to finish saving…`, 'info', undefined, { sticky: true })
+  }
+  const hideNotice = () => {
+    if (toast !== null) toasts.dismiss(toast)
+    toast = null
+  }
+  const noticeTimer = setTimeout(notice, SAVE_WAIT_NOTICE_MS)
+  try {
+    for (;;) {
+      let limit: ReturnType<typeof setTimeout> | undefined
+      await Promise.race([done, new Promise<void>((r) => (limit = setTimeout(r, SAVE_WAIT_LIMIT_MS)))])
+      clearTimeout(limit)
+      if (settled) return true
+      hideNotice()
+      // The question goes away by itself when the save ends while it is open.
+      const question = new AbortController()
+      const keepWaiting = await Promise.race([
+        confirmAction(`Saving ${what} has not finished yet. Keep waiting, or cancel closing?`, 'Keep waiting', question.signal),
+        done.then(() => true),
+      ])
+      question.abort()
+      if (settled) return true
+      if (!keepWaiting) return false
+      notice()
+    }
+  } finally {
+    clearTimeout(noticeTimer)
+    hideNotice()
+  }
+}
+
+/**
+ * Waits for the save of `s` in flight, if any, however it ends (see
+ * waitForSaves; false when the user stopped waiting). `dirty` only clears
+ * when a save has finished, so closing waits before it asks.
+ */
+function saveSettled(s: DocumentSession): Promise<boolean> {
+  return savesOfSettled([s])
+}
+
+/** As saveSettled, for the saves in flight of all of `sessions` at once. */
+function savesOfSettled(sessions: readonly DocumentSession[]): Promise<boolean> {
+  const saving = sessions.filter((s) => inFlight.has(s))
+  return waitForSaves(
+    saving.map((s) => inFlight.get(s)!),
+    saving.map((s) => s.fileName),
+  )
 }
 
 /**
  * Waits until no save is running (before the window is destroyed: a write
- * cut off there is lost and can leave its temp file next to the PDF).
+ * cut off there is lost and can leave its temp file next to the PDF). As
+ * waitForSaves: false when the user stopped waiting (the window stays).
  */
-export async function savesSettled(): Promise<void> {
-  while (running.size > 0) await Promise.allSettled([...running])
+export async function savesSettled(): Promise<boolean> {
+  while (running.size > 0) {
+    if (!(await waitForSaves([...running.keys()], [...running.values()]))) return false
+  }
+  return true
 }
 
 function withAuthor(a: Annotation): Annotation {
@@ -235,7 +304,7 @@ export function saveSession(s: DocumentSession, targetPath?: string): Promise<bo
   // Start right away when idle so the written state is the state at the call.
   const run = prev ? prev.then(write, write) : write()
   inFlight.set(s, run)
-  running.add(run)
+  running.set(run, s.fileName)
   recovery.saving(s, run)
   run
     .finally(() => {
@@ -285,12 +354,13 @@ export async function saveSessionAs(s: DocumentSession): Promise<boolean> {
 /**
  * Asks Save / Don't save / Cancel for a dirty session, after a save of it
  * that is still running. True if the session may close (not dirty, saved, or
- * discarded), false on Cancel or a failed save.
+ * discarded), false on Cancel, a failed save, or when the user stopped
+ * waiting for the running save (see waitForSaves).
  */
 export async function confirmAndClose(s: DocumentSession): Promise<boolean> {
   s.commitPendingEdit()
   // What a running save writes is not unsaved: ask only about what it leaves.
-  await saveSettled(s)
+  if (!(await saveSettled(s))) return false
   // Broken: what was saved is on disk; what is shown can no longer be saved.
   if (!s.dirty || s.broken) return true
   // Show the document the question is about.
@@ -312,7 +382,7 @@ export async function confirmAndClose(s: DocumentSession): Promise<boolean> {
 export async function confirmCloseAll(sessions: readonly DocumentSession[]): Promise<boolean> {
   for (const s of sessions) s.commitPendingEdit()
   // Saves still running first (see confirmAndClose).
-  await Promise.all(sessions.map(saveSettled))
+  if (!(await savesOfSettled(sessions))) return false
   // Broken: nothing more can be saved (see confirmAndClose).
   const unsaved = sessions.filter((s) => s.dirty && !s.broken)
   if (unsaved.length === 0) return true

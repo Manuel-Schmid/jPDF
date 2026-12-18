@@ -7,7 +7,8 @@ import {
 } from '../../src/app/recovery.svelte'
 import { addAnnotations, deleteAnnotations, reorderAnnotations, updateAnnotation } from '../../src/core/session/commands'
 import { History } from '../../src/core/session/history.svelte'
-import { deletePage, insertBlankPage, rotatePage } from '../../src/core/session/pageCommands'
+import { deletePage, insertBlankPage, movePages, rotatePage } from '../../src/core/session/pageCommands'
+import { pendingChanges } from '../../src/app/saveFlow'
 // The annotation kinds (moving annotations onto a restored empty page).
 import '../../src/annotations'
 import type { Explanation, ImageAnnotation, InkAnnotation } from '../../src/core/session/model'
@@ -431,6 +432,36 @@ describe('recovery of page changes', () => {
     expect(s.pages).toEqual(identityPages(3))
     expect(pagesOf(s)).toEqual({ 'fresh-a': 0, 'fresh-b': 1, 'fresh-c': 2 })
     expect(s.explanations).toHaveLength(3)
+    expect(s.dirty).toBe(false)
+  })
+
+  it('restored page changes leave the annotations they only moved untouched, so a save keeps their objects', () => {
+    // Before the crash: an empty page in front, the first two pages swapped, then page b's annotation edited.
+    const before = fakeSession(loaded('old'))
+    before.history.execute(insertBlankPage(before, -1, { width: 100, height: 200, rotate: 0 }))
+    before.history.execute(movePages(before, [2], 0)!)
+    const edited = { ...before.store.get('old-b')!, color: [0, 0, 1] } as InkAnnotation
+    before.history.execute(updateAnnotation(before.store.get('old-b')!, edited))
+    const snap = parseSnapshot(JSON.parse(JSON.stringify(buildSnapshot(before, STAMP, new Map()).snapshot)))!
+    expect(snap.upserts.map((a) => a.id).sort()).toEqual(['old-a', 'old-b', 'old-c'])
+
+    const s = fakeSession(loaded('fresh'))
+    s.history.execute(recoveryCommand(s, snap, true)!)
+    expect(s.pages).toEqual(before.pages)
+    expect(pagesOf(s)).toEqual(
+      Object.fromEntries(Object.entries(pagesOf(before)).map(([id, p]) => [id.replace('old', 'fresh'), p])),
+    )
+    expect(s.store.onlyMoved('fresh-a')).toBe(true)
+    expect(s.store.onlyMoved('fresh-c')).toBe(true)
+    expect(s.store.onlyMoved('fresh-b')).toBe(false)
+    // Only the edited one is written; the others keep their file objects.
+    expect(pendingChanges(s as unknown as DocumentSession).upserts.map((a) => a.id)).toEqual(['fresh-b'])
+    expect((s.store.get('fresh-b') as InkAnnotation).color).toEqual([0, 0, 1])
+
+    s.history.undo()
+    expect(s.pages).toEqual(identityPages(3))
+    expect(pagesOf(s)).toEqual({ 'fresh-a': 0, 'fresh-b': 1, 'fresh-c': 2 })
+    expect((s.store.get('fresh-b') as InkAnnotation).color).toEqual([1, 0, 0])
     expect(s.dirty).toBe(false)
   })
 

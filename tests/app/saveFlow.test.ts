@@ -27,6 +27,8 @@ import {
   saveSession,
   saveSessionAs,
   savesSettled,
+  SAVE_WAIT_LIMIT_MS,
+  SAVE_WAIT_NOTICE_MS,
 } from '../../src/app/saveFlow'
 import { commands } from '../../src/core/registry/commands'
 import { addAnnotations, deleteAnnotations, flattenAnnotations, reorderAnnotations, updateAnnotation } from '../../src/core/session/commands'
@@ -840,6 +842,110 @@ describe('closing while a save is running', () => {
     expect(closed).toBe(true)
     expect(h.askToSave).not.toHaveBeenCalled()
     expect(h.askToSaveAll).not.toHaveBeenCalled()
+  })
+
+  describe('a save that takes long', () => {
+    beforeEach(() => {
+      vi.useFakeTimers()
+      h.confirmAction.mockReset()
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    function slowSave(path: string) {
+      const s = fakeSession(path)
+      s.history.execute(addAnnotations([ink(`ink-${s.id}`)]))
+      const write = deferred<{ refs: Record<string, string> }>()
+      h.savePdf.mockReturnValueOnce(write.promise)
+      void saveSession(s)
+      return { s, write }
+    }
+    const waitingToast = () => toasts.items.find((t) => t.message.includes('to finish saving'))
+
+    it('shows what closing waits for after a moment, and hides it when the save ends', async () => {
+      const { s, write } = slowSave('C:\\slow.pdf')
+      const closing = confirmAndClose(s)
+      await vi.advanceTimersByTimeAsync(SAVE_WAIT_NOTICE_MS - 100)
+      expect(waitingToast()).toBeUndefined()
+      await vi.advanceTimersByTimeAsync(200)
+      expect(waitingToast()?.message).toBe('Waiting for slow.pdf to finish saving…')
+      // Sticky: still there long after an ordinary toast would have gone.
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(waitingToast()).toBeDefined()
+      write.resolve({ refs: {} })
+      expect(await closing).toBe(true)
+      expect(waitingToast()).toBeUndefined()
+      expect(h.confirmAction).not.toHaveBeenCalled()
+    })
+
+    it('a quick save shows nothing', async () => {
+      const { s, write } = slowSave('C:\\quick.pdf')
+      const closing = confirmAndClose(s)
+      await vi.advanceTimersByTimeAsync(100)
+      write.resolve({ refs: {} })
+      expect(await closing).toBe(true)
+      await vi.advanceTimersByTimeAsync(SAVE_WAIT_NOTICE_MS)
+      expect(waitingToast()).toBeUndefined()
+    })
+
+    it('after the time limit asks whether to keep waiting; Cancel keeps the tab open', async () => {
+      const { s, write } = slowSave('C:\\hanging.pdf')
+      h.confirmAction.mockResolvedValueOnce(false)
+      const closing = confirmAndClose(s)
+      await vi.advanceTimersByTimeAsync(SAVE_WAIT_LIMIT_MS)
+      expect(await closing).toBe(false)
+      expect(h.confirmAction).toHaveBeenCalledWith(
+        'Saving hanging.pdf has not finished yet. Keep waiting, or cancel closing?',
+        'Keep waiting',
+        expect.any(AbortSignal),
+      )
+      expect(waitingToast()).toBeUndefined()
+      expect(h.askToSave).not.toHaveBeenCalled()
+      write.resolve({ refs: {} })
+    })
+
+    it('Keep waiting waits another period; the question closes itself when the save ends', async () => {
+      const { s, write } = slowSave('C:\\hanging.pdf')
+      h.confirmAction.mockResolvedValueOnce(true)
+      let signal: AbortSignal | undefined
+      h.confirmAction.mockImplementationOnce((_m: string, _l: string, sig: AbortSignal) => {
+        signal = sig
+        return new Promise(() => {})
+      })
+      let closed: boolean | null = null
+      const closing = confirmAndClose(s).then((ok) => (closed = ok))
+      await vi.advanceTimersByTimeAsync(SAVE_WAIT_LIMIT_MS)
+      expect(h.confirmAction).toHaveBeenCalledTimes(1)
+      expect(waitingToast()).toBeDefined()
+      await vi.advanceTimersByTimeAsync(SAVE_WAIT_LIMIT_MS)
+      expect(h.confirmAction).toHaveBeenCalledTimes(2)
+      expect(closed).toBeNull()
+      write.resolve({ refs: {} })
+      await closing
+      expect(closed).toBe(true)
+      expect(signal?.aborted).toBe(true)
+    })
+
+    it('closing several tabs and quitting name what they wait for, and quitting can be cancelled', async () => {
+      const a = slowSave('C:\\a.pdf')
+      const b = slowSave('C:\\b.pdf')
+      const closing = confirmCloseAll([a.s, b.s])
+      await vi.advanceTimersByTimeAsync(SAVE_WAIT_NOTICE_MS)
+      expect(waitingToast()?.message).toBe('Waiting for 2 files to finish saving…')
+      h.confirmAction.mockResolvedValueOnce(false)
+      await vi.advanceTimersByTimeAsync(SAVE_WAIT_LIMIT_MS)
+      expect(await closing).toBe(false)
+
+      h.confirmAction.mockResolvedValueOnce(false)
+      const quitting = savesSettled()
+      await vi.advanceTimersByTimeAsync(SAVE_WAIT_LIMIT_MS)
+      expect(await quitting).toBe(false)
+      a.write.resolve({ refs: {} })
+      b.write.resolve({ refs: {} })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(await savesSettled()).toBe(true)
+    })
   })
 
   it('savesSettled waits for every running write, whatever tab it belongs to', async () => {

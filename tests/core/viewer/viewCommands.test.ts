@@ -55,6 +55,28 @@ describe('view commands', () => {
     expect(s.goToPage).toHaveBeenLastCalledWith(3)
   })
 
+  it('with the document hidden (Document Builder open) Home / End / Ctrl+1 / Ctrl+2 are left to the page', () => {
+    const s = { scale: 2, pageSizes: [{}, {}, {}], zoomTo: vi.fn(), fitPage: vi.fn(), goToPage: vi.fn() }
+    let builderOpen = true
+    const cmds = new CommandRegistry()
+    const kb = new KeybindingRegistry(cmds)
+    registerViewCommands(() => (builderOpen ? null : (s as unknown as DocumentSession)), cmds, kb)
+    for (const e of [
+      new KeyboardEvent('keydown', { key: 'Home' }),
+      new KeyboardEvent('keydown', { key: 'End' }),
+      key({ key: '1' }),
+      key({ key: '2' }),
+    ]) {
+      expect(kb.handle(e)).toBe(false)
+    }
+    expect(s.goToPage).not.toHaveBeenCalled()
+    expect(s.zoomTo).not.toHaveBeenCalled()
+    expect(s.fitPage).not.toHaveBeenCalled()
+    builderOpen = false
+    expect(kb.handle(new KeyboardEvent('keydown', { key: 'End' }))).toBe(true)
+    expect(s.goToPage).toHaveBeenLastCalledWith(3)
+  })
+
   it('Home / End are left to a text field, and to a widget that already used them', () => {
     const s = { pageSizes: [{}, {}], goToPage: vi.fn() }
     const { kb } = setup(s as unknown as Partial<DocumentSession>)

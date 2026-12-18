@@ -8,7 +8,7 @@ import { bookmarkSlots, setBookmarks, type PageBookmarks } from '../core/session
 import { explanationSlots, setExplanations, type PageExplanations } from '../core/session/explanations'
 import type { Command } from '../core/session/history.svelte'
 import type { Annotation, Explanation } from '../core/session/model'
-import { isIdentity, type PageEntry } from '../core/session/pages'
+import { isIdentity, keptPages, type PageEntry } from '../core/session/pages'
 import type { DocumentSession } from '../core/session/session.svelte'
 import type { DeletedRef, PageOrder } from '../core/session/store.svelte'
 import { toasts } from '../ui/toasts.svelte'
@@ -385,13 +385,28 @@ export function recoveryCommand(s: RecoverableSession, snap: RecoverySnapshot, e
   const gone = snap.deletes.flatMap((d) => store.get(idOf(d.id, d.sourceRef)) ?? [])
   if (gone.length) parts.push(deleteAnnotations(gone))
 
+  // The file's annotations go with their pages, as the page operations moved
+  // them (remapPages): one only moved is then no update, so a save keeps its
+  // file object (pendingChanges), as it would have before the crash.
+  const remap = restored ? fileRemap(s, restored.pages, new Set(gone.map((a) => a.id))) : null
+  if (remap) {
+    parts.push({
+      label: 'Move annotations',
+      do: (st) => st.remapPages((p) => remap.get(p) ?? p),
+      undo: (st) => st.remapPages((p) => remap.inverse.get(p) ?? p),
+    })
+  }
+
   const added: Annotation[] = []
   for (const a of snap.upserts) {
     if (a.page < 0 || a.page >= pageCount) continue
     const shift = restored?.shifts.get(a.page)
     const moved = shift ? annotationKinds.get(a.kind).translate(a, shift[0], shift[1]) : a
     const next = { ...moved, id: idOf(a.id, a.sourceRef) }
-    const current = store.get(next.id)
+    const loaded = store.get(next.id)
+    // Where the remap above puts it.
+    const current = loaded && remap ? { ...loaded, page: remap.get(loaded.page) ?? loaded.page } : loaded
+    if (current && sameAnnotation(current, next)) continue
     if (current) parts.push(updateAnnotation(current, next))
     else added.push(next)
   }
@@ -431,6 +446,48 @@ export function recoveryCommand(s: RecoverableSession, snap: RecoverySnapshot, e
     if (changes.size) parts.push(setBookmarks(s, changes, 'Restore bookmarks'))
   }
   return parts.length ? compositeCommand('Restore unsaved changes', parts) : null
+}
+
+/**
+ * Where restoring the page list `pages` puts the annotations of each file
+ * page that has any (file page → index; pages that stay in place are left
+ * out, `inverse` maps back): to the entry that keeps the file page object (keptPages), so
+ * the saved file still lists them there. Null when nothing moves, or when the
+ * annotations left after `gone` cannot all move (two pages onto one).
+ */
+function fileRemap(
+  s: RecoverableSession,
+  pages: readonly PageEntry[],
+  gone: ReadonlySet<string>,
+): (Map<number, number> & { inverse: Map<number, number> }) | null {
+  const used = new Set(s.store.all().filter((a) => !gone.has(a.id)).map((a) => a.page))
+  const to = new Map<number, number>()
+  for (const i of keptPages(pages)) {
+    const p = pages[i]
+    if (p.kind === 'source' && p.source !== i && used.has(p.source)) to.set(p.source, i)
+  }
+  if (to.size === 0) return null
+  if (new Set([...used].map((p) => to.get(p) ?? p)).size !== used.size) return null
+  return Object.assign(to, { inverse: new Map([...to].map(([p, i]) => [i, p])) })
+}
+
+/**
+ * Whether two annotations have the same fields, nested ones compared by
+ * value (a snapshot's annotations come from JSON, the store's from the file).
+ */
+function sameAnnotation(a: Annotation, b: Annotation): boolean {
+  return sameValue(a, b)
+}
+
+function sameValue(x: unknown, y: unknown): boolean {
+  if (x === y) return true
+  if (typeof x !== 'object' || typeof y !== 'object' || x === null || y === null) return false
+  if (Array.isArray(x) !== Array.isArray(y)) return false
+  const a = x as Record<string, unknown>
+  const b = y as Record<string, unknown>
+  // Absent and undefined are the same (JSON drops undefined fields).
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)].filter((k) => a[k] !== undefined || b[k] !== undefined))
+  return [...keys].every((k) => sameValue(a[k], b[k]))
 }
 
 /**

@@ -14,7 +14,9 @@ export const ZOOM_STEP = 1.25
  * nudge the selection or move the caret. view.back / view.forward go through
  * the jump history (DocumentSession.goBack); on macOS their ⌘[ / ⌘] are
  * shared with send backward / bring forward, so they too are off while
- * annotations are selected.
+ * annotations are selected. `active` returns null while the document is
+ * hidden (the Document Builder covers it): the commands are then off, so
+ * their keys reach the page (Home / End scroll the builder's grid).
  */
 export function registerViewCommands(
   active: () => DocumentSession | null,

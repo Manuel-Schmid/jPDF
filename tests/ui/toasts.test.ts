@@ -25,6 +25,15 @@ describe('ToastStore', () => {
     expect(t.items.map((i) => i.message)).toEqual(['b', 'c', 'd'])
   })
 
+  it('a sticky toast stays until dismissed', () => {
+    const t = new ToastStore()
+    const id = t.show('waiting', 'info', undefined, { sticky: true })
+    vi.advanceTimersByTime(60_000)
+    expect(t.items.map((i) => i.message)).toEqual(['waiting'])
+    t.dismiss(id)
+    expect(t.items).toEqual([])
+  })
+
   it('dismiss removes a toast', () => {
     const t = new ToastStore()
     const id = t.show('x')

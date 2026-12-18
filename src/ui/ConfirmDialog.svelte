@@ -10,10 +10,12 @@
   /**
    * Asks the user to confirm an action (e.g. overwriting explanations).
    * Escape or a click outside counts as Cancel; a newer question cancels an
-   * older one still open.
+   * older one still open. When `signal` aborts (the question no longer
+   * applies), the dialog closes and the answer is false.
    */
-  export function confirmAction(message: string, confirmLabel = 'Continue'): Promise<boolean> {
+  export function confirmAction(message: string, confirmLabel = 'Continue', signal?: AbortSignal): Promise<boolean> {
     pending?.resolve(false)
+    if (signal?.aborted) return Promise.resolve(false)
     return new Promise((resolve) => {
       const p: Pending = {
         message,
@@ -24,6 +26,7 @@
         },
       }
       pending = p
+      signal?.addEventListener('abort', () => p.resolve(false), { once: true })
     })
   }
 </script>
