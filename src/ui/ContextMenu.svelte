@@ -9,6 +9,11 @@
     disabled?: boolean
     /** A divider line above this item (starts a new group). */
     separatorBefore?: boolean
+    /**
+     * A shortcut catalog id whose keys the row shows at its end
+     * (shortcutHint), for an action that also has a shortcut.
+     */
+    shortcut?: string
   }
 
   /**
@@ -81,6 +86,7 @@
 <script lang="ts">
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import { dismissable } from './dismissable'
+  import { shortcutHint } from '../core/registry/shortcuts'
 
   // Menu at a pointer position (kept inside the window). Choosing an item, Escape
   // or a pointer-down outside closes it. Arrow keys move between items; a group
@@ -240,7 +246,8 @@
       >
         {#if item.icon}<item.icon size={14} />{/if}
         <span>{item.label}</span>
-        {#if item.items}<span class="chevron"><ChevronRight size={14} /></span>{/if}
+        {#if item.items}<span class="chevron"><ChevronRight size={14} /></span>
+        {:else if item.shortcut && shortcutHint(item.shortcut)}<kbd class="shortcut">{shortcutHint(item.shortcut)}</kbd>{/if}
       </button>
     {/each}
   </div>
@@ -259,6 +266,7 @@
         <button type="button" role="menuitem" class:danger={item.danger} disabled={item.disabled} onclick={(e) => choose(item, -1, e)}>
           {#if item.icon}<item.icon size={14} />{/if}
           <span>{item.label}</span>
+          {#if item.shortcut && shortcutHint(item.shortcut)}<kbd class="shortcut">{shortcutHint(item.shortcut)}</kbd>{/if}
         </button>
       {/each}
     </div>
@@ -312,6 +320,16 @@
     display: flex;
     margin-left: auto;
     padding-left: 12px;
+  }
+  .shortcut {
+    margin-left: auto;
+    padding-left: 24px;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 0.9em;
+  }
+  button:disabled .shortcut {
+    color: inherit;
   }
   .separator {
     height: 1px;

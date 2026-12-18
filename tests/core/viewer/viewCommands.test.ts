@@ -42,6 +42,34 @@ describe('view commands', () => {
     expect(s.fitWidth).toHaveBeenCalledOnce()
   })
 
+  it('Ctrl+1 zooms to 100 %, Ctrl+2 fits the page; Home / End go to the first / last page', () => {
+    const s = { scale: 2, pageSizes: [{}, {}, {}], zoomTo: vi.fn(), fitPage: vi.fn(), goToPage: vi.fn() }
+    const { kb } = setup(s as unknown as Partial<DocumentSession>)
+    expect(kb.handle(key({ key: '1' }))).toBe(true)
+    expect(s.zoomTo).toHaveBeenLastCalledWith(1)
+    expect(kb.handle(key({ key: '2' }))).toBe(true)
+    expect(s.fitPage).toHaveBeenCalledOnce()
+    expect(kb.handle(new KeyboardEvent('keydown', { key: 'Home' }))).toBe(true)
+    expect(s.goToPage).toHaveBeenLastCalledWith(1)
+    expect(kb.handle(new KeyboardEvent('keydown', { key: 'End' }))).toBe(true)
+    expect(s.goToPage).toHaveBeenLastCalledWith(3)
+  })
+
+  it('Home / End are left to a text field, and to a widget that already used them', () => {
+    const s = { pageSizes: [{}, {}], goToPage: vi.fn() }
+    const { kb } = setup(s as unknown as Partial<DocumentSession>)
+    const input = document.createElement('input')
+    document.body.append(input)
+    const typed = new KeyboardEvent('keydown', { key: 'Home', bubbles: true })
+    input.addEventListener('keydown', (e) => expect(kb.handle(e)).toBe(false))
+    input.dispatchEvent(typed)
+    input.remove()
+    const used = new KeyboardEvent('keydown', { key: 'End', cancelable: true })
+    used.preventDefault()
+    expect(kb.handle(used)).toBe(false)
+    expect(s.goToPage).not.toHaveBeenCalled()
+  })
+
   it('are disabled without an active document', () => {
     const { cmds, kb } = setup(null)
     expect(cmds.canExecute('view.zoomIn')).toBe(false)

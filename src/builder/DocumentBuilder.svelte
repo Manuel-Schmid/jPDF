@@ -330,7 +330,7 @@
 <!-- Hidden, not unmounted, while merging: its thumbnails' observer keeps its scroller. -->
 <section class="builder" aria-label="Document Builder" hidden={view !== 'pages'}>
   <header>
-    <button type="button" class="icon" aria-label="Back to document" title="Back (Esc)" onclick={() => onclose()}>
+    <button type="button" class="icon" aria-label="Back to document" title={withShortcut('Back', 'builder.close')} onclick={() => onclose()}>
       <ArrowLeft size={18} />
     </button>
     {@render heading()}
@@ -381,7 +381,7 @@
     <button type="button" class="action" disabled={selectedCount === 0} onclick={duplicate} title={withShortcut('Duplicate', 'builder.duplicate')}>
       <actionIcons.duplicate size={16} /> <span>Duplicate</span>
     </button>
-    <button type="button" class="action danger" disabled={!canDelete} onclick={remove} title="Delete (Del)">
+    <button type="button" class="action danger" disabled={!canDelete} onclick={remove} title={withShortcut('Delete', 'builder.remove')}>
       <actionIcons.delete size={16} /> <span>Delete</span>
     </button>
     <span class="spacer"></span>

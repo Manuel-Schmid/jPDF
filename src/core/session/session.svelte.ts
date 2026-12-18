@@ -572,6 +572,26 @@ export class DocumentSession {
   }
 
   /**
+   * Zooms so the current page and its explanation field fit whole, and
+   * centres them (the zoom of a page flip, see fitPageScale, without moving
+   * on and without the animation).
+   */
+  fitPage(): void {
+    const n = this.pageSizes.length
+    if (n === 0 || this.viewportW <= 0 || this.viewportH <= 0) return
+    const p = Math.min(Math.max(this.currentPage, 1), n) - 1
+    const scale = fitPageScale(this.pageSizes[p], this.fieldExtras[p] ?? 0, this.viewportW, this.viewportH)
+    const l = scale === this.scale ? this.layout : computeLayout(this.pageSizes, scale, this.fieldExtras)
+    const pos = centredScroll(l, p, this.viewportW, this.viewportH)
+    this.scale = scale
+    this.scrollTop = pos.top
+    this.scrollLeft = pos.left
+    // Pinned: a short page centred low must not count as the one above.
+    this.currentPage = p + 1
+    this.pinnedTop = pos.top
+  }
+
+  /**
    * First display: the first page fitted (see initialScale), scrolled to the
    * top and centred horizontally. Later calls do nothing.
    */

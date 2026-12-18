@@ -61,6 +61,19 @@ describe('DocumentSession view state', () => {
     expect(s.scale).toBeCloseTo((1000 - 2 * PAGE_GAP) / 600)
   })
 
+  it('fitPage fits the current page whole and centres it, staying on that page', () => {
+    s.goToPage(3)
+    s.fitPage()
+    const fit = (500 - 2 * FIT_MARGIN) / 800
+    expect(s.scale).toBeCloseTo(fit)
+    expect(s.currentPage).toBe(3)
+    expect(s.scrollTop).toBeCloseTo(centredScroll(s.layout, 2, 1000, 500).top)
+    // Fitted already: a second press changes nothing.
+    const top = s.scrollTop
+    s.fitPage()
+    expect([s.scale, s.scrollTop, s.currentPage]).toEqual([fit, top, 3])
+  })
+
   it('scrollBy moves the scroll position and never goes negative', () => {
     s.setScroll(100, 50)
     s.scrollBy(20, -30)

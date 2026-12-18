@@ -177,9 +177,9 @@ export function pageMenuItems(
   const selectionItems: MenuItem[] = !selection
     ? []
     : [
-        { label: what('Duplicate'), icon: actionIcons.duplicate, run: attempt('duplicate the selection on', selection.duplicate, 'Could not duplicate') },
-        { label: what('Copy'), icon: actionIcons.copy, run: attempt('copy the selection on', selection.copy, 'Could not copy') },
-        { label: what('Cut'), icon: actionIcons.cut, run: attempt('cut the selection on', selection.cut, 'Could not cut') },
+        { label: what('Duplicate'), icon: actionIcons.duplicate, shortcut: 'edit.duplicate', run: attempt('duplicate the selection on', selection.duplicate, 'Could not duplicate') },
+        { label: what('Copy'), icon: actionIcons.copy, shortcut: 'edit.copy', run: attempt('copy the selection on', selection.copy, 'Could not copy') },
+        { label: what('Cut'), icon: actionIcons.cut, shortcut: 'edit.cut', run: attempt('cut the selection on', selection.cut, 'Could not cut') },
         ...menuGroup(
           'Arrange',
           actionIcons.arrange,
@@ -192,7 +192,7 @@ export function pageMenuItems(
           { separatorBefore: true },
         ),
         { label: what('Flatten'), icon: actionIcons.flatten, separatorBefore: true, run: attempt('flatten the selection on', selection.flatten, 'Could not flatten the selection') },
-        { label: what('Delete'), icon: actionIcons.delete, danger: true, run: attempt('delete the selection on', selection.delete, 'Could not delete') },
+        { label: what('Delete'), icon: actionIcons.delete, danger: true, shortcut: 'edit.delete', run: attempt('delete the selection on', selection.delete, 'Could not delete') },
       ]
   const explain: MenuItem[] = ai?.explainText
     ? [{
@@ -254,8 +254,8 @@ function bookmarkItems(
   const on = isBookmarked.call(actions, page - 1)
   const run = attempt('bookmark', () => toggleBookmarks.call(actions, [page - 1]), 'Could not change the bookmark')
   return on
-    ? [{ label: 'Remove bookmark', icon: actionIcons.removeBookmark, run }]
-    : [{ label: `Bookmark page ${page}`, icon: actionIcons.bookmark, run }]
+    ? [{ label: 'Remove bookmark', icon: actionIcons.removeBookmark, shortcut: 'page.bookmark', run }]
+    : [{ label: `Bookmark page ${page}`, icon: actionIcons.bookmark, shortcut: 'page.bookmark', run }]
 }
 
 /** "Add explanation field" (to write in by hand; "Generate explanation with AI" next to it while AI is on) or "Remove explanation" for page `i`, if the actions support them. */
@@ -302,6 +302,7 @@ function pasteItems(
   return [{
     label: n === 1 ? 'Paste annotation' : `Paste ${n} annotations`,
     icon: actionIcons.paste,
+    shortcut: 'edit.paste',
     run: attempt('paste annotations on', () => run.call(paste), 'Could not paste'),
   }]
 }

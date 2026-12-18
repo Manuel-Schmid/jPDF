@@ -63,7 +63,7 @@
     <button
       type="button"
       aria-label="Previous match"
-      title="Previous match (Shift+Enter)"
+      title={withShortcut('Previous match', 'find.previous')}
       disabled={find.hits.length === 0}
       onclick={() => find.previous()}
     >
@@ -72,13 +72,13 @@
     <button
       type="button"
       aria-label="Next match"
-      title="Next match (Enter)"
+      title={withShortcut('Next match', 'find.next')}
       disabled={find.hits.length === 0}
       onclick={() => find.next()}
     >
       <ChevronDown size={14} />
     </button>
-    <button type="button" aria-label="Close search" title="Close (Esc)" onclick={() => find.close()}>
+    <button type="button" aria-label="Close search" title={withShortcut('Close', 'find.close')} onclick={() => find.close()}>
       <X size={14} />
     </button>
   </div>

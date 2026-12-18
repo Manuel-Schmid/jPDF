@@ -97,7 +97,7 @@
 
 <footer class="statusbar">
   <div class="left">
-    <button type="button" aria-label="Settings" title="Settings" onclick={() => commands.execute('app.settings')}>
+    <button type="button" aria-label="Settings" title={withShortcut('Settings', 'app.settings')} onclick={() => commands.execute('app.settings')}>
       <Settings size={16} />
     </button>
     <span class="divider"></span>
@@ -113,6 +113,7 @@
     <button
       type="button"
       aria-label="Undo"
+      title={withShortcut('Undo', 'edit.undo')}
       disabled={!session?.history.canUndo}
       onclick={() => commands.execute('edit.undo')}
     >
@@ -121,6 +122,7 @@
     <button
       type="button"
       aria-label="Redo"
+      title={withShortcut('Redo', 'edit.redo')}
       disabled={!session?.history.canRedo}
       onclick={() => commands.execute('edit.redo')}
     >
@@ -131,6 +133,7 @@
     <button
       type="button"
       aria-label="Previous page"
+      title={withShortcut('Previous page', 'view.previousPage')}
       disabled={!session || session.currentPage <= 1}
       onclick={() => session?.scrollToPage(session.currentPage - 1)}
     >
@@ -156,6 +159,7 @@
     <button
       type="button"
       aria-label="Next page"
+      title={withShortcut('Next page', 'view.nextPage')}
       disabled={!session || session.currentPage >= numPages}
       onclick={() => session?.scrollToPage(session.currentPage + 1)}
     >
@@ -248,6 +252,7 @@
       <button
         type="button"
         aria-label="Zoom out"
+        title={withShortcut('Zoom out', 'view.zoomOut')}
         disabled={!session}
         onclick={() => commands.execute('view.zoomOut')}
       >
@@ -270,6 +275,7 @@
           type="button"
           class="zoom-level"
           aria-label="Zoom level {zoomPct}%"
+          title="Type a zoom level"
           disabled={!session}
           onclick={startZoomEdit}
         >
@@ -279,13 +285,14 @@
       <button
         type="button"
         aria-label="Zoom in"
+        title={withShortcut('Zoom in', 'view.zoomIn')}
         disabled={!session}
         onclick={() => commands.execute('view.zoomIn')}
       >
         <Plus size={16} />
       </button>
     </div>
-    <button type="button" aria-label="Fullscreen" onclick={() => commands.execute('view.fullscreen')}>
+    <button type="button" aria-label="Fullscreen" title={withShortcut('Fullscreen', 'view.fullscreen')} onclick={() => commands.execute('view.fullscreen')}>
       <Maximize size={16} />
     </button>
   </div>
