@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { PageViewport } from 'pdfjs-dist'
 import '../../../src/annotations'
 import { dragAcrossPages, type CrossPageDrag, type PageFrame } from '../../../src/tools/select/crossPage'
-import type { Annotation, ImageAnnotation, Point, Rect } from '../../../src/core/session/model'
+import { annotationKinds } from '../../../src/core/registry/annotationKinds'
+import type { Annotation, FreeTextAnnotation, ImageAnnotation, InkAnnotation, Point, Rect } from '../../../src/core/session/model'
 
 /** A w x 100 pt page at scale 2: screen = (2x, 2(100 - y)). */
 function vpOf(w: number): PageViewport {
@@ -133,5 +134,114 @@ describe('dragAcrossPages', () => {
     const r = dragAcrossPages(d, [10, 10], frameOf(frames))
     expect(r.annotation).toBe(d.base)
     expect(r.drag).toBe(d)
+  })
+})
+
+/**
+ * A viewport as pdf.js builds it (PageViewport's transform) for a w x h pt
+ * page with `/Rotate` `rotation`, at scale 2.
+ */
+function rotatedVp(w: number, h: number, rotation: 0 | 90 | 180 | 270): PageViewport {
+  const s = 2
+  const [A, B, C, D] = { 0: [1, 0, 0, -1], 90: [0, 1, 1, 0], 180: [-1, 0, 0, 1], 270: [0, -1, -1, 0] }[rotation]
+  const cx = w / 2
+  const cy = h / 2
+  const quarter = A === 0
+  const ox = (quarter ? cy : cx) * s
+  const oy = (quarter ? cx : cy) * s
+  const t = [A * s, B * s, C * s, D * s, ox - A * s * cx - C * s * cy, oy - B * s * cx - D * s * cy]
+  const det = t[0] * t[3] - t[1] * t[2]
+  return {
+    scale: s,
+    rotation,
+    width: (quarter ? h : w) * s,
+    height: (quarter ? w : h) * s,
+    convertToViewportPoint: (x: number, y: number) => [t[0] * x + t[2] * y + t[4], t[1] * x + t[3] * y + t[5]],
+    convertToPdfPoint: (x: number, y: number) => [
+      (t[3] * (x - t[4]) - t[2] * (y - t[5])) / det,
+      (-t[1] * (x - t[4]) + t[0] * (y - t[5])) / det,
+    ],
+  } as unknown as PageViewport
+}
+
+describe('dragAcrossPages onto a page of another rotation', () => {
+  // A 200 x 100 pt page, then the same page turned right: screen 400 x 200, then 200 x 400.
+  const turnedFrames: PageFrame[] = [
+    { vp: rotatedVp(200, 100, 0), origin: [0, 0] },
+    { vp: rotatedVp(200, 100, 90), origin: [0, 216] },
+  ]
+  /** The annotation's points on screen (page-local), for ink. */
+  const screenStrokes = (a: Annotation, vp: PageViewport) =>
+    (a as InkAnnotation).strokes.map((st) => st.map(([x, y]) => vp.convertToViewportPoint(x, y)))
+  /** The direction (unit steps, screen) of each segment of each stroke. */
+  const directions = (a: Annotation, vp: PageViewport) =>
+    screenStrokes(a, vp).flatMap((st) =>
+      st.slice(1).map((p, i) => [Math.sign(Math.round(p[0] - st[i][0])), Math.sign(Math.round(p[1] - st[i][1]))]),
+    )
+  const sizeOf = (r: Rect) => [r[2] - r[0], r[3] - r[1]]
+  const screenSize = (a: Annotation, vp: PageViewport) => {
+    const r = annotationKinds.get(a.kind).bounds(a)
+    const [x1, y1] = vp.convertToViewportPoint(r[0], r[1])
+    const [x2, y2] = vp.convertToViewportPoint(r[2], r[3])
+    return [Math.abs(x2 - x1), Math.abs(y2 - y1)].map((v) => Math.round(v * 1000) / 1000)
+  }
+
+  // A "Γ": right along the top, then down at the right end.
+  const gamma: InkAnnotation = {
+    id: 'ink', kind: 'ink', page: 0, sourceRef: null, modifiedAt: '2026-01-01T00:00:00Z', author: 'A',
+    strokes: [[[10, 80], [50, 80], [50, 60]]], color: [0, 0, 0], width: 2, opacity: 1, blend: 'normal', role: 'pen',
+  }
+
+  it('an ink stroke keeps its look on the turned page, and its wide box', () => {
+    const before = directions(gamma, turnedFrames[0].vp)
+    expect(before).toEqual([[1, 0], [0, 1]])
+    // Screen box 120..200 x 40..80 on page 0: dragging 140px down puts it more than half past the bottom.
+    const r = drag(gamma, [60, 60], [60, 240], turnedFrames)
+    expect(r.annotation.page).toBe(1)
+    expect(directions(r.annotation, turnedFrames[1].vp)).toEqual(before)
+    expect(screenSize(r.annotation, turnedFrames[1].vp)).toEqual(screenSize(gamma, turnedFrames[0].vp))
+    // The re-based drag holds the turned stroke: moving on within page 1 keeps it.
+    const on = dragAcrossPages(r.drag, [70, 260], frameOf(turnedFrames))
+    expect(directions(on.annotation, turnedFrames[1].vp)).toEqual(before)
+  })
+
+  it('dragged back onto the unturned page, the stroke has its original shape again', () => {
+    const there = drag(gamma, [60, 60], [60, 240], turnedFrames).annotation
+    const back = drag(there, [20, 216 + 5], [20, 0], turnedFrames).annotation
+    expect(back.page).toBe(0)
+    const shape = (a: Annotation) => {
+      const st = (a as InkAnnotation).strokes[0]
+      return st.map(([x, y]) => [x - st[0][0], y - st[0][1]])
+    }
+    shape(back).forEach((p, i) => p.forEach((v, j) => expect(v).toBeCloseTo(shape(gamma)[i][j])))
+  })
+
+  it('a text box stays upright with the same screen size and lines', () => {
+    const box: FreeTextAnnotation = {
+      id: 'tb', kind: 'freetext', page: 0, sourceRef: null, modifiedAt: '2026-01-01T00:00:00Z', author: 'A',
+      rect: [10, 60, 70, 80], text: 'Hello there', lines: ['Hello there'], fontSize: 12,
+      textColor: [0, 0, 0], background: null, align: 'left',
+    }
+    const r = drag(box, [60, 60], [60, 240], turnedFrames)
+    const a = r.annotation as FreeTextAnnotation
+    expect(a.page).toBe(1)
+    expect(screenSize(a, turnedFrames[1].vp)).toEqual([120, 40])
+    // Width and height swap in PDF space; the text and its own turn stay.
+    expect(sizeOf(a.rect)).toEqual([20, 60])
+    expect(a.lines).toEqual(box.lines)
+    expect(a.rotation).toBeUndefined()
+  })
+
+  it('between pages of the same rotation nothing is turned', () => {
+    const same: PageFrame[] = [turnedFrames[1], { vp: rotatedVp(200, 100, 90), origin: [0, 632] }]
+    const ink = { ...gamma, page: 0 }
+    const before = directions(ink, same[0].vp)
+    const r = drag(ink, [100, 300], [100, 700], same)
+    expect(r.annotation.page).toBe(1)
+    expect(directions(r.annotation, same[1].vp)).toEqual(before)
+    // Only moved: every point by the same shift.
+    const st = (r.annotation as InkAnnotation).strokes[0]
+    const [dx, dy] = [st[0][0] - 10, st[0][1] - 80]
+    expect(st).toEqual(gamma.strokes[0].map(([x, y]) => [x + dx, y + dy]))
   })
 })
