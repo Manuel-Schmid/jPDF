@@ -24,5 +24,5 @@
 </script>
 
 <g>
-  <path {d} fill={color} />
+  <path {d} fill={color} fill-opacity={a.opacity} />
 </g>

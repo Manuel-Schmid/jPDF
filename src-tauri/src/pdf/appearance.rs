@@ -635,10 +635,11 @@ pub fn text_line_band(q: &[f64; 8], kind: TextLine) -> [f64; 8] {
     ]
 }
 
-/// One filled band per quad (see `text_line_band`), opaque and normal-blended,
-/// so no transparency group is needed. `bbox` = union of the quads (zero if
-/// there are none), which contains every band.
-pub fn text_line_appearance(quads: &[[f64; 8]], kind: TextLine, color: [f64; 3]) -> Appearance {
+/// One filled band per quad (see `text_line_band`), normal-blended. The bands
+/// do not overlap and are filled at once, so an `opacity` below 1 (text lines
+/// made elsewhere) is applied directly (`GS0`), without a transparency group.
+/// `bbox` = union of the quads (zero if there are none), which contains every band.
+pub fn text_line_appearance(quads: &[[f64; 8]], kind: TextLine, color: [f64; 3], opacity: f64) -> Appearance {
     let (mut x1, mut y1, mut x2, mut y2) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
     for q in quads {
         for p in q.as_chunks::<2>().0 {
@@ -650,12 +651,11 @@ pub fn text_line_appearance(quads: &[[f64; 8]], kind: TextLine, color: [f64; 3])
     }
     let bbox = if quads.is_empty() { [0.0; 4] } else { [x1, y1, x2, y2] };
 
-    let mut c = format!(
-        "q\n{} {} {} rg\n",
-        fmt_num(color[0]),
-        fmt_num(color[1]),
-        fmt_num(color[2])
-    );
+    let mut c = String::from("q\n");
+    if opacity < 1.0 {
+        c.push_str("/GS0 gs\n");
+    }
+    c.push_str(&format!("{} {} {} rg\n", fmt_num(color[0]), fmt_num(color[1]), fmt_num(color[2])));
     for q in quads {
         let b = text_line_band(q, kind);
         c.push_str(&format!(
@@ -672,7 +672,7 @@ pub fn text_line_appearance(quads: &[[f64; 8]], kind: TextLine, color: [f64; 3])
     Appearance {
         bbox,
         content: c.into_bytes(),
-        opacity: 1.0,
+        opacity,
         multiply: false,
         font: None,
         symbols: Glyphs::new(),
@@ -1113,6 +1113,7 @@ mod tests {
             &[[0.0, 14.0, 20.0, 14.0, 0.0, 0.0, 20.0, 0.0], [0.0, 34.0, 10.0, 34.0, 0.0, 20.0, 10.0, 20.0]],
             super::TextLine::StrikeOut,
             [1.0, 0.0, 0.0],
+            1.0,
         );
         let c = String::from_utf8(a.content.clone()).unwrap();
         assert!(c.starts_with("q\n1 0 0 rg\n"), "{c}");

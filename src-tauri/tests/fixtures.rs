@@ -137,6 +137,7 @@ fn foreign_ink(doc: &mut Document, nm: Option<&str>, x: i64, extra: lopdf::Dicti
         "Subtype" => "Ink",
         "Rect" => vec![(x - 10).into(), 90.into(), (x + 60).into(), 160.into()],
         "InkList" => vec![Object::Array(vec![x.into(), 100.into(), (x + 50).into(), 150.into()])],
+        "C" => vec![0.into(), 0.into(), 0.into()],
     };
     if let Some(nm) = nm {
         d.set("NM", Object::string_literal(nm));
@@ -516,4 +517,78 @@ fn fixtures_load() {
             .any(|e| matches!(e, lopdf::xref::XrefEntry::Compressed { .. })),
         "page tree should sit in an object stream"
     );
+}
+
+/// Two pages; page 0 lists foreign annotations that test what a rewrite
+/// keeps: a highlight `fh` with an open `/Popup`, a reply `fr` (with its own
+/// popup) and a grouped note `fg` (`/RT /Group`) pointing at it; a dashed
+/// square `fs`; an ink `fk` whose width is only in `/Border` and which is
+/// Locked and NoZoom; a 50 % underline `fu`; a line `fl` with a popup; and an
+/// ink `nocolor` without `/C` (other annotations around them stay as they are).
+pub fn pdf_with_foreign_details() -> Vec<u8> {
+    save(build(2, |doc, pages| {
+        let page = pages[0];
+        let quad = || vec![72.into(), 790.into(), 200.into(), 790.into(), 72.into(), 776.into(), 200.into(), 776.into()];
+        let rect = |a: i64, b: i64, c: i64, d: i64| vec![a.into(), b.into(), c.into(), d.into()];
+        let mut annots = Vec::new();
+        let highlight = doc.add_object(dictionary! {
+            "Type" => "Annot", "Subtype" => "Highlight", "NM" => Object::string_literal("fh"),
+            "Rect" => rect(72, 776, 200, 790), "QuadPoints" => quad(),
+            "C" => vec![1.into(), 1.into(), 0.into()], "P" => page,
+        });
+        let popup = doc.add_object(dictionary! {
+            "Type" => "Annot", "Subtype" => "Popup", "Rect" => rect(300, 700, 450, 780),
+            "Parent" => highlight, "Open" => true, "P" => page,
+        });
+        doc.get_dictionary_mut(highlight).unwrap().set("Popup", popup);
+        let reply = doc.add_object(dictionary! {
+            "Type" => "Annot", "Subtype" => "Text", "NM" => Object::string_literal("fr"),
+            "Rect" => rect(72, 776, 92, 796), "IRT" => highlight, "C" => vec![1.into(), 1.into(), 0.into()],
+            "Contents" => Object::string_literal("a reply"), "P" => page,
+        });
+        let reply_popup = doc.add_object(dictionary! {
+            "Type" => "Annot", "Subtype" => "Popup", "Rect" => rect(300, 600, 450, 680),
+            "Parent" => reply, "P" => page,
+        });
+        doc.get_dictionary_mut(reply).unwrap().set("Popup", reply_popup);
+        let grouped = doc.add_object(dictionary! {
+            "Type" => "Annot", "Subtype" => "Text", "NM" => Object::string_literal("fg"),
+            "Rect" => rect(10, 10, 30, 30), "IRT" => highlight, "RT" => "Group", "P" => page,
+        });
+        let square = doc.add_object(dictionary! {
+            "Type" => "Annot", "Subtype" => "Square", "NM" => Object::string_literal("fs"),
+            "Rect" => rect(100, 400, 200, 500), "C" => vec![1.into(), 0.into(), 0.into()],
+            "BS" => dictionary! { "W" => 2, "S" => "D", "D" => vec![4.into(), 2.into()] }, "P" => page,
+        });
+        let ink = doc.add_object(dictionary! {
+            "Type" => "Annot", "Subtype" => "Ink", "NM" => Object::string_literal("fk"),
+            "Rect" => rect(90, 90, 210, 160), "C" => vec![0.into(), 0.into(), 1.into()],
+            "InkList" => vec![Object::Array(vec![100.into(), 100.into(), 150.into(), 150.into(), 200.into(), 100.into()])],
+            "Border" => vec![0.into(), 0.into(), 3.into()], "F" => 4 | 8 | 128, "P" => page,
+        });
+        let underline = doc.add_object(dictionary! {
+            "Type" => "Annot", "Subtype" => "Underline", "NM" => Object::string_literal("fu"),
+            "Rect" => rect(72, 776, 200, 790), "QuadPoints" => quad(),
+            "C" => vec![1.into(), 0.into(), 0.into()], "CA" => 0.5, "P" => page,
+        });
+        let line = doc.add_object(dictionary! {
+            "Type" => "Annot", "Subtype" => "Line", "NM" => Object::string_literal("fl"),
+            "Rect" => rect(100, 300, 300, 320), "L" => rect(100, 310, 300, 310),
+            "C" => vec![0.into(), 0.5.into(), 0.into()], "P" => page,
+        });
+        let line_popup = doc.add_object(dictionary! {
+            "Type" => "Annot", "Subtype" => "Popup", "Rect" => rect(300, 200, 450, 280),
+            "Parent" => line, "P" => page,
+        });
+        doc.get_dictionary_mut(line).unwrap().set("Popup", line_popup);
+        let no_color = doc.add_object(dictionary! {
+            "Type" => "Annot", "Subtype" => "Ink", "NM" => Object::string_literal("nocolor"),
+            "Rect" => rect(90, 590, 210, 660),
+            "InkList" => vec![Object::Array(vec![100.into(), 600.into(), 200.into(), 650.into()])], "P" => page,
+        });
+        for id in [highlight, popup, reply, reply_popup, grouped, square, ink, underline, line, line_popup, no_color] {
+            annots.push(Object::Reference(id));
+        }
+        doc.get_dictionary_mut(page).unwrap().set("Annots", annots);
+    }))
 }

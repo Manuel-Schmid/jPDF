@@ -163,13 +163,13 @@ export const isTextMarkup = (a: Annotation): a is TextMarkupAnnotation =>
 const blendOf = (a: HighlightAnnotation): 'normal' | 'multiply' => a.blend ?? 'multiply'
 
 /**
- * Same look: kind and colour, and for highlights opacity and blend. Also on
+ * Same look: kind, colour and opacity, and for highlights blend. Also on
  * the same text: markup of a text box (hostId) never matches markup of
  * another box or of the page's own text, so they never merge.
  */
 export function sameStyle(a: TextMarkupAnnotation, b: TextMarkupAnnotation): boolean {
   if (a.kind !== b.kind || a.hostId !== b.hostId || !sameColor(a.color, b.color)) return false
-  if (a.kind !== 'highlight') return true
+  if (a.kind !== 'highlight') return close(a.opacity ?? 1, (b as typeof a).opacity ?? 1)
   const h = b as typeof a
   return close(a.opacity, h.opacity) && blendOf(a) === blendOf(h)
 }
