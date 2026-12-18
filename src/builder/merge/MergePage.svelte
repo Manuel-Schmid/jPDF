@@ -16,6 +16,7 @@
   import { toasts } from '../../ui/toasts.svelte'
   import { THUMB_BOX, type MergeFiles } from './mergeFiles.svelte'
   import { blockers, dropIndex, mergedName, readyToMerge, totalPages } from './mergeList'
+  import { withShortcut } from '../../core/registry/shortcuts'
 
   let {
     files,
@@ -166,7 +167,7 @@
 
 <section class="merge" aria-label="Merge PDFs">
   <header>
-    <button type="button" class="icon" aria-label="Back" title="Back (Esc)" onclick={() => onclose()}>
+    <button type="button" class="icon" aria-label="Back" title={withShortcut('Back', 'builder.closeMerge')} onclick={() => onclose()}>
       <ArrowLeft size={18} />
     </button>
     {@render heading()}
@@ -203,7 +204,7 @@
                 {#if item.error}{item.error}{:else if item.pages === null}Reading…{:else}{item.pages} {item.pages === 1 ? 'page' : 'pages'}{/if}
               </span>
             </span>
-            <button type="button" class="icon remove" aria-label="Remove {item.name}" title="Remove (Del)" onclick={() => files.remove(item.id)}>
+            <button type="button" class="icon remove" aria-label="Remove {item.name}" title={withShortcut('Remove', 'builder.removeFile')} onclick={() => files.remove(item.id)}>
               <X size={16} />
             </button>
           </li>

@@ -133,9 +133,10 @@ export class KeybindingRegistry {
     if (bare && e.key !== 'Escape' && !/^F\d+$/.test(e.key) && (isEditableTarget(e.target) || isInsidePopup(e.target))) {
       return null
     }
-    // An arrow key a focused widget already used (a segmented control, a resize
-    // handle) is not also a shortcut (it would nudge the selection too).
-    if (e.defaultPrevented && e.key.startsWith('Arrow')) return null
+    // An arrow, Home or End key a focused widget already used (a segmented
+    // control, a resize handle, a list) is not also a shortcut (it would nudge
+    // the selection or jump to another page too).
+    if (e.defaultPrevented && (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End')) return null
     // Copy, cut and paste in an editable field act on its text, not the document.
     const chord = chordFromEvent(e)
     if (CLIPBOARD_KEYS.has(chord) && isEditableTarget(e.target)) return null

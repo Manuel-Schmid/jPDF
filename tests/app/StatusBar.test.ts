@@ -9,6 +9,7 @@ import { forgetModels, rememberModels } from '../../src/ai/pictureSupport.svelte
 import type { DocumentSession } from '../../src/core/session/session.svelte'
 import { settings } from '../../src/core/settings/settings.svelte'
 import { annotationView } from '../../src/core/viewer/annotationView.svelte'
+import { useShortcutOverrides } from '../../src/core/registry/shortcuts'
 
 function fakeSession(over: Partial<DocumentSession> = {}) {
   return {
@@ -41,12 +42,32 @@ describe('StatusBar', () => {
     expect(run).toHaveBeenCalledOnce()
   })
 
+  it('every button has a tooltip, quoting its shortcut, which follows a rebinding', async () => {
+    // The settings store is reactive, as App's source is.
+    const prefs = settings.data.preferences
+    const before = prefs.shortcutOverrides
+    useShortcutOverrides(() => prefs.shortcutOverrides)
+    try {
+      const { getAllByRole, getByRole } = render(StatusBar, { props: { session: fakeSession() } })
+      for (const b of getAllByRole('button')) expect(b.title, b.getAttribute('aria-label') ?? '').not.toBe('')
+      expect(getByRole('button', { name: 'Undo' }).title).toBe('Undo (Ctrl+Z)')
+      expect(getByRole('button', { name: 'Next page' }).title).toBe('Next page (→)')
+      expect(getByRole('button', { name: 'Zoom in' }).title).toBe('Zoom in (Ctrl++)')
+      prefs.shortcutOverrides = { 'edit.undo': ['Ctrl+U'] }
+      await tick()
+      expect(getByRole('button', { name: 'Undo' }).title).toBe('Undo (Ctrl+U)')
+    } finally {
+      prefs.shortcutOverrides = before
+      useShortcutOverrides(() => ({}))
+    }
+  })
+
   it('the settings button sits left of undo and runs app.settings', async () => {
     const run = vi.fn()
     disposers.push(commands.register({ id: 'app.settings', title: 'Settings', run }))
     const { getByRole, getAllByRole } = render(StatusBar, { props: { session: null } })
     const gear = getByRole('button', { name: 'Settings' })
-    expect(gear.getAttribute('title')).toBe('Settings')
+    expect(gear.getAttribute('title')).toBe('Settings (Ctrl+,)')
     expect(getAllByRole('button')[0]).toBe(gear)
     expect((gear as HTMLButtonElement).disabled).toBe(false)
     await fireEvent.click(gear)

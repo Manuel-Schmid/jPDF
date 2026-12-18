@@ -410,6 +410,20 @@ describe('pageMenuItems for a right-clicked selection', () => {
   })
   const flatten = { selected: 1, onPage: 2, flattenSelection: vi.fn(), flattenPage: vi.fn() }
 
+  it('rows that a shortcut also runs name it, for the menu to show', () => {
+    const paste = { image: null, insert: vi.fn(), annotations: 1, pasteAnnotations: vi.fn() }
+    const a = { ...actions(), isBookmarked: () => false, toggleBookmarks: vi.fn() }
+    const items = pageMenuItems(2, a, paste, flatten, selection(1))
+    expect(items.filter((i) => i.shortcut).map((i) => [i.label, i.shortcut])).toEqual([
+      ['Duplicate', 'edit.duplicate'],
+      ['Copy', 'edit.copy'],
+      ['Cut', 'edit.cut'],
+      ['Delete', 'edit.delete'],
+      ['Paste annotation', 'edit.paste'],
+      ['Bookmark page 2', 'page.bookmark'],
+    ])
+  })
+
   it('puts the selection actions first, then a divider and the page actions', () => {
     const items = pageMenuItems(2, actions(), undefined, flatten, selection(1))
     expect(items.map((i) => i.label)).toEqual([

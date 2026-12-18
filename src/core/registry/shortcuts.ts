@@ -98,6 +98,10 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
 
   // View & navigation
   { id: 'view.find', group: 'view', label: 'Find', defaultChords: ['Ctrl+F'] },
+  // The search field's own keys.
+  { id: 'find.next', group: 'view', label: 'Next match', defaultChords: ['Enter'], context: 'In the search field', fixed: true },
+  { id: 'find.previous', group: 'view', label: 'Previous match', defaultChords: ['Shift+Enter'], context: 'In the search field', fixed: true },
+  { id: 'find.close', group: 'view', label: 'Close the search', defaultChords: ['Escape'], context: 'In the search field', fixed: true },
   {
     id: 'view.zoomIn',
     group: 'view',
@@ -107,6 +111,10 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
   },
   { id: 'view.zoomOut', group: 'view', label: 'Zoom out', defaultChords: ['Ctrl+-'] },
   { id: 'view.fitWidth', group: 'view', label: 'Fit width', defaultChords: ['Ctrl+0'] },
+  { id: 'view.fitPage', group: 'view', label: 'Fit page', defaultChords: ['Ctrl+2'] },
+  { id: 'view.actualSize', group: 'view', label: 'Actual size (100 %)', defaultChords: ['Ctrl+1'] },
+  { id: 'view.firstPage', group: 'view', label: 'First page', defaultChords: ['Home'] },
+  { id: 'view.lastPage', group: 'view', label: 'Last page', defaultChords: ['End'] },
   {
     id: 'view.nextPage',
     group: 'view',
@@ -425,6 +433,20 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
     id: 'builder.close',
     group: 'builder',
     label: 'Clear the selection, then close',
+    defaultChords: ['Escape'],
+    fixed: true,
+  },
+  {
+    id: 'builder.removeFile',
+    group: 'builder',
+    label: 'Remove a file (merge)',
+    defaultChords: ['Delete', 'Backspace'],
+    fixed: true,
+  },
+  {
+    id: 'builder.closeMerge',
+    group: 'builder',
+    label: 'Close the merge page',
     defaultChords: ['Escape'],
     fixed: true,
   },

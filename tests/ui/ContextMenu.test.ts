@@ -11,6 +11,29 @@ function mount(items: MenuItem[]) {
   return { ...r, onclose, buttons, menu: r.container.querySelector<HTMLElement>('[role="menu"]')! }
 }
 
+describe('ContextMenu shortcut hints', () => {
+  it("shows a row's shortcut at its end, also in a submenu; none without one", () => {
+    const { buttons } = mount([
+      { label: 'Copy', shortcut: 'edit.copy', run: vi.fn() },
+      { label: 'Rotate', run: vi.fn() },
+      { label: 'Nothing bound', shortcut: 'no.such.command', run: vi.fn() },
+    ])
+    expect(buttons[0].querySelector('kbd')?.textContent).toBe('Ctrl+C')
+    expect(buttons[1].querySelector('kbd')).toBeNull()
+    expect(buttons[2].querySelector('kbd')).toBeNull()
+  })
+
+  it('shows hints in a submenu too', async () => {
+    const { buttons, container } = mount([
+      { label: 'Group', items: [{ label: 'Cut', shortcut: 'edit.cut', run: vi.fn() }, { label: 'Other', run: vi.fn() }] },
+    ])
+    await fireEvent.click(buttons[0])
+    await tick()
+    const sub = container.querySelectorAll('[role="menu"]')[1]
+    expect(sub.querySelector('kbd')?.textContent).toBe('Ctrl+X')
+  })
+})
+
 describe('ContextMenu disabled items', () => {
   it('renders a disabled item that cannot be chosen', async () => {
     const run = vi.fn()

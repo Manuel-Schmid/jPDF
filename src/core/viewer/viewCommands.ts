@@ -6,7 +6,8 @@ import type { DocumentSession } from '../session/session.svelte'
 export const ZOOM_STEP = 1.25
 
 /**
- * Registers view.zoomIn / view.zoomOut / view.fitWidth and
+ * Registers view.zoomIn / view.zoomOut / view.fitWidth / view.fitPage /
+ * view.actualSize, view.firstPage / view.lastPage (Home / End) and
  * view.nextPage / view.previousPage (Right / Left: flip and fit the page, see
  * DocumentSession.flipPage) for the active session. The page flips are off
  * while annotations are selected or a text box is edited: the arrows then
@@ -35,6 +36,27 @@ export function registerViewCommands(
       id: 'view.fitWidth',
       title: 'Fit width',
       run: (s: DocumentSession) => s.fitWidth(),
+    },
+    {
+      id: 'view.fitPage',
+      title: 'Fit page',
+      run: (s: DocumentSession) => s.fitPage(),
+    },
+    {
+      id: 'view.actualSize',
+      title: 'Actual size',
+      run: (s: DocumentSession) => s.zoomTo(1),
+    },
+    // Jumps, so Back returns to where the reader was.
+    {
+      id: 'view.firstPage',
+      title: 'First page',
+      run: (s: DocumentSession) => s.goToPage(1),
+    },
+    {
+      id: 'view.lastPage',
+      title: 'Last page',
+      run: (s: DocumentSession) => s.goToPage(s.pageSizes.length),
     },
     {
       id: 'view.nextPage',
