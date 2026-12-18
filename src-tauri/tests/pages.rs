@@ -215,6 +215,97 @@ fn saved_annotation_on_a_shifted_page_keeps_its_object() {
     assert_eq!(annots, vec![Object::Reference(ref_id(&r))]);
 }
 
+/// Object numbers defined (`N G obj`) in `bytes` (an increment).
+fn defined_objects(bytes: &[u8]) -> Vec<u32> {
+    let text = String::from_utf8_lossy(bytes);
+    let mut out = Vec::new();
+    for (pos, _) in text.match_indices(" obj") {
+        let mut parts = text[..pos].rsplit(char::is_whitespace);
+        let generation = parts.next().unwrap_or("");
+        if !generation.is_empty()
+            && generation.bytes().all(|b| b.is_ascii_digit())
+            && let Some(Ok(n)) = parts.next().map(str::parse)
+        {
+            out.push(n);
+        }
+    }
+    out
+}
+
+fn with_source_ref(mut a: AnnotationDto, r: &str) -> AnnotationDto {
+    if let AnnotationDto::Ink { common, .. } = &mut a {
+        common.source_ref = Some(r.into());
+    }
+    a
+}
+
+/// What the frontend sends after deleting page 0 of a file with saved
+/// annotations on pages 1 and 2: only the one edited since (#421).
+#[test]
+fn deleting_a_page_leaves_untouched_annotations_on_later_pages_as_they_are() {
+    let orig = fixtures::simple_pdf(3);
+    let (first, refs) = write_incremental(&orig, &[ink("b", 1), ink("c", 2)], &[]).unwrap();
+    let saved = Document::load_mem(&first).unwrap();
+    let b = ref_id(&refs["b"]);
+    let b_before = saved.get_dictionary(b).unwrap().clone();
+
+    let mut edited = with_source_ref(ink("c", 1), &refs["c"]);
+    if let AnnotationDto::Ink { color, .. } = &mut edited {
+        *color = [0.0, 0.0, 1.0];
+    }
+    let (out, refs2) = with_pages(&first, &[edited], &[source(1, 0), source(2, 0)]).unwrap();
+
+    // b keeps its object, appearance stream and all; it is not in the increment.
+    let written = defined_objects(&out[first.len()..]);
+    assert!(!written.contains(&b.0), "{written:?}");
+    let doc = Document::load_mem(&out).unwrap();
+    assert_eq!(doc.get_dictionary(b).unwrap(), &b_before);
+    // The edited c is saved, in place, on its new page.
+    assert_eq!(refs2["c"], refs["c"]);
+    assert!(written.contains(&ref_id(&refs["c"]).0));
+    let read = read_annotations(&out).unwrap();
+    let placed: Vec<(u32, Option<String>)> = read
+        .iter()
+        .map(|a| match a {
+            AnnotationDto::Ink { common, color, .. } => {
+                assert_eq!(*color, if common.id == "c" { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] });
+                (common.page, common.source_ref.clone())
+            }
+            _ => panic!("unexpected {a:?}"),
+        })
+        .collect();
+    assert_eq!(placed, vec![(0, Some(refs["b"].clone())), (1, Some(refs["c"].clone()))]);
+}
+
+/// An empty page inserted before a page with another viewer's annotations,
+/// saved without upserts: they stay exactly as that viewer wrote them.
+#[test]
+fn inserting_a_page_before_foreign_annotations_keeps_them_as_they_are() {
+    let orig = fixtures::pdf_with_foreign_annots();
+    let before = Document::load_mem(&orig).unwrap();
+    let first = before.page_iter().next().unwrap();
+    let annots = page(&before, first).get(b"Annots").unwrap().clone();
+    let plan = [PageSpec::Blank { width: 100.0, height: 100.0, rotate: 0 }, source(0, 0)];
+    let (out, _) = with_pages(&orig, &[], &plan).unwrap();
+    let written = defined_objects(&out[orig.len()..]);
+    for id in refs(annots.as_array().unwrap()) {
+        assert!(!written.contains(&id.0), "{written:?}");
+    }
+    let doc = Document::load_mem(&out).unwrap();
+    let pages: Vec<ObjectId> = doc.page_iter().collect();
+    assert_eq!(page(&doc, pages[1]).get(b"Annots").unwrap(), &annots);
+    let read = read_annotations(&out).unwrap();
+    assert!(!read.is_empty());
+    assert!(read.iter().all(|a| match a {
+        AnnotationDto::Ink { common, .. } => common.page == 1,
+        _ => true,
+    }));
+}
+
+fn refs(objs: &[Object]) -> Vec<ObjectId> {
+    objs.iter().filter_map(|o| o.as_reference().ok()).collect()
+}
+
 #[test]
 fn invalid_plans_are_rejected() {
     let orig = fixtures::simple_pdf(2);

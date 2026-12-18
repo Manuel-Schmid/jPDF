@@ -20,6 +20,7 @@ vi.mock('../../src/ui/ConfirmDialog.svelte', () => ({ confirmAction: h.confirmAc
 import {
   confirmAndClose,
   confirmCloseAll,
+  pendingChanges,
   registerSaveCommands,
   saveAll,
   saveChanges,
@@ -31,7 +32,8 @@ import { commands } from '../../src/core/registry/commands'
 import { addAnnotations, deleteAnnotations, flattenAnnotations, reorderAnnotations, updateAnnotation } from '../../src/core/session/commands'
 import { History } from '../../src/core/session/history.svelte'
 import type { Explanation, InkAnnotation } from '../../src/core/session/model'
-import type { PageSpec } from '../../src/core/session/pages'
+import { deletePage, insertBlankPage } from '../../src/core/session/pageCommands'
+import { identityPages, type PageEntry, type PageSpec } from '../../src/core/session/pages'
 import type { DocumentSession } from '../../src/core/session/session.svelte'
 import { AnnotationStore } from '../../src/core/session/store.svelte'
 import { tabs } from '../../src/app/tabs.svelte'
@@ -73,7 +75,7 @@ function fakeSession(path = 'C:\\docs\\a.pdf', loaded: InkAnnotation[] = [], unt
     plan: null as PageSpec[] | null,
     pagePlan: vi.fn((): Promise<PageSpec[]> | null => (s.plan ? Promise.resolve(s.plan) : null)),
     /** The page list (identity only matters: page operations replace it). */
-    pages: [] as unknown[],
+    pages: [] as PageEntry[],
     /** Set when the session no longer matches its file and must not save. */
     broken: false,
     /** Explanation slots; `toSave` is what explanationsToSave() returns. */
@@ -337,6 +339,43 @@ describe('saving bookmarks', () => {
     await saving
     expect(s.bookmarks).toEqual([true])
     expect(s.history.canUndo).toBe(true)
+  })
+})
+
+describe('pendingChanges after page operations', () => {
+  /** Saved: a on page 0, b on page 1, c on page 2. */
+  function threePages() {
+    const s = fakeSession('C:\\docs\\a.pdf', [
+      ink('a', '10R'), { ...ink('b', '11R'), page: 1 }, { ...ink('c', '12R'), page: 2 },
+    ])
+    s.pages = identityPages(3)
+    return s
+  }
+
+  it('leaves out saved annotations that only moved with their kept page', () => {
+    const s = threePages()
+    s.history.execute(deletePage(s, 0)!)
+    const { upserts, deletes } = pendingChanges(s)
+    expect(upserts).toEqual([])
+    expect(deletes).toEqual([{ id: 'a', sourceRef: '10R' }])
+    s.history.execute(insertBlankPage(s, -1, { width: 10, height: 10, rotate: 0 }))
+    expect(pendingChanges(s).upserts).toEqual([])
+  })
+
+  it('still sends moved annotations that were edited or never saved', () => {
+    const s = threePages()
+    s.history.execute(addAnnotations([{ ...ink('new'), page: 2 }]))
+    s.history.execute(deletePage(s, 0)!)
+    s.history.execute(updateAnnotation(s.store.get('c')!, { ...s.store.get('c')!, width: 7 }))
+    expect(pendingChanges(s).upserts.map((a) => `${a.id}@${a.page}`)).toEqual(['c@1', 'new@1'])
+  })
+
+  it('sends a moved annotation whose page is saved as a copy (an earlier entry keeps the file page)', () => {
+    const s = threePages()
+    // [page 0 (copy, first), page 0 (with a), …]: the writer keeps the object for the first.
+    s.store.remapPages((p) => p + 1)
+    s.pages = [{ kind: 'source', source: 0, rotate: 0 }, ...identityPages(3)]
+    expect(pendingChanges(s).upserts.map((a) => `${a.id}@${a.page}`)).toEqual(['a@1'])
   })
 })
 

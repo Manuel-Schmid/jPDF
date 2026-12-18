@@ -124,6 +124,16 @@ describe('deletePage', () => {
     expect(layout(store)).toEqual(['c@0', 'd@1'])
   })
 
+  it('shifted annotations count as only moved, also after undo puts them back', () => {
+    const { store, host, history } = setup()
+    store.markSaved({}, [])
+    history.execute(deletePage(host, 0)!)
+    expect(store.onlyMoved('c')).toBe(true)
+    history.undo()
+    expect(store.onlyMoved('c')).toBe(true)
+    expect(store.onlyMoved('a')).toBe(false)
+  })
+
   it('refuses to delete the last remaining page', () => {
     const store = new AnnotationStore()
     expect(deletePage({ pages: identityPages(1) }, 0)).toBeNull()

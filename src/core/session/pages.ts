@@ -131,6 +131,23 @@ export function pageSizesOf(pages: readonly PageEntry[], sourceSizes: readonly P
   })
 }
 
+/**
+ * Indices of the entries whose saved page is their file page's own object,
+ * with the annotations it lists: the first entry of each file page (the
+ * writer saves later ones as copies without annotations, see
+ * `Writer::apply_page_plan`).
+ */
+export function keptPages(pages: readonly PageEntry[]): Set<number> {
+  const seen = new Set<number>()
+  const kept = new Set<number>()
+  pages.forEach((p, i) => {
+    if (p.kind !== 'source' || seen.has(p.source)) return
+    seen.add(p.source)
+    kept.add(i)
+  })
+  return kept
+}
+
 /** The plan the writer builds the saved page tree from; `fileRotations[i]` is file page i's /Rotate. */
 export function pagePlan(pages: readonly PageEntry[], fileRotations: readonly number[]): PageSpec[] {
   return pages.map((p): PageSpec => {

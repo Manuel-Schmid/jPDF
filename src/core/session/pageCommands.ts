@@ -64,8 +64,9 @@ function pageCommand(
     },
     undo: (s) => {
       revert(s)
-      // Same ids, same pages again: restore the exact objects (z-order unchanged).
-      for (const a of originals) if (s.get(a.id) !== a && s.get(a.id)?.page === a.page) s.update(a.id, a)
+      // Same ids, same pages again: restore the exact objects (z-order
+      // unchanged). One only moved there and back is not a change.
+      for (const a of originals) if (s.get(a.id) !== a && s.get(a.id)?.page === a.page) s.restore(a)
       host.pages = before
       if (explanationsBefore) host.explanations = explanationsBefore
       if (bookmarksBefore) host.bookmarks = bookmarksBefore
