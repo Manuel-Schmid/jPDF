@@ -7,6 +7,7 @@ import type { Command } from '../../core/session/history.svelte'
 import type { PagePointerEvent, ToolContext, ToolDefinition, ToolHandler } from '../../core/registry/tools'
 import type { ToolInstance } from '../../core/settings/settings.svelte'
 import { circleCursor, STROKE_CURSOR } from './cursor'
+import { createErasePages, type ErasePages, type PageSpot } from './pages'
 import Icon from './Icon.svelte'
 import Options from './Options.svelte'
 
@@ -76,6 +77,8 @@ export function createEraserHandler(ctx: ToolContext, scope: EraserScope = 'all'
   let radiusPx = ERASER_RADIUS_PX
   /** Something was erased or cut since the last publish: most moves change nothing. */
   let dirty = false
+  /** Maps the drag onto the pages it passes over (only where the viewer reports page frames). */
+  let pages: ErasePages | null = null
 
   function reset() {
     erased = null
@@ -83,30 +86,45 @@ export function createEraserHandler(ctx: ToolContext, scope: EraserScope = 'all'
     origins = new Map()
     prev = null
     dirty = false
+    pages = null
     ctx.hidden.set([])
     ctx.pagePreviews?.set([])
   }
 
+  /** The home page's top-left corner in client px now. */
+  const originOf = (e: PagePointerEvent): Point => [e.native.clientX - e.screen[0], e.native.clientY - e.screen[1]]
+
+  /** Erases under the circle around `p` (home page PDF space) on every page it overlaps. */
   function eraseAt(p: Point, e: PagePointerEvent) {
     if (!erased) return
-    const radius = radiusPx / e.vp.scale
-    const page = ctx.session.store.byPage(e.page)
+    if (!pages) {
+      eraseOn({ page: e.page, p, radius: radiusPx / e.vp.scale, scale: e.vp.scale })
+      return
+    }
+    for (const spot of pages.under(p, radiusPx, originOf(e))) eraseOn(spot)
+  }
+
+  /** Erases under the circle on one page, in that page's PDF space. */
+  function eraseOn({ page: pageIndex, p, radius, scale }: PageSpot) {
+    const done = erased
+    if (!done) return
+    const page = ctx.session.store.byPage(pageIndex)
     if (cut) {
       for (const a of page) {
         if (a.kind !== 'ink' || !canErase(a) || !isEditable(a)) continue
         const now = cut.get(a.id) ?? a
         if (now.strokes.length === 0) continue
         // Specks are dropped with the cut; a large eraser drops no longer ones, which would be outside its circle.
-        const next = cutInk(now, p, radius, Math.min(radiusPx, ERASER_RADIUS_PX) / e.vp.scale, origins)
+        const next = cutInk(now, p, radius, Math.min(radiusPx, ERASER_RADIUS_PX) / scale, origins)
         if (next) {
           cut.set(a.id, next)
           dirty = true
         }
       }
     }
-    const candidates = page.filter((a) => isEditable(a) && !erased!.has(a.id) && !(cut && a.kind === 'ink'))
+    const candidates = page.filter((a) => isEditable(a) && !done.has(a.id) && !(cut && a.kind === 'ink'))
     for (const a of hitAnnotations(candidates, p, radius, canErase)) {
-      erased.set(a.id, a)
+      done.set(a.id, a)
       dirty = true
     }
   }
@@ -163,6 +181,8 @@ export function createEraserHandler(ctx: ToolContext, scope: EraserScope = 'all'
       const { mode, diameter } = settings()
       if (mode === 'partial') cut = new Map()
       radiusPx = mode === 'partial' ? diameter / 2 : ERASER_RADIUS_PX
+      const frames = ctx.pages
+      if (frames && e.vp.viewBox) pages = createErasePages(e.page, e.vp, (q) => frames.frame(q))
       eraseAt(e.pdf, e)
       prev = e.pdf
       publish()
