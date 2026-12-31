@@ -7,11 +7,17 @@ const h = vi.hoisted(() => ({
   saveDialog: vi.fn(),
   pathExists: vi.fn(),
   confirmAction: vi.fn(),
+  readDocument: vi.fn(),
+  writeTempCopy: vi.fn(async () => 'C:\\temp\\copy.pdf'),
+  removeBlankPdf: vi.fn(async () => {}),
 }))
 vi.mock('../../src/core/ipc/api', async (orig) => ({
   ...(await orig<typeof import('../../src/core/ipc/api')>()),
   savePdf: h.savePdf,
   pathExists: h.pathExists,
+  readDocument: h.readDocument,
+  writeTempCopy: h.writeTempCopy,
+  removeBlankPdf: h.removeBlankPdf,
 }))
 vi.mock('../../src/app/ConfirmClose.svelte', () => ({ askToSave: h.askToSave, askToSaveAll: h.askToSaveAll }))
 vi.mock('@tauri-apps/plugin-dialog', () => ({ save: h.saveDialog }))
@@ -561,6 +567,43 @@ describe('restacking while a page change is saved', () => {
     h.savePdf.mockResolvedValue({ refs: {} })
     expect(await saveSession(s)).toBe(true)
     expect(s.dirty).toBe(false)
+  })
+})
+
+describe('saving a document whose file is gone', () => {
+  const missing = { code: 'NotFound', message: 'a.pdf' }
+  function goneSession() {
+    // Loaded with old, edited and removed; `added` was saved since then, so only its later file had it.
+    const s = fakeSession('C:\\docs\\a.pdf', [ink('old', '10R'), ink('edited', '11R'), ink('added', '30R')])
+    s.pages = identityPages(1)
+    Object.assign(s, { doc: { getData: async () => new Uint8Array([1]) }, explanationsKnown: true })
+    s.store.update('edited', { ...ink('edited', '11R'), width: 9 })
+    h.readDocument.mockResolvedValue({
+      annotations: [ink('old', '10R'), ink('edited', '11R'), ink('removed', '12R')], explanations: [null], bookmarks: [false],
+    })
+    s.history.execute(addAnnotations([ink('new')]))
+    return s
+  }
+
+  it('Save says so and offers Save As', async () => {
+    h.savePdf.mockRejectedValue(missing)
+    expect(await saveSession(goneSession())).toBe(false)
+    expect(toasts.items.at(-1)?.message).toBe('Could not save: a.pdf was moved or deleted')
+    expect(toasts.items.at(-1)?.action?.label).toBe('Save As…')
+    expect(h.writeTempCopy).not.toHaveBeenCalled()
+  })
+
+  it.each(['C:\\docs\\b.pdf', 'C:\\docs\\a.pdf'])('Save As %s writes everything that differs from the loaded bytes', async (target) => {
+    const s = goneSession()
+    h.savePdf.mockRejectedValueOnce(missing).mockResolvedValueOnce({ refs: {} })
+    expect(await saveSession(s, target)).toBe(true)
+    const [source, to, upserts, deletes, , orders] = h.savePdf.mock.calls[1]
+    expect([source, to]).toEqual(['C:\\temp\\copy.pdf', target])
+    expect(upserts.map((a: InkAnnotation) => [a.id, a.sourceRef])).toEqual([['edited', '11R'], ['added', null], ['new', null]])
+    expect(deletes).toEqual([{ id: 'removed', sourceRef: '12R' }])
+    expect(orders[0].annotations.map((a: { id: string }) => a.id)).toEqual(['old', 'edited', 'added', 'new'])
+    expect(s.path).toBe(target)
+    expect(h.removeBlankPdf).toHaveBeenCalledWith('C:\\temp\\copy.pdf')
   })
 })
 

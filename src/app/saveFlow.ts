@@ -1,5 +1,5 @@
 import { save as saveDialog } from '@tauri-apps/plugin-dialog'
-import { isAppError, savePdf } from '../core/ipc/api'
+import { isAppError, readDocument, removeBlankPdf, savePdf, writeTempCopy, type AppErrorCode } from '../core/ipc/api'
 import { commands as defaultCommands, type CommandRegistry } from '../core/registry/commands'
 import { keybindings as defaultKeybindings, type KeybindingRegistry } from '../core/registry/keybindings'
 import { bindShortcut } from '../core/registry/shortcuts'
@@ -118,9 +118,16 @@ function samePath(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase()
 }
 
+/** Failed saves another name or folder helps with, and what is wrong with the file. */
+const SAVE_AS_HELPS: Partial<Record<AppErrorCode, string>> = {
+  Locked: 'is locked by another program',
+  ReadOnly: 'is read-only',
+  NotFound: 'was moved or deleted',
+}
+
 function showSaveError(s: DocumentSession, e: unknown): void {
-  if (isAppError(e) && (e.code === 'Locked' || e.code === 'ReadOnly')) {
-    const why = e.code === 'Locked' ? 'is locked by another program' : 'is read-only'
+  const why = isAppError(e) && SAVE_AS_HELPS[e.code]
+  if (why) {
     toasts.show(`Could not save: ${s.fileName} ${why}`, 'error', {
       label: 'Save As…',
       run: () => void saveSessionAs(s),
@@ -164,7 +171,8 @@ export function pendingChanges(s: DocumentSession): {
   }
 }
 
-async function writeSession(s: DocumentSession, target: string): Promise<boolean> {
+/** Writes `s` to `target`; `chosen`: the user picked it in Save As (it may be the session's own path). */
+async function writeSession(s: DocumentSession, target: string, chosen: boolean): Promise<boolean> {
   if (refuseBroken(s)) return false
   const { store, history } = s
   const { upserts, deletes, orders } = pendingChanges(s)
@@ -191,6 +199,8 @@ async function writeSession(s: DocumentSession, target: string): Promise<boolean
         ? savePdf(s.path, target, upserts, deletes, plan ?? undefined, orders)
         : savePdf(s.path, target, upserts, deletes)))
   } catch (e) {
+    // The file is gone: Save As still writes the document from what is open.
+    if (isAppError(e) && e.code === 'NotFound' && chosen) return saveFromMemory(s, target)
     console.error(`Failed to save ${s.path} to ${target}`, e)
     showSaveError(s, e)
     return false
@@ -223,6 +233,62 @@ async function writeSession(s: DocumentSession, target: string): Promise<boolean
   // The file now matches the history position the save started from.
   history.markClean(savedState)
   return true
+}
+
+/** `a` without what the reader does not give or a load may change. */
+function comparable(a: Annotation): string {
+  const rest: Record<string, unknown> = { ...a, sourceRef: null, page: 0, lines: null }
+  return JSON.stringify(Object.keys(rest).sort().map((k) => [k, rest[k]]))
+}
+
+/**
+ * Save As for a session whose file is gone (moved, deleted, its drive
+ * unplugged): saves from the bytes it was loaded from, which pdf.js still
+ * holds. Those may be older than the file was (saves since then are not in
+ * them), so everything that differs from them is written, not only the
+ * unsaved changes. Afterwards the session is reloaded from the new file.
+ */
+async function saveFromMemory(s: DocumentSession, target: string): Promise<boolean> {
+  let temp: string | null = null
+  try {
+    temp = await writeTempCopy(await s.doc.getData())
+    const file = await readDocument(temp)
+    // One state, taken in one go: edits made from here on are carried over the reload.
+    const pages = s.pages
+    const planning = s.pagePlan()
+    const { explanations, bookmarks } = s
+    const all = s.store.all()
+    const before = new Map(all.map((a) => [a.id, a]))
+    const inFile = new Map(file.annotations.map((a) => [a.id, a]))
+    const kept = keptPages(pages)
+    const untouched = (a: Annotation) => {
+      const old = inFile.get(a.id)
+      const entry = pages[a.page]
+      const samePage = entry?.kind === 'source' && entry.source === old?.page && kept.has(a.page)
+      return old !== undefined && samePage && comparable(old) === comparable(a)
+    }
+    const refOf = (id: string) => inFile.get(id)?.sourceRef ?? null
+    const upserts = all.filter((a) => !untouched(a)).map((a) => withAuthor({ ...a, sourceRef: refOf(a.id) }))
+    const deletes = file.annotations.flatMap((a) => (a.sourceRef && !before.has(a.id) ? [{ id: a.id, sourceRef: a.sourceRef }] : []))
+    const orders = [...new Set(all.map((a) => a.page))].map((page) => ({
+      page,
+      annotations: s.store.byPage(page).map((a) => ({ id: a.id, sourceRef: refOf(a.id) })),
+    }))
+    const known = s.explanationsKnown
+    const plan = planning && (await planning)
+    await savePdf(
+      temp, target, upserts, deletes, plan ?? undefined, orders, known ? explanations : undefined, known ? bookmarks : undefined,
+    )
+    s.setPath(target)
+    await reloadSaved(s, before, pages, explanations, bookmarks)
+    return true
+  } catch (e) {
+    console.error(`Failed to save ${s.path} to ${target} from memory`, e)
+    showSaveError(s, e)
+    return false
+  } finally {
+    if (temp) void removeBlankPdf(temp).catch(() => {})
+  }
 }
 
 /**
@@ -320,7 +386,7 @@ export function saveSession(s: DocumentSession, targetPath?: string): Promise<bo
   // An open text box is part of what the user sees: save it too.
   s.commitPendingEdit()
   const prev = inFlight.get(s)
-  const write = () => writeSession(s, targetPath ?? s.path)
+  const write = () => writeSession(s, targetPath ?? s.path, targetPath !== undefined)
   // Start right away when idle so the written state is the state at the call.
   const run = prev ? prev.then(write, write) : write()
   inFlight.set(s, run)

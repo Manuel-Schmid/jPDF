@@ -82,7 +82,21 @@ pub fn pdf_args<I: IntoIterator<Item = String>>(args: I) -> Vec<String> {
 pub fn startup_files<I: IntoIterator<Item = String>>(args: I) -> Vec<String> {
     let mut files = pdf_args(args);
     files.retain(|f| Path::new(f).is_absolute() || Path::new(f).exists());
-    files
+    let cwd = std::env::current_dir().unwrap_or_default();
+    absolute_in(files, &cwd)
+}
+
+/// `files` as full paths, relative ones taken from the folder `cwd` the
+/// command was given in: the app keeps paths (recent files, open tabs) for
+/// later runs, which start elsewhere.
+pub fn absolute_in(files: Vec<String>, cwd: &Path) -> Vec<String> {
+    let absolute = |f: String| {
+        if Path::new(&f).is_absolute() {
+            return f;
+        }
+        std::path::absolute(cwd.join(&f)).map_or(f, |p| p.to_string_lossy().into_owned())
+    };
+    files.into_iter().map(absolute).collect()
 }
 
 /// The local `.pdf` files among `urls` (macOS hands opened files over as
@@ -433,6 +447,28 @@ pub async fn create_blank_pdf(state: State<'_, UntitledFiles>) -> Result<String,
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// Writes `bytes` to a temp file named like a blank PDF (so it is cleaned up
+/// like one) and returns its path.
+pub fn write_temp_copy_in(dir: &Path, bytes: &[u8]) -> Result<PathBuf, AppError> {
+    let path = dir.join(format!("{BLANK_PREFIX}{}.pdf", uuid::Uuid::new_v4()));
+    write_atomic(&path, bytes)?;
+    Ok(path)
+}
+
+/// Writes an open document's bytes (the raw request body) to a temp file, to
+/// save it from when its own file is gone (moved, deleted, its drive
+/// unplugged). The frontend removes it with `remove_blank_pdf`.
+#[tauri::command]
+pub async fn write_temp_copy(request: tauri::ipc::Request<'_>, state: State<'_, UntitledFiles>) -> Result<String, AppError> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(AppError::Io("write_temp_copy expects the document's bytes".into()));
+    };
+    let bytes = bytes.clone();
+    let path = blocking(move || write_temp_copy_in(&std::env::temp_dir(), &bytes)).await?;
+    state.track(path.clone());
+    Ok(path.to_string_lossy().into_owned())
+}
+
 /// Whether `name` is a file name `create_blank_file_in` gives a blank PDF
 /// (`juliepdf-new-<uuid>.pdf`).
 fn is_blank_name(name: &OsStr) -> bool {
@@ -514,6 +550,22 @@ mod tests {
         std::fs::set_permissions(&target, PermissionsExt::from_mode(0o664)).unwrap();
         write_atomic(&target, b"again").unwrap();
         assert_eq!(mode(&target), 0o664);
+    }
+
+    #[test]
+    fn relative_paths_are_taken_from_the_folder_of_the_command() {
+        let dir = std::env::temp_dir();
+        let full = dir.join("b.pdf").to_string_lossy().into_owned();
+        let files = absolute_in(vec!["a.pdf".into(), full.clone()], &dir);
+        assert_eq!(files, [dir.join("a.pdf").to_string_lossy().into_owned(), full]);
+    }
+
+    #[test]
+    fn a_temp_copy_is_cleaned_up_like_a_blank_pdf() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write_temp_copy_in(dir.path(), b"%PDF-1.4").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"%PDF-1.4");
+        assert!(is_blank_file_in(&path, dir.path()));
     }
 
     #[test]

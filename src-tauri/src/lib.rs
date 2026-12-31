@@ -8,8 +8,8 @@ mod menu;
 pub mod pdf;
 
 use commands::files::{
-    LaunchFiles, UntitledFiles, create_blank_pdf, export_without_annotations, get_launch_files, merge_pdfs, open_pdf, path_exists, pdf_args,
-    read_document, remove_blank_pdf, save_pdf, startup_files, sweep_blank_pdfs,
+    LaunchFiles, UntitledFiles, create_blank_pdf, export_without_annotations, get_launch_files, merge_pdfs, open_pdf, path_exists, absolute_in, pdf_args,
+    read_document, remove_blank_pdf, save_pdf, startup_files, sweep_blank_pdfs, write_temp_copy,
 };
 use commands::links::{open_url, reveal_file};
 use commands::page_sources::{PageSourceStore, page_source_bytes, snapshot_page_source};
@@ -26,7 +26,9 @@ pub fn run() {
     let builder = tauri::Builder::default()
         // Windows: opening a PDF while JuliePDF runs starts a second instance,
         // which hands its arguments over here and exits.
-        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| open_files(app, pdf_args(args))))
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            open_files(app, absolute_in(pdf_args(args), std::path::Path::new(&cwd)))
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_updater::Builder::new().build());
@@ -75,6 +77,7 @@ pub fn run() {
             create_blank_pdf,
             remove_blank_pdf,
             sweep_blank_pdfs,
+            write_temp_copy,
             get_launch_files,
             load_settings,
             save_settings,
