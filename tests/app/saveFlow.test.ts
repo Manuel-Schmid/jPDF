@@ -593,6 +593,16 @@ describe('saving a document whose file is gone', () => {
     expect(h.writeTempCopy).not.toHaveBeenCalled()
   })
 
+  it('the message about a failed save goes once a save works', async () => {
+    const s = fakeSession('C:\\docs\\a.pdf', [])
+    s.history.execute(addAnnotations([ink('new')]))
+    h.savePdf.mockRejectedValueOnce({ code: 'Locked', message: 'a.pdf' }).mockResolvedValueOnce({ refs: {} })
+    expect(await saveSession(s)).toBe(false)
+    expect(toasts.items).toHaveLength(1)
+    expect(await saveSession(s)).toBe(true)
+    expect(toasts.items).toHaveLength(0)
+  })
+
   it.each(['C:\\docs\\b.pdf', 'C:\\docs\\a.pdf'])('Save As %s writes everything that differs from the loaded bytes', async (target) => {
     const s = goneSession()
     h.savePdf.mockRejectedValueOnce(missing).mockResolvedValueOnce({ refs: {} })

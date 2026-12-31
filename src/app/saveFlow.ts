@@ -125,17 +125,27 @@ const SAVE_AS_HELPS: Partial<Record<AppErrorCode, string>> = {
   NotFound: 'was moved or deleted',
 }
 
+/** The error toast of a session's last failed save: over once a save works. */
+const saveErrors = new WeakMap<DocumentSession, number>()
+
+function clearSaveError(s: DocumentSession): void {
+  const id = saveErrors.get(s)
+  if (id !== undefined) toasts.dismiss(id)
+  saveErrors.delete(s)
+}
+
 function showSaveError(s: DocumentSession, e: unknown): void {
+  clearSaveError(s)
   const why = isAppError(e) && SAVE_AS_HELPS[e.code]
   if (why) {
-    toasts.show(`Could not save: ${s.fileName} ${why}`, 'error', {
+    saveErrors.set(s, toasts.show(`Could not save: ${s.fileName} ${why}`, 'error', {
       label: 'Save As…',
       run: () => void saveSessionAs(s),
-    })
+    }))
     return
   }
   const detail = isAppError(e) ? e.message : e instanceof Error ? e.message : String(e)
-  toasts.show(`Could not save ${s.fileName}: ${detail}`, 'error')
+  saveErrors.set(s, toasts.show(`Could not save ${s.fileName}: ${detail}`, 'error'))
 }
 
 /** A session whose reload failed after a page save: saving it again would corrupt the file. */
@@ -206,6 +216,7 @@ async function writeSession(s: DocumentSession, target: string, chosen: boolean)
     return false
   }
 
+  clearSaveError(s)
   // Flattened annotations are now page content: pdf.js must draw the saved
   // pages, and the annotations leave the session, so reload as after a page change.
   s.markExplanationsSaved(explanations)
@@ -279,6 +290,7 @@ async function saveFromMemory(s: DocumentSession, target: string): Promise<boole
     await savePdf(
       temp, target, upserts, deletes, plan ?? undefined, orders, known ? explanations : undefined, known ? bookmarks : undefined,
     )
+    clearSaveError(s)
     s.setPath(target)
     await reloadSaved(s, before, pages, explanations, bookmarks)
     return true
