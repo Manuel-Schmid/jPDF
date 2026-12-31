@@ -209,6 +209,11 @@ export interface ToolDefinition<S = any> {
   shortcut?: string // single letter
   Icon: Component<{ settings: S; size: number }>
   defaultSettings: S
+  /**
+   * Settings absent by default (added after the tool existed), with their
+   * usual values: kept when a toolbar is shared, unlike unknown ones.
+   */
+  optionalSettings?: Partial<Record<string, unknown>>
   Options: Component<{ settings: S; update(patch: Partial<S>): void }> | null
   /**
    * CSS cursor while the tool is active. `input`: whether the latest mouse or

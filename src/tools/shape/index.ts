@@ -222,7 +222,8 @@ export function createShapeHandler(ctx: ToolContext, settings: () => ShapeSettin
         line = { page: e.page, shape, points: [e.pdf], end: e.pdf, press: null, lastClick: null }
         return
       }
-      drag = { page: e.page, shape, start: e.pdf, end: e.pdf, square: !!e.native.shiftKey }
+      // Anything else (a shape of a later version) draws the default one: an unknown shape could not be saved.
+      drag = { page: e.page, shape: shape === 'circle' ? 'circle' : 'rect', start: e.pdf, end: e.pdf, square: !!e.native.shiftKey }
     },
     onPointerMove(e) {
       if (drag) track(drag, e)

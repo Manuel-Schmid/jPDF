@@ -58,11 +58,30 @@ pub fn load_settings(app: tauri::AppHandle) -> Result<Option<Value>, AppError> {
     load_from(&settings_path(&app)?)
 }
 
+/// Keeps a settings file of a later version (JuliePDF was downgraded) as
+/// `settings.v<n>.json` before the first save replaces it: this version could
+/// not read it and started from the defaults.
+fn keep_later_version(path: &Path, value: &Value) {
+    let version = |v: &Value| v.get("version").and_then(Value::as_u64);
+    let Ok(Some(old)) = load_from(path) else { return };
+    if let (Some(was), Some(now)) = (version(&old), version(value))
+        && was > now
+    {
+        let _ = std::fs::copy(path, path.with_extension(format!("v{was}.json")));
+    }
+}
+
 /// Off the main thread: the flush can take a moment on a slow disk.
 #[tauri::command]
 pub async fn save_settings(app: tauri::AppHandle, value: Value) -> Result<(), AppError> {
     let path = settings_path(&app)?;
-    blocking(move || save_to(&path, &value)).await
+    blocking(move || {
+        // Only the first save of a run can meet another version's file.
+        static FIRST: std::sync::Once = std::sync::Once::new();
+        FIRST.call_once(|| keep_later_version(&path, &value));
+        save_to(&path, &value)
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -96,6 +115,19 @@ mod tests {
         assert_eq!(load_from(&path).unwrap(), None);
         // Kept for the user: the next save replaces settings.json.
         assert_eq!(std::fs::read_to_string(dir.join("settings.broken")).unwrap(), "{nope");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_later_versions_file_is_kept() {
+        let dir = temp_dir("later");
+        let path = dir.join(FILE_NAME);
+        let later = serde_json::json!({ "version": 9, "toolbar": ["new"] });
+        save_to(&path, &later).unwrap();
+        keep_later_version(&path, &serde_json::json!({ "version": 9 }));
+        assert!(!dir.join("settings.v9.json").exists());
+        keep_later_version(&path, &serde_json::json!({ "version": 3 }));
+        assert_eq!(load_from(&dir.join("settings.v9.json")).unwrap(), Some(later));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -48,6 +48,18 @@ describe('toolbar codes', () => {
     expect(await decode(code)).toEqual(p.toolbar)
   })
 
+  it('keeps bold and italic text tools, and drops values a tool cannot use', async () => {
+    const text = { textColor: [0, 0, 1], fontSize: 20, background: null, align: 'left' }
+    const tools = await fromTools([
+      { type: 'text', settings: { ...text, bold: true, italic: true } },
+      { type: 'text', settings: { ...text, bold: 'yes', fontSize: -4, textColor: ['a'] } },
+    ])
+    expect(tools?.filter((t) => t.type === 'text').map((t) => t.settings)).toEqual([
+      { ...text, bold: true, italic: true },
+      { ...text, fontSize: 12, textColor: [0, 0, 0] },
+    ])
+  })
+
   it('roundtrips laser pointers with their own colours and trail setting', async () => {
     const custom: RGB = [0.3, 0.7, 0.9]
     const toolbar = [

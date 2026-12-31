@@ -175,6 +175,7 @@ export const textTool: ToolDefinition<TextSettings> = {
   shortcut: 'T',
   Icon,
   defaultSettings: { textColor: [0, 0, 0], fontSize: 12, background: null, align: 'left' },
+  optionalSettings: { bold: false, italic: false },
   Options,
   cursor: () => 'text',
   defaultLocked: false,
