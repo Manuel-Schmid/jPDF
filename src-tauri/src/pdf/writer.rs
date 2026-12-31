@@ -1,7 +1,8 @@
 //! Incremental-update writer: the original bytes stay an exact prefix; changed and
 //! new objects, a new cross-reference section (table or stream, matching the
 //! original) and a trailer with `/Prev` are appended. Only a file whose own
-//! cross-reference data is unusable is written whole (see `Writer::finish`).
+//! cross-reference data is unusable (or that does not start with its header) is
+//! written whole (see `Writer::finish`).
 use std::collections::{HashMap, HashSet, hash_map::Entry};
 
 use lopdf::xref::XrefRecovery;
@@ -46,11 +47,9 @@ struct PageAnnots {
 
 struct Writer {
     inc: IncrementalDocument,
-    /// Bytes before the `%PDF-` header (a mail or HTTP header, say). Offsets
-    /// in the file count from the header, so they are set aside while saving.
-    junk: Vec<u8>,
-    /// The cross-reference data was unusable and had to be rebuilt: the file
-    /// is written whole (see `finish`).
+    /// The cross-reference data was unusable and had to be rebuilt, or there
+    /// is something before the `%PDF-` header (a mail or HTTP header, say):
+    /// the file is written whole (see `finish`).
     damaged: bool,
     /// The saved document's pages in order (annotation `page` indexes this).
     pages: Vec<ObjectId>,
@@ -198,9 +197,7 @@ pub fn write_incremental_from(
 impl Writer {
     fn new(original: &[u8], doc: Document) -> Self {
         let pages = page_ids(&doc);
-        let header = original.windows(5).position(|w| w == b"%PDF-").unwrap_or(0);
-        let (junk, original) = original.split_at(header);
-        let damaged = doc.xref_recovery == Some(XrefRecovery::Reconstructed);
+        let damaged = doc.xref_recovery == Some(XrefRecovery::Reconstructed) || !original.starts_with(b"%PDF-");
         // Never reuse object numbers below the original /Size (free entries included).
         let size = doc
             .trailer
@@ -226,7 +223,6 @@ impl Writer {
         inc.new_document.max_id = max_id;
         Writer {
             inc,
-            junk: junk.to_vec(),
             damaged,
             pages,
             rotations: None,
@@ -930,12 +926,13 @@ impl Writer {
                 }
             }
         }
-        let mut out = std::mem::take(&mut self.junk);
+        let mut out = Vec::new();
         if self.damaged {
             // Appending to a file whose cross-reference data cannot be read
             // leaves it unreadable that way, and some viewers that repair the
-            // file miss what comes after the damage. Written whole, it is sound.
-            out.clear();
+            // file miss what comes after the damage. With something before the
+            // header, viewers disagree on where offsets count from, so some
+            // miss an update either way. Written whole, the file is sound.
             let mut doc = self.prev().clone();
             doc.max_id = self.inc.new_document.max_id;
             doc.objects.extend(std::mem::take(&mut self.inc.new_document.objects));
@@ -943,14 +940,7 @@ impl Writer {
             doc.trailer.remove(b"XRefStm");
             doc.save_to(&mut out)
         } else {
-            let mut update = Vec::new();
-            let saved = self.inc.save_to(&mut update);
-            if out.is_empty() {
-                out = update;
-            } else {
-                out.append(&mut update);
-            }
-            saved
+            self.inc.save_to(&mut out)
         }
         .map_err(|e| AppError::Io(e.to_string()))?;
         Ok(out)

@@ -63,16 +63,13 @@ fn assert_clean(bytes: &[u8]) {
 }
 
 #[test]
-fn bytes_before_the_header_do_not_shift_the_new_offsets() {
-    for (pdf, marker) in [(simple_pdf(2), &b"xref"[..]), (xref_stream_pdf(), b"")] {
-        let mut src = b"HTTP/1.1 200 OK\r\n\r\n".to_vec();
-        let junk = src.len();
-        src.extend(pdf);
+fn a_file_with_something_before_its_header_is_written_whole() {
+    // Viewers disagree on where offsets count from then: an appended update
+    // was seen by pdf.js but not by Windows' own PDF viewer.
+    for pdf in [simple_pdf(2), xref_stream_pdf()] {
+        let src = [&b"HTTP/1.1 200 OK\r\n\r\n"[..], &pdf].concat();
         let (out, _) = write_incremental(&src, &[ink(0)], &[]).unwrap();
-        assert!(out.starts_with(&src));
-        // Offsets count from the header, as in the rest of the file.
-        let (_, xref) = last_startxref(&out);
-        assert!(out[junk + xref..].starts_with(marker) && out[junk + xref].is_ascii_alphanumeric());
+        assert!(out.starts_with(b"%PDF-"));
         assert_clean(&out);
     }
 }
