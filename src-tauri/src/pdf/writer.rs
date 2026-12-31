@@ -294,6 +294,20 @@ impl Writer {
                     };
                     (id, rotate)
                 }
+                PageSpec::Kept { index } => {
+                    let src = *source.get(index as usize).ok_or_else(|| {
+                        AppError::InvalidPdf(format!("page {index} out of range"))
+                    })?;
+                    let rotate = page_rotation(self.prev(), src);
+                    // One missing from the file stays in the list as it is.
+                    if !used.insert(src) {
+                        return Err(AppError::InvalidPdf(format!("page {index} cannot be copied: it is damaged")));
+                    }
+                    if self.prev().get_dictionary(src).is_ok() {
+                        self.reuse_page(src, root, rotate)?;
+                    }
+                    (src, rotate)
+                }
                 PageSpec::Blank { width, height, rotate } => {
                     let rotate = plan_rotation(rotate)?;
                     if !(width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0) {
@@ -369,7 +383,8 @@ impl Writer {
     }
 
     /// Makes every saved page's explanation `explanations[i]` and bookmark
-    /// flag `bookmarks[i]` (`None`: leave that part as it is). Pages whose
+    /// flag `bookmarks[i]` (`None`: leave that part as it is, as for pages
+    /// past the end of the list, which the app does not show). Pages whose
     /// stored data already matches are left alone (an unchanged document
     /// gains no revised pages). A changed page gets its own inline
     /// `/PieceInfo` (a copy of the old one, so a dictionary shared with a
@@ -382,12 +397,12 @@ impl Writer {
     ) -> Result<(), AppError> {
         let n = self.pages.len();
         if let Some(list) = explanations
-            && list.len() != n
+            && list.len() > n
         {
             return Err(AppError::InvalidPdf(format!("{} explanations for {n} pages", list.len())));
         }
         if let Some(list) = bookmarks
-            && list.len() != n
+            && list.len() > n
         {
             return Err(AppError::InvalidPdf(format!("{} bookmarks for {n} pages", list.len())));
         }
@@ -400,8 +415,8 @@ impl Writer {
                     page.is_some_and(|page| explanations::decode_bookmark(&get, page)),
                 )
             };
-            let explanation = explanations.map(|l| &l[i]).filter(|want| current.as_ref() != want.as_ref());
-            let bookmark = bookmarks.map(|l| l[i]).filter(|&want| want != bookmarked);
+            let explanation = explanations.and_then(|l| l.get(i)).filter(|want| current.as_ref() != want.as_ref());
+            let bookmark = bookmarks.and_then(|l| l.get(i).copied()).filter(|&want| want != bookmarked);
             if explanation.is_none() && bookmark.is_none() {
                 continue;
             }

@@ -286,3 +286,37 @@ fn absurd_object_numbers_do_not_crash() {
     let _ = write_incremental(src.as_bytes(), &[ink(0)], &[]);
     let _ = merge_documents(&[src.clone().into_bytes(), src.into_bytes()]);
 }
+
+#[test]
+fn pages_the_app_does_not_show_are_kept() {
+    // The page tree says one page but lists three: pdf.js shows only the first.
+    let src = edit(&simple_pdf(3), |doc| {
+        let root = page_root(doc);
+        doc.get_dictionary_mut(root).unwrap().set("Count", 1);
+    });
+    let plan = [PageSpec::Source { index: 0, rotate: 90 }, PageSpec::Kept { index: 1 }, PageSpec::Kept { index: 2 }];
+    let marks = [true];
+    let (out, _) =
+        write_incremental_from(&src, &[], &[], Some(&plan), &[], None, Some(&marks), &PageSources::new()).unwrap();
+    let before = pages(&Document::load_mem(&src).unwrap());
+    let doc = Document::load_mem(&out).unwrap();
+    assert_eq!(pages(&doc), before);
+    assert_eq!(doc.get_dictionary(page_root(&doc)).unwrap().get(b"Count").unwrap().as_i64().unwrap(), 3);
+    assert_eq!(read_document(&out).unwrap().bookmarks, [true, false, false]);
+}
+
+#[test]
+fn a_missing_page_keeps_its_place_when_pages_change() {
+    let src = edit(&simple_pdf(2), |doc| {
+        let root = page_root(doc);
+        let node = doc.get_dictionary_mut(root).unwrap();
+        let mut kids = node.get(b"Kids").unwrap().as_array().unwrap().clone();
+        kids.insert(1, Object::Reference((900, 0)));
+        node.set("Kids", kids);
+        node.set("Count", 3);
+    });
+    let plan = [PageSpec::Source { index: 0, rotate: 90 }, PageSpec::Kept { index: 1 }, PageSpec::Source { index: 2, rotate: 0 }];
+    let (out, _) = write_incremental_with_pages(&src, &[ink(2)], &[], Some(&plan)).unwrap();
+    let back = read_annotations(&out).unwrap();
+    assert!(matches!(&back[..], [AnnotationDto::Ink { common, .. }] if common.page == 2));
+}

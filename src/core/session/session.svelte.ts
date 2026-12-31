@@ -177,6 +177,8 @@ export class DocumentSession {
   explanations: PageExplanations = $state.raw([])
   /** False when the file's explanations could not be read: saving then leaves them as they are. */
   explanationsKnown = true
+  /** Pages the backend found in the file as last read; more than pdf.js shows when its page tree is damaged. */
+  private filePages = 0
   /** Whether the file as last read or saved has explanations (saving must then write the slots). */
   explanationsInFile = false
   /**
@@ -305,6 +307,7 @@ export class DocumentSession {
   /** Takes the file's explanation slots (null: unreadable) as the session's, with no undo step. */
   private loadExplanations(read: (Explanation | null)[] | null, numPages: number): void {
     this.explanationsKnown = read !== null
+    this.filePages = read?.length ?? 0
     this.explanations = explanationSlots(read ?? [], numPages)
     this.explanationsInFile = hasAnyExplanation(this.explanations)
     this.noTextPages = new Set()
@@ -937,11 +940,14 @@ export class DocumentSession {
     const pages = this.pages
     const doc = this.doc
     if (isIdentity(pages, doc.numPages)) return null
+    const unseen = Array.from({ length: Math.max(0, this.filePages - doc.numPages) }, (_, k) => doc.numPages + k)
     return (async () => {
-      const rotations: number[] = []
+      const rotations: (number | undefined)[] = []
       const sources = new Set(pages.flatMap((p) => (p.kind === 'source' ? [p.source] : [])))
-      await Promise.all([...sources].map(async (i) => (rotations[i] = (await doc.getPage(i + 1)).rotate)))
-      return pagePlan(pages, rotations)
+      await Promise.all([...sources].map(async (i) => {
+        rotations[i] = await doc.getPage(i + 1).then((p) => p.rotate, () => undefined)
+      }))
+      return pagePlan(pages, rotations, unseen)
     })()
   }
 

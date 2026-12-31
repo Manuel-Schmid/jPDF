@@ -186,6 +186,8 @@
   })
 
   function onScroll() {
+    // A scroll event can still arrive after the last tab closed (`el` is unbound).
+    if (!el) return
     session.setScroll(el.scrollTop, el.scrollLeft)
   }
 

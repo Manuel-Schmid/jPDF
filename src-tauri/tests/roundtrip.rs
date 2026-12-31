@@ -2152,9 +2152,9 @@ fn explanations_follow_a_page_plan() {
 }
 
 #[test]
-fn explanations_must_match_the_page_count() {
+fn explanations_for_pages_the_file_does_not_have_are_refused() {
     let src = fixtures::simple_pdf(2);
-    let err = write_incremental_with_explanations(&src, &[], &[], None, &[], Some(&[None])).unwrap_err();
+    let err = write_incremental_with_explanations(&src, &[], &[], None, &[], Some(&[None, None, None])).unwrap_err();
     assert!(matches!(err, AppError::InvalidPdf(_)));
 }
 
@@ -2248,10 +2248,14 @@ fn bookmarks_keep_other_apps_piece_info_and_follow_a_page_plan() {
 }
 
 #[test]
-fn bookmarks_must_match_the_page_count() {
+fn bookmarks_for_pages_the_file_does_not_have_are_refused() {
     let src = fixtures::simple_pdf(2);
-    let err = write_incremental_from(&src, &[], &[], None, &[], None, Some(&[true]), &PageSources::new()).unwrap_err();
+    let err = write_incremental_from(&src, &[], &[], None, &[], None, Some(&[true, false, false]), &PageSources::new()).unwrap_err();
     assert!(matches!(err, AppError::InvalidPdf(_)));
+    // Fewer than the file has (pages pdf.js does not show): the others stay as they are.
+    let marked = save_data(&src, None, None, Some(&[false, true]));
+    let out = save_data(&marked, None, None, Some(&[true]));
+    assert_eq!(bookmarks_of(&out), vec![true, true]);
 }
 
 // ---- Pages pasted from another document (PageSpec::Foreign) ----

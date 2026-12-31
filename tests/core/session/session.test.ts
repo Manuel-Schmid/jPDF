@@ -1006,4 +1006,23 @@ describe('page sizes of damaged and changed files', () => {
     t.applyReload(loaded)
     await vi.waitFor(() => expect(t.pageSizes[0]).toEqual({ width: 600, height: 800 }))
   })
+
+  it('a page plan keeps pages pdf.js cannot read or does not show', async () => {
+    const doc = fakeDoc([{ width: 600, height: 800 }, { width: 600, height: 800 }])
+    const read = doc.getPage.getMockImplementation()!
+    doc.getPage.mockImplementation(async (i: number) => {
+      if (i === 2) throw new Error('broken page')
+      return { ...(await read(i)), rotate: 90 }
+    })
+    mocks.doc = doc
+    // The backend found four pages, one explanation slot each.
+    mocks.explanations = [null, null, null, null]
+    const t = await DocumentSession.open('C:/docs/a.pdf')
+    mocks.explanations = []
+    expect(t.pagePlan()).toBeNull()
+    t.pages = [{ kind: 'source', source: 0, rotate: 90 }, { kind: 'source', source: 1, rotate: 0 }]
+    expect(await t.pagePlan()).toEqual([
+      { kind: 'source', index: 0, rotate: 180 }, { kind: 'kept', index: 1 }, { kind: 'kept', index: 2 }, { kind: 'kept', index: 3 },
+    ])
+  })
 })
