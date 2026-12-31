@@ -61,14 +61,19 @@ export class AnnotationStore {
     const a = this.withRef(input)
     this.byId.set(a.id, a)
     const list = this.byPage(a.page).slice()
-    // Below the top: the writer would append it, so the page's order must be written.
-    if (index !== undefined && index < list.length) this.reordered.add(a.page)
+    // Below the top: the writer would append it, so the page's order must be
+    // written. Put back after a removal: the file still lists it in its old place.
+    if (list.length > 0 && (this.refs.has(a.id) || (index !== undefined && index < list.length))) this.reordered.add(a.page)
     list.splice(index === undefined ? list.length : Math.max(0, index), 0, a)
     this.pages.set(a.page, list)
     this.changed.add(a.id)
   }
 
-  update(id: string, input: Annotation): void {
+  /**
+   * Replaces annotation `id`. Moved to another page it lands on top there, or
+   * at `index` (clamped) if given.
+   */
+  update(id: string, input: Annotation, index?: number): void {
     const old = this.byId.get(id)
     if (!old) throw new Error(`Annotation ${id} not found`)
     if (input.id !== id) throw new Error('update must not change the id')
@@ -78,7 +83,12 @@ export class AnnotationStore {
       this.pages.set(old.page, this.byPage(old.page).map((x) => (x.id === id ? next : x)))
     } else {
       this.dropFromPage(old)
-      this.pages.set(next.page, [...this.byPage(next.page), next])
+      const list = this.byPage(next.page).slice()
+      list.splice(index === undefined ? list.length : Math.max(0, index), 0, next)
+      this.pages.set(next.page, list)
+      // Back on the page its file object is listed on, it has its old place
+      // there: the page's order must be written.
+      if (list.length > 1) this.reordered.add(next.page)
     }
     this.changed.add(id)
   }
@@ -153,7 +163,9 @@ export class AnnotationStore {
     const perPage = new Map<number, Annotation[]>()
     for (const a of list) {
       this.byId.set(a.id, a)
-      perPage.set(a.page, [...(perPage.get(a.page) ?? []), a])
+      const onPage = perPage.get(a.page)
+      if (onPage) onPage.push(a)
+      else perPage.set(a.page, [a])
     }
     for (const [p, l] of perPage) this.pages.set(p, l)
     this.changed.clear()

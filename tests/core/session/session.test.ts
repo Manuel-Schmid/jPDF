@@ -978,3 +978,32 @@ describe('untitled sessions', () => {
     expect(mocks.removeBlankPdf).toHaveBeenLastCalledWith('C:/temp/juliepdf-new-2.pdf')
   })
 })
+
+describe('page sizes of damaged and changed files', () => {
+  it('one unreadable page does not keep the later pages from getting their size', async () => {
+    const sizes = Array.from({ length: 40 }, (_, i) => ({ width: 600 + i, height: 800 }))
+    const doc = fakeDoc(sizes)
+    const read = doc.getPage.getMockImplementation()!
+    doc.getPage.mockImplementation(async (i: number) => {
+      if (i === 5) throw new Error('broken page')
+      return read(i)
+    })
+    mocks.doc = doc
+    const t = await DocumentSession.open('C:/docs/a.pdf')
+    await t.pageSizesLoaded
+    expect(t.pageSizes[4].width).toBe(600)
+    expect(t.pageSizes[5].width).toBe(605)
+    expect(t.pageSizes[39].width).toBe(639)
+  })
+
+  it('a reload reads the size of the first page again (it was turned while saving)', async () => {
+    mocks.doc = fakeDoc([{ width: 600, height: 800 }])
+    const t = await DocumentSession.open('C:/docs/a.pdf')
+    await t.pageSizesLoaded
+    const loaded = await t.loadSaved()
+    t.pages = [{ kind: 'source', source: 0, rotate: 90 }]
+    expect(t.pageSizes[0]).toEqual({ width: 800, height: 600 })
+    t.applyReload(loaded)
+    await vi.waitFor(() => expect(t.pageSizes[0]).toEqual({ width: 600, height: 800 }))
+  })
+})

@@ -26,10 +26,15 @@ export function addAnnotationsAbove(id: string, list: Annotation[]): Command {
 }
 
 export function updateAnnotation(before: Annotation, after: Annotation): Command {
+  // Its place in the page's z-order, for a move to another page to be undone.
+  let index = 0
   return {
     label: 'Edit annotation',
-    do: (s) => s.update(before.id, after),
-    undo: (s) => s.update(before.id, before),
+    do: (s) => {
+      if (before.page !== after.page) index = s.byPage(before.page).findIndex((x) => x.id === before.id)
+      s.update(before.id, after)
+    },
+    undo: (s) => s.update(before.id, before, before.page !== after.page && index >= 0 ? index : undefined),
     // Where it is after the step: moved back to `before` on undo (another page, maybe).
     targets: (phase) => shown([phase === 'undo' ? before : after]),
   }
@@ -130,6 +135,29 @@ export function reorderAnnotations(list: readonly Annotation[], how: ZOrder): Co
       for (const { page, before } of changes) s.reorder(page, before)
     },
     targets: () => shown(list),
+  }
+}
+
+/**
+ * Restacks pages as `orders` say (page -> ids, bottom first); a page whose
+ * annotations are not exactly those listed is left alone. Undo restores each
+ * page's order.
+ */
+export function restackPages(orders: ReadonlyMap<number, readonly string[]>): Command {
+  let before: [number, string[]][] = []
+  return {
+    label: 'Change order',
+    do: (s) => {
+      before = []
+      for (const [page, ids] of orders) {
+        const now = s.byPage(page).map((a) => a.id)
+        const known = new Set(now)
+        if (now.length !== ids.length || !ids.every((id) => known.has(id))) continue
+        before.push([page, now])
+        s.reorder(page, ids)
+      }
+    },
+    undo: (s) => before.forEach(([page, ids]) => s.reorder(page, ids)),
   }
 }
 

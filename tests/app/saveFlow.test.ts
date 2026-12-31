@@ -534,6 +534,36 @@ describe('saving page changes', () => {
   })
 })
 
+describe('restacking while a page change is saved', () => {
+  it('keeps the new order after the reload, as an undoable step', async () => {
+    const s = fakeSession('C:\\docs\\a.pdf', [ink('a', '10R'), ink('b', '11R'), ink('c', '12R')])
+    s.pages = identityPages(1)
+    s.plan = [{ kind: 'source', index: 0, rotate: 90 }]
+    s.reloaded = [ink('a', '10R'), ink('b', '11R'), ink('c', '12R')]
+    const write = deferred<{ refs: Record<string, string> }>()
+    h.savePdf.mockReturnValue(write.promise)
+    const saving = saveSession(s)
+    s.history.execute(reorderAnnotations([s.store.get('a')!], 'front'))
+    write.resolve({ refs: {} })
+    expect(await saving).toBe(true)
+    const order = () => s.store.byPage(0).map((a) => a.id)
+    expect(order()).toEqual(['b', 'c', 'a'])
+    expect(s.dirty).toBe(true)
+    s.history.undo()
+    expect(order()).toEqual(['a', 'b', 'c'])
+  })
+
+  it('adds no step when nothing was restacked', async () => {
+    const s = fakeSession('C:\\docs\\a.pdf', [ink('a', '10R'), { ...ink('b', '11R'), flattened: true }])
+    s.pages = identityPages(1)
+    s.plan = [{ kind: 'source', index: 0, rotate: 90 }]
+    s.reloaded = [ink('a', '10R')]
+    h.savePdf.mockResolvedValue({ refs: {} })
+    expect(await saveSession(s)).toBe(true)
+    expect(s.dirty).toBe(false)
+  })
+})
+
 describe('sourceRefs across undo and saves', () => {
   it('add, edit, save, undo, save: the upsert keeps the saved ref (no duplicate)', async () => {
     const s = fakeSession()

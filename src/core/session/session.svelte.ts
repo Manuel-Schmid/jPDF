@@ -474,20 +474,26 @@ export class DocumentSession {
     this.doc.suppressAnnotations(refs)
   }
 
-  private async loadRemainingSizes(): Promise<void> {
+  /**
+   * Reads the real page sizes from 1-based page `from` on. A page that cannot
+   * be read (a damaged file) keeps the size assumed for it.
+   */
+  private async loadRemainingSizes(from = 2): Promise<void> {
     // Let the first page's render request reach the worker before ours.
     await new Promise((r) => setTimeout(r, 0))
-    const n = this.doc.numPages
-    for (let start = 2; start <= n && !this.disposed; start += SIZE_CHUNK) {
+    const doc = this.doc
+    const n = doc.numPages
+    for (let start = from; start <= n && !this.disposed; start += SIZE_CHUNK) {
       const end = Math.min(n, start + SIZE_CHUNK - 1)
       const chunk = await Promise.all(
-        Array.from({ length: end - start + 1 }, (_, k) => pageSizeOf(this.doc, start + k)),
+        Array.from({ length: end - start + 1 }, (_, k) => pageSizeOf(doc, start + k).catch(() => null)),
       )
-      if (this.disposed) return
+      // Reloaded meanwhile (see applyReload): these are the old file's sizes.
+      if (this.disposed || this.doc !== doc) return
       const old = this.sourceSizes
-      if (chunk.every((s, k) => sameSize(s, old[start - 1 + k]))) continue
+      if (chunk.every((s, k) => !s || sameSize(s, old[start - 1 + k]))) continue
       const next = old.slice()
-      chunk.forEach((s, k) => (next[start - 1 + k] = s))
+      chunk.forEach((s, k) => s && (next[start - 1 + k] = s))
       this.applySourceSizes(next)
     }
   }
@@ -988,13 +994,14 @@ export class DocumentSession {
     this.suppress(annotations.flatMap((a) => (a.sourceRef ? [a.sourceRef] : [])))
     this.store.load(annotations)
     this.history.reset()
-    // The saved file has the pages as they were shown: same sizes.
+    // The saved file has the pages as they were shown: same sizes, unless a
+    // page was changed while it was being saved (then all are read again).
     this.sourceSizes = Array.from({ length: doc.numPages }, (_, i) => shown[i] ?? shown[0])
     this.pages = identityPages(doc.numPages)
     this.loadExplanations(explanations, doc.numPages)
     this.loadBookmarks(bookmarks, doc.numPages)
     void old.destroy()
-    this.loadRemainingSizes().catch((e: unknown) => {
+    this.loadRemainingSizes(1).catch((e: unknown) => {
       if (!this.disposed) console.error(`Failed to read page sizes of ${path}`, e)
     })
   }

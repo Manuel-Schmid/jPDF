@@ -16,6 +16,7 @@ use lopdf::{Dictionary, Document, Object, ObjectId};
 use serde::{Deserialize, Serialize};
 
 use super::dto::ExplanationDto;
+use super::page_ids;
 
 /// Key of JuliePDF's data dictionary in a page's `/PieceInfo`.
 pub const PIECE_KEY: &[u8] = b"JuliePDF";
@@ -92,7 +93,8 @@ pub(crate) fn decode_bookmark<'a>(get: &impl Fn(ObjectId) -> Option<&'a Object>,
 /// One slot per page, in page order: the page's explanation or `None`.
 pub fn read_explanations(doc: &Document) -> Vec<Option<ExplanationDto>> {
     let get = |id: ObjectId| doc.objects.get(&id);
-    doc.page_iter()
+    page_ids(doc)
+        .into_iter()
         .map(|id| doc.get_dictionary(id).ok().and_then(|page| decode(&get, page)))
         .collect()
 }
@@ -100,7 +102,8 @@ pub fn read_explanations(doc: &Document) -> Vec<Option<ExplanationDto>> {
 /// One flag per page, in page order: whether the page is bookmarked.
 pub fn read_bookmarks(doc: &Document) -> Vec<bool> {
     let get = |id: ObjectId| doc.objects.get(&id);
-    doc.page_iter()
+    page_ids(doc)
+        .into_iter()
         .map(|id| doc.get_dictionary(id).is_ok_and(|page| decode_bookmark(&get, page)))
         .collect()
 }

@@ -9,10 +9,12 @@
 //! tree nodes, outlines) is pruned, and the result is written as a fresh,
 //! full file: no incremental history of any input carries over.
 
+use std::collections::HashSet;
+
 use lopdf::{Dictionary, Document, Object, ObjectId};
 
-use super::load_document;
-use super::writer::{flattened_page, invalid, page_rotation};
+use super::writer::{flattened_page, invalid, page_rotation, set_own_boxes};
+use super::{load_document, page_ids};
 use crate::error::AppError;
 
 /// Merges the PDFs `files` (raw bytes) in order into one PDF; at least two.
@@ -38,12 +40,18 @@ pub fn merge_loaded(docs: Vec<Document>) -> Result<Vec<u8>, AppError> {
     let mut fields = Vec::new();
 
     for mut doc in docs {
+        drop_dangling_references(&mut doc);
         doc.renumber_objects_with(base.max_id + 1);
-        let page_ids: Vec<ObjectId> = doc.page_iter().collect();
-        let flat = page_ids
-            .iter()
-            .map(|&id| flattened_page(&doc, id, root, page_rotation(&doc, id)).map(|d| (id, d)))
-            .collect::<Result<Vec<_>, _>>()?;
+        let flat = page_ids(&doc)
+            .into_iter()
+            // A page missing from the file has nothing to bring along.
+            .filter(|&id| doc.get_dictionary(id).is_ok())
+            .map(|id| {
+                let mut page = flattened_page(&doc, id, root, page_rotation(&doc, id))?;
+                set_own_boxes(&mut page);
+                Ok((id, page))
+            })
+            .collect::<Result<Vec<_>, AppError>>()?;
         fields.extend(form_fields(&doc));
         let top = doc.objects.keys().map(|id| id.0).max().unwrap_or(0);
         base.max_id = base.max_id.max(doc.max_id).max(top);
@@ -54,10 +62,9 @@ pub fn merge_loaded(docs: Vec<Document>) -> Result<Vec<u8>, AppError> {
         }
     }
 
-    let count = count_pages(&base, &kids);
-    let node = base.get_dictionary_mut(root).map_err(invalid)?;
-    node.set("Kids", kids);
-    node.set("Count", count);
+    base.get_dictionary_mut(root).map_err(invalid)?.set("Kids", kids);
+    let count = page_ids(&base).len() as i64;
+    base.get_dictionary_mut(root).map_err(invalid)?.set("Count", count);
     if !fields.is_empty() {
         add_form_fields(&mut base, fields)?;
     }
@@ -87,19 +94,21 @@ fn inline_array(doc: &Document, dict: &Dictionary, key: &[u8]) -> Vec<Object> {
         .unwrap_or_default()
 }
 
-/// Leaf pages under `kids` (a kid that is a `/Pages` node counts its `/Count`).
-fn count_pages(doc: &Document, kids: &[Object]) -> i64 {
-    kids.iter()
-        .map(|k| {
-            let d = k.as_reference().and_then(|id| doc.get_dictionary(id));
-            match d {
-                Ok(d) if d.has_type(b"Pages") => {
-                    d.get(b"Count").and_then(Object::as_i64).unwrap_or(0)
-                }
-                _ => 1,
-            }
-        })
-        .sum()
+/// Makes references to objects the document does not have null (what they
+/// mean). Renumbering leaves them as they are, so in the merged file they
+/// would point at whatever object of the base has that number.
+fn drop_dangling_references(doc: &mut Document) {
+    fn clean(o: &mut Object, known: &HashSet<ObjectId>) {
+        match o {
+            Object::Reference(id) if !known.contains(id) => *o = Object::Null,
+            Object::Array(items) => items.iter_mut().for_each(|i| clean(i, known)),
+            Object::Dictionary(d) => d.iter_mut().for_each(|(_, v)| clean(v, known)),
+            Object::Stream(s) => s.dict.iter_mut().for_each(|(_, v)| clean(v, known)),
+            _ => {}
+        }
+    }
+    let known: HashSet<ObjectId> = doc.objects.keys().copied().collect();
+    doc.objects.values_mut().for_each(|o| clean(o, &known));
 }
 
 /// The document's `/AcroForm /Fields` entries.

@@ -9,7 +9,8 @@ use std::collections::{HashMap, HashSet};
 use lopdf::{Dictionary, Document, Object, ObjectId};
 
 use super::explanations::PIECE_KEY;
-use super::writer::flattened_page;
+use super::page_ids;
+use super::writer::{flattened_page, set_own_boxes};
 use crate::error::AppError;
 
 /// Imports pages of one source document; remembers what it copied.
@@ -22,7 +23,7 @@ pub(crate) struct Importer {
 
 impl Importer {
     pub(crate) fn new(src: Document) -> Self {
-        let pages = src.page_iter().collect();
+        let pages = page_ids(&src);
         Importer { src, pages, copied: HashMap::new() }
     }
 
@@ -44,6 +45,7 @@ impl Importer {
             .get(index as usize)
             .ok_or_else(|| AppError::InvalidPdf(format!("pasted page {index} out of range")))?;
         let mut dict = flattened_page(&self.src, id, root, rotate)?;
+        set_own_boxes(&mut dict);
         for key in [b"Parent".as_slice(), b"Annots", b"StructParents", b"B"] {
             dict.remove(key);
         }

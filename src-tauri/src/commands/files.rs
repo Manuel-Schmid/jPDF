@@ -218,9 +218,20 @@ pub fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), AppError> {
     };
     let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| write_error(target, e))?;
     tmp.write_all(bytes).map_err(|e| write_error(target, e))?;
+    #[cfg(unix)]
+    tmp.as_file().set_permissions(mode_for(target)).map_err(|e| write_error(target, e))?;
     tmp.as_file().sync_all().map_err(|e| write_error(target, e))?;
     tmp.persist(target).map_err(|e| write_error(target, e.error))?;
     Ok(())
+}
+
+/// The permissions for the file that replaces `target`: those it has, or the
+/// usual ones (readable by everyone) for a new file. A temp file starts out
+/// private to its owner, which saving must not turn a shared PDF into.
+#[cfg(unix)]
+fn mode_for(target: &Path) -> std::fs::Permissions {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(target).map_or_else(|_| PermissionsExt::from_mode(0o644), |m| m.permissions())
 }
 
 /// `e` with its message prefixed by the name of the file it is about (the
@@ -490,6 +501,20 @@ pub fn get_launch_files(state: State<LaunchFiles>) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn saving_keeps_the_permissions_of_the_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("a.pdf");
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        write_atomic(&target, b"new").unwrap();
+        assert_eq!(mode(&target), 0o644);
+        std::fs::set_permissions(&target, PermissionsExt::from_mode(0o664)).unwrap();
+        write_atomic(&target, b"again").unwrap();
+        assert_eq!(mode(&target), 0o664);
+    }
 
     #[test]
     fn sharing_and_lock_violations_count_only_on_windows() {

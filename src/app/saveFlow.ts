@@ -3,7 +3,7 @@ import { isAppError, savePdf } from '../core/ipc/api'
 import { commands as defaultCommands, type CommandRegistry } from '../core/registry/commands'
 import { keybindings as defaultKeybindings, type KeybindingRegistry } from '../core/registry/keybindings'
 import { bindShortcut } from '../core/registry/shortcuts'
-import { addAnnotations, compositeCommand, deleteAnnotations, updateAnnotation } from '../core/session/commands'
+import { addAnnotations, compositeCommand, deleteAnnotations, restackPages, updateAnnotation } from '../core/session/commands'
 import { setBookmarks, type PageBookmarks } from '../core/session/bookmarks'
 import { setExplanations, type PageExplanations } from '../core/session/explanations'
 import type { Command } from '../core/session/history.svelte'
@@ -226,6 +226,24 @@ async function writeSession(s: DocumentSession, target: string): Promise<boolean
 }
 
 /**
+ * The pages whose annotations are stacked differently than in `before` (all
+ * annotations, in z-order), with their order now. Annotations added on top or
+ * removed since do not count, nor do flattened ones (gone after the save).
+ */
+function restackedSince(before: ReadonlyMap<string, Annotation>, s: DocumentSession): Map<number, string[]> {
+  const out = new Map<number, string[]>()
+  s.pages.forEach((_, page) => {
+    const now = s.store.byPage(page).filter((a) => !a.flattened).map((a) => a.id)
+    const here = new Set(now)
+    const old = [...before.values()].filter((a) => a.page === page && here.has(a.id)).map((a) => a.id)
+    const known = new Set(old)
+    const expected = [...old, ...now.filter((id) => !known.has(id))]
+    if (expected.some((id, i) => id !== now[i])) out.set(page, now)
+  })
+  return out
+}
+
+/**
  * After a save that changed pages: reloads the session from the saved file
  * (fresh history), trying twice. Annotation edits made since the save
  * started (`before`, `pages`: the state it wrote) are carried over as one
@@ -256,6 +274,7 @@ async function reloadSaved(
   // Right before switching: everything done while saving and loading counts.
   const changed = store.all().filter((a) => before.get(a.id) !== a)
   const removed = [...before.keys()].filter((id) => !store.get(id))
+  const restacked = restackedSince(before, s)
   const pagesChanged = s.pages !== pages
   const liveExplanations = s.explanations
   const liveBookmarks = s.bookmarks
@@ -275,16 +294,17 @@ async function reloadSaved(
   const bookmarkEdits = new Map(
     liveBookmarks.flatMap((b, i) => (b !== bookmarks[i] && b !== s.bookmarks[i] ? [[i, b] as const] : [])),
   )
-  if (changed.length === 0 && removed.length === 0 && explanationEdits.size === 0 && bookmarkEdits.size === 0) return
+  if (changed.length === 0 && removed.length === 0 && restacked.size === 0 && explanationEdits.size === 0 && bookmarkEdits.size === 0) return
   const parts: Command[] = []
   if (explanationEdits.size) parts.push(setExplanations(s, explanationEdits))
   if (bookmarkEdits.size) parts.push(setBookmarks(s, bookmarkEdits, 'Bookmark page'))
   const gone = removed.flatMap((id) => store.get(id) ?? [])
   if (gone.length) parts.push(deleteAnnotations(gone))
   for (const a of changed) {
-    const saved = store.get(a.id)
-    parts.push(saved ? updateAnnotation(saved, a) : addAnnotations([a]))
+    const reloaded = store.get(a.id)
+    parts.push(reloaded ? updateAnnotation(reloaded, a) : addAnnotations([a]))
   }
+  if (restacked.size) parts.push(restackPages(restacked))
   history.execute(compositeCommand('Edit annotation', parts))
 }
 
