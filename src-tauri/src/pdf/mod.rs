@@ -20,9 +20,11 @@ use lopdf::{Dictionary, Document, Object, ObjectId, decode_text_string};
 
 use crate::error::AppError;
 
-/// Highest object number taken as meant (PDF readers support 8,388,607
-/// objects, ISO 32000-1, Annex C), with plenty of room for new objects above it.
+/// Highest object number a file's `/Size` is believed to announce (PDF
+/// readers support 8,388,607 objects, ISO 32000-1, Annex C).
 const MAX_OBJECT_NUMBER: u32 = 1 << 30;
+/// Highest number of an object that leaves room for new ones above it.
+const MAX_USED_NUMBER: u32 = u32::MAX - (1 << 24);
 
 /// Loads a PDF, mapping encryption to `Encrypted` and anything unparseable to `InvalidPdf`.
 /// Documents that open with the empty user password still count as encrypted: an
@@ -38,7 +40,7 @@ pub(crate) fn load_document(bytes: &[u8]) -> Result<Document, AppError> {
             // lopdf panics: go by the objects there are instead.
             if doc.max_id > MAX_OBJECT_NUMBER {
                 doc.max_id = doc.objects.keys().next_back().map_or(0, |id| id.0);
-                if doc.max_id > MAX_OBJECT_NUMBER {
+                if doc.max_id > MAX_USED_NUMBER {
                     return Err(AppError::InvalidPdf("the object numbers are too large".into()));
                 }
             }

@@ -1,8 +1,10 @@
+use std::io::Write;
 use std::path::Path;
 
 use serde_json::Value;
 use tauri::Manager;
 
+use super::files::blocking;
 use crate::error::AppError;
 
 const FILE_NAME: &str = "settings.json";
@@ -12,6 +14,7 @@ fn io_err(path: &Path, e: std::io::Error) -> AppError {
 }
 
 /// Missing or unparseable file yields `None`; the frontend falls back to defaults.
+/// An unparseable one is kept as `*.broken`, as the next save replaces it.
 pub fn load_from(path: &Path) -> Result<Option<Value>, AppError> {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
@@ -22,18 +25,23 @@ pub fn load_from(path: &Path) -> Result<Option<Value>, AppError> {
         Ok(v) => Ok(Some(v)),
         Err(e) => {
             eprintln!("settings: ignoring unparseable {}: {e}", path.display());
+            let _ = std::fs::copy(path, path.with_extension("broken"));
             Ok(None)
         }
     }
 }
 
 /// Writes a temp file in the same directory, then renames it over the target.
+/// The data is flushed first: after a power cut the rename may be on disk
+/// without it, which would leave an empty file.
 pub fn save_to(path: &Path, value: &Value) -> Result<(), AppError> {
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     std::fs::create_dir_all(dir).map_err(|e| io_err(dir, e))?;
     let tmp = path.with_extension("json.tmp");
     let text = serde_json::to_string_pretty(value).map_err(|e| AppError::Io(e.to_string()))?;
-    std::fs::write(&tmp, text).map_err(|e| io_err(&tmp, e))?;
+    std::fs::File::create(&tmp)
+        .and_then(|mut f| f.write_all(text.as_bytes()).and_then(|()| f.sync_all()))
+        .map_err(|e| io_err(&tmp, e))?;
     std::fs::rename(&tmp, path).map_err(|e| io_err(path, e))
 }
 
@@ -50,9 +58,11 @@ pub fn load_settings(app: tauri::AppHandle) -> Result<Option<Value>, AppError> {
     load_from(&settings_path(&app)?)
 }
 
+/// Off the main thread: the flush can take a moment on a slow disk.
 #[tauri::command]
-pub fn save_settings(app: tauri::AppHandle, value: Value) -> Result<(), AppError> {
-    save_to(&settings_path(&app)?, &value)
+pub async fn save_settings(app: tauri::AppHandle, value: Value) -> Result<(), AppError> {
+    let path = settings_path(&app)?;
+    blocking(move || save_to(&path, &value)).await
 }
 
 #[cfg(test)]
@@ -84,6 +94,8 @@ mod tests {
         assert_eq!(load_from(&path).unwrap(), None);
         std::fs::write(&path, "{nope").unwrap();
         assert_eq!(load_from(&path).unwrap(), None);
+        // Kept for the user: the next save replaces settings.json.
+        assert_eq!(std::fs::read_to_string(dir.join("settings.broken")).unwrap(), "{nope");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

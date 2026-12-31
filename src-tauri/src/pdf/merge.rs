@@ -41,6 +41,10 @@ pub fn merge_loaded(docs: Vec<Document>) -> Result<Vec<u8>, AppError> {
 
     for mut doc in docs {
         drop_dangling_references(&mut doc);
+        // Renumbered from the end of the base: as many numbers as it has objects.
+        if u32::try_from(doc.objects.len()).ok().and_then(|n| base.max_id.checked_add(n)?.checked_add(1)).is_none() {
+            return Err(AppError::InvalidPdf("the object numbers are too large".into()));
+        }
         doc.renumber_objects_with(base.max_id + 1);
         let flat = page_ids(&doc)
             .into_iter()
