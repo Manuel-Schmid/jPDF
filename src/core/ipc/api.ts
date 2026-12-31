@@ -53,6 +53,14 @@ export function sweepBlankPdfs(keep: string[]): Promise<number> {
 }
 
 /**
+ * Writes a document's bytes to a temp file and returns its path, to save the
+ * document from when its own file is gone. Remove it with removeBlankPdf.
+ */
+export function writeTempCopy(bytes: Uint8Array): Promise<string> {
+  return invoke<string>('write_temp_copy', bytes)
+}
+
+/**
  * Keeps a snapshot of the file at `path` in the backend for pasting its
  * pages into other documents (see pageSources); returns its id.
  */

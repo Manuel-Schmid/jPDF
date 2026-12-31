@@ -86,12 +86,12 @@
   })
 
   // Scrolled out of the virtualised page range: keep what was typed.
-  onDestroy(() => edit.commit())
+  onDestroy(() => edit?.commit())
 
   /**
    * Blur ends the edit. A commit unmounts the editor while its textarea has
    * focus, and the browser blurs it during the removal: by then the parent
-   * has set `edit` to null (onDestroy still gets its last value, an event
+   * has set `edit` to null (onDestroy mostly still gets its last value, an event
    * handler does not), and the edit is already over (#378).
    */
   function onBlur() {

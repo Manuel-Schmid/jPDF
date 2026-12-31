@@ -978,3 +978,51 @@ describe('untitled sessions', () => {
     expect(mocks.removeBlankPdf).toHaveBeenLastCalledWith('C:/temp/juliepdf-new-2.pdf')
   })
 })
+
+describe('page sizes of damaged and changed files', () => {
+  it('one unreadable page does not keep the later pages from getting their size', async () => {
+    const sizes = Array.from({ length: 40 }, (_, i) => ({ width: 600 + i, height: 800 }))
+    const doc = fakeDoc(sizes)
+    const read = doc.getPage.getMockImplementation()!
+    doc.getPage.mockImplementation(async (i: number) => {
+      if (i === 5) throw new Error('broken page')
+      return read(i)
+    })
+    mocks.doc = doc
+    const t = await DocumentSession.open('C:/docs/a.pdf')
+    await t.pageSizesLoaded
+    expect(t.pageSizes[4].width).toBe(600)
+    expect(t.pageSizes[5].width).toBe(605)
+    expect(t.pageSizes[39].width).toBe(639)
+  })
+
+  it('a reload reads the size of the first page again (it was turned while saving)', async () => {
+    mocks.doc = fakeDoc([{ width: 600, height: 800 }])
+    const t = await DocumentSession.open('C:/docs/a.pdf')
+    await t.pageSizesLoaded
+    const loaded = await t.loadSaved()
+    t.pages = [{ kind: 'source', source: 0, rotate: 90 }]
+    expect(t.pageSizes[0]).toEqual({ width: 800, height: 600 })
+    t.applyReload(loaded)
+    await vi.waitFor(() => expect(t.pageSizes[0]).toEqual({ width: 600, height: 800 }))
+  })
+
+  it('a page plan keeps pages pdf.js cannot read or does not show', async () => {
+    const doc = fakeDoc([{ width: 600, height: 800 }, { width: 600, height: 800 }])
+    const read = doc.getPage.getMockImplementation()!
+    doc.getPage.mockImplementation(async (i: number) => {
+      if (i === 2) throw new Error('broken page')
+      return { ...(await read(i)), rotate: 90 }
+    })
+    mocks.doc = doc
+    // The backend found four pages, one explanation slot each.
+    mocks.explanations = [null, null, null, null]
+    const t = await DocumentSession.open('C:/docs/a.pdf')
+    mocks.explanations = []
+    expect(t.pagePlan()).toBeNull()
+    t.pages = [{ kind: 'source', source: 0, rotate: 90 }, { kind: 'source', source: 1, rotate: 0 }]
+    expect(await t.pagePlan()).toEqual([
+      { kind: 'source', index: 0, rotate: 180 }, { kind: 'kept', index: 1 }, { kind: 'kept', index: 2 }, { kind: 'kept', index: 3 },
+    ])
+  })
+})

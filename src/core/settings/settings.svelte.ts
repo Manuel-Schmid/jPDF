@@ -6,6 +6,7 @@ import { TOOL_PRESETS, presetSettings, type ToolPreset } from './toolPresets'
 import { findFileEntry, withMovedEntry } from './fileMemory'
 import { readViews, withView, type RememberedView } from './viewMemory'
 import { readOpenTabs, type OpenTabs } from './openTabs'
+import { repairSettings } from './toolSettings'
 import { readRecentFiles, withRecentFile, withoutRecentFile, type RecentFile } from './recentFiles'
 
 /** The colour palettes in the preferences (Settings → Colours). */
@@ -232,6 +233,23 @@ export function migrateToolbar(toolbar: ToolInstance[], activeId: string | null)
   return { toolbar: out, activeId: active }
 }
 
+/**
+ * The saved toolbar made usable: unusable settings replaced by the tool's
+ * defaults (see repairSettings) and a repeated instance id by a new one.
+ * Tools this version does not know stay.
+ */
+export function repairToolbar(toolbar: ToolInstance[], registry: ToolRegistry): ToolInstance[] {
+  const defs = new Map(registry.list().map((d) => [d.type, d]))
+  const ids = new Set<string>()
+  return toolbar.map((i) => {
+    const def = defs.get(i.type)
+    const settings = def ? repairSettings(def.defaultSettings, i.settings) : i.settings
+    const instanceId = ids.has(i.instanceId) ? crypto.randomUUID() : i.instanceId
+    ids.add(instanceId)
+    return settings === i.settings && instanceId === i.instanceId ? i : { ...i, instanceId, settings }
+  })
+}
+
 function clone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v))
 }
@@ -257,7 +275,8 @@ export class SettingsStore {
     const current = migrate(stored)
     if (isValid(current)) {
       const o = current as Partial<Settings> & Settings
-      const { toolbar, activeId } = migrateToolbar(o.toolbar, o.activeInstanceId)
+      const { toolbar: migrated, activeId } = migrateToolbar(o.toolbar, o.activeInstanceId)
+      const toolbar = repairToolbar(migrated, this.registry)
       const active = toolbar.some((i) => i.instanceId === activeId)
         ? activeId
         : (toolbar[0]?.instanceId ?? null)

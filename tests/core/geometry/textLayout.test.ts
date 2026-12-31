@@ -2,8 +2,7 @@ import { SYMBOL_WIDTHS } from '../../../src/core/geometry/symbolWidths'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
-  ASCENT, boxHeight, boxRect, defaultBoxWidth, frameOrigin, frameSize, layoutLines, LINE_HEIGHT, lineX, measureHelvetica,
-  measureHelveticaBold, measurer, minBoxWidth, pageBoxRect, PLACEHOLDER, screenDx, shiftScreenOrigin, TEXT_PADDING, wrapText,
+  ASCENT, LINE_HEIGHT, PLACEHOLDER, TEXT_PADDING, boxHeight, boxRect, defaultBoxWidth, frameOrigin, frameSize, layoutLines, lineX, measureHelvetica, measureHelveticaBold, measurer, minBoxWidth, normalizeText, pageBoxRect, screenDx, shiftScreenOrigin, wrapText,
 } from '../../../src/core/geometry/textLayout'
 
 const half = (s: string, size: number) => s.length * size * 0.5
@@ -214,7 +213,23 @@ describe('width tables', () => {
     table.forEach((w, i) => {
       // Bytes WinAnsi leaves undefined are never written.
       if (w === 0) return
+      // A soft hyphen is not drawn (see INVISIBLE).
+      if (i + 0x20 === 0xad) return
       expect([i + 0x20, measure(char(i + 0x20), 1000)]).toEqual([i + 0x20, w])
     })
+  })
+})
+
+describe('characters that show nothing', () => {
+  it('have no width, as they are not drawn in the saved box', () => {
+    for (const measure of [measureHelvetica, measureHelveticaBold]) {
+      expect(measure('so\u00adft\u200b li\ufeffne\u200e', 10)).toBe(measure('soft line', 10))
+    }
+  })
+})
+
+describe('normalizeText', () => {
+  it('joins letters and their accents and turns line separators into breaks', () => {
+    expect(normalizeText('Cafe\u0301 u\u0308ber\u2028b\u2029c')).toBe('Caf\u00e9 \u00fcber\nb\nc')
   })
 })

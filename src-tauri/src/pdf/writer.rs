@@ -1,8 +1,11 @@
 //! Incremental-update writer: the original bytes stay an exact prefix; changed and
 //! new objects, a new cross-reference section (table or stream, matching the
-//! original) and a trailer with `/Prev` are appended.
+//! original) and a trailer with `/Prev` are appended. Only a file whose own
+//! cross-reference data is unusable (or that does not start with its header) is
+//! written whole (see `Writer::finish`).
 use std::collections::{HashMap, HashSet, hash_map::Entry};
 
+use lopdf::xref::XrefRecovery;
 use lopdf::{
     Dictionary, Document, IncrementalDocument, Object, ObjectId, Stream, StringFormat, dictionary,
     text_string,
@@ -24,12 +27,13 @@ use super::fmt::fmt_num;
 use super::image::{decode_base64, decode_png};
 use super::symbols::{self, Glyphs};
 use super::winansi::Face;
-use super::{annotation_nm, format_source_ref, load_document, nm_owners, parse_source_ref};
+use super::{MAX_OBJECT_NUMBER, annotation_nm, format_source_ref, load_document, nm_owners, page_ids, parse_source_ref};
 use crate::error::AppError;
 
 /// Where a page's `/Annots` array lives.
 enum AnnotsHome {
-    /// Inline in the page dictionary, or absent: the page object is revised.
+    /// Inline in the page dictionary, absent, or an array other pages use
+    /// too: the page object is revised.
     Page,
     /// An indirect array object: only that object is revised.
     Indirect(ObjectId),
@@ -43,12 +47,19 @@ struct PageAnnots {
 
 struct Writer {
     inc: IncrementalDocument,
+    /// The cross-reference data was unusable and had to be rebuilt, or there
+    /// is something before the `%PDF-` header (a mail or HTTP header, say):
+    /// the file is written whole (see `finish`).
+    damaged: bool,
     /// The saved document's pages in order (annotation `page` indexes this).
     pages: Vec<ObjectId>,
     /// Final `/Rotate` of each page when a page plan was applied; without one
     /// each page's rotation is read from the file when needed.
     rotations: Option<Vec<i32>>,
     annots: HashMap<ObjectId, PageAnnots>,
+    /// Indirect `/Annots` arrays more than one page of the file refers to,
+    /// found on first use.
+    shared_annots: Option<HashSet<ObjectId>>,
     /// `nm_owners` of the original document, computed on first use.
     owners: Option<HashMap<String, ObjectId>>,
     /// Appearance forms of flattened annotations to paint into each page's
@@ -185,14 +196,15 @@ pub fn write_incremental_from(
 
 impl Writer {
     fn new(original: &[u8], doc: Document) -> Self {
-        let pages: Vec<ObjectId> = doc.page_iter().collect();
+        let pages = page_ids(&doc);
+        let damaged = doc.xref_recovery == Some(XrefRecovery::Reconstructed) || !original.starts_with(b"%PDF-");
         // Never reuse object numbers below the original /Size (free entries included).
         let size = doc
             .trailer
             .get(b"Size")
             .and_then(Object::as_i64)
             .unwrap_or(0);
-        let max_id = doc.max_id.max(u32::try_from(size - 1).unwrap_or(0));
+        let max_id = doc.max_id.max(u32::try_from(size.saturating_sub(1)).ok().filter(|&n| n <= MAX_OBJECT_NUMBER).unwrap_or(0));
         let mut trailer = dictionary! {};
         for key in [b"Root".as_slice(), b"Info", b"ID"] {
             if let Ok(v) = doc.trailer.get(key) {
@@ -211,9 +223,11 @@ impl Writer {
         inc.new_document.max_id = max_id;
         Writer {
             inc,
+            damaged,
             pages,
             rotations: None,
             annots: HashMap::new(),
+            shared_annots: None,
             owners: None,
             flat: HashMap::new(),
         }
@@ -239,6 +253,9 @@ impl Writer {
             .and_then(|c| c.get(b"Pages"))
             .and_then(Object::as_reference)
             .map_err(invalid)?;
+        if self.pages.contains(&root) {
+            return Err(AppError::InvalidPdf("the file has no page tree".into()));
+        }
         let source = std::mem::take(&mut self.pages);
         let mut used = HashSet::new();
         // One importer per page source: loaded once, shared objects copied once.
@@ -272,6 +289,20 @@ impl Writer {
                         self.copy_page(src, root, rotate)?
                     };
                     (id, rotate)
+                }
+                PageSpec::Kept { index } => {
+                    let src = *source.get(index as usize).ok_or_else(|| {
+                        AppError::InvalidPdf(format!("page {index} out of range"))
+                    })?;
+                    let rotate = page_rotation(self.prev(), src);
+                    // One missing from the file stays in the list as it is.
+                    if !used.insert(src) {
+                        return Err(AppError::InvalidPdf(format!("page {index} cannot be copied: it is damaged")));
+                    }
+                    if self.prev().get_dictionary(src).is_ok() {
+                        self.reuse_page(src, root, rotate)?;
+                    }
+                    (src, rotate)
                 }
                 PageSpec::Blank { width, height, rotate } => {
                     let rotate = plan_rotation(rotate)?;
@@ -348,7 +379,8 @@ impl Writer {
     }
 
     /// Makes every saved page's explanation `explanations[i]` and bookmark
-    /// flag `bookmarks[i]` (`None`: leave that part as it is). Pages whose
+    /// flag `bookmarks[i]` (`None`: leave that part as it is, as for pages
+    /// past the end of the list, which the app does not show). Pages whose
     /// stored data already matches are left alone (an unchanged document
     /// gains no revised pages). A changed page gets its own inline
     /// `/PieceInfo` (a copy of the old one, so a dictionary shared with a
@@ -361,12 +393,12 @@ impl Writer {
     ) -> Result<(), AppError> {
         let n = self.pages.len();
         if let Some(list) = explanations
-            && list.len() != n
+            && list.len() > n
         {
             return Err(AppError::InvalidPdf(format!("{} explanations for {n} pages", list.len())));
         }
         if let Some(list) = bookmarks
-            && list.len() != n
+            && list.len() > n
         {
             return Err(AppError::InvalidPdf(format!("{} bookmarks for {n} pages", list.len())));
         }
@@ -379,8 +411,8 @@ impl Writer {
                     page.is_some_and(|page| explanations::decode_bookmark(&get, page)),
                 )
             };
-            let explanation = explanations.map(|l| &l[i]).filter(|want| current.as_ref() != want.as_ref());
-            let bookmark = bookmarks.map(|l| l[i]).filter(|&want| want != bookmarked);
+            let explanation = explanations.and_then(|l| l.get(i)).filter(|want| current.as_ref() != want.as_ref());
+            let bookmark = bookmarks.and_then(|l| l.get(i).copied()).filter(|&want| want != bookmarked);
             if explanation.is_none() && bookmark.is_none() {
                 continue;
             }
@@ -437,6 +469,7 @@ impl Writer {
         if !self.annots.contains_key(&page_id) {
             let prev = self.inc.get_prev_documents();
             let page = prev.get_dictionary(page_id).ok();
+            let shared = self.shared_annots.get_or_insert_with(|| shared_annots(prev));
             let entry = match page.and_then(|p| p.get(b"Annots").ok()) {
                 Some(Object::Reference(arr_id)) => PageAnnots {
                     items: prev
@@ -444,7 +477,7 @@ impl Writer {
                         .and_then(Object::as_array)
                         .cloned()
                         .unwrap_or_default(),
-                    home: AnnotsHome::Indirect(*arr_id),
+                    home: if shared.contains(arr_id) { AnnotsHome::Page } else { AnnotsHome::Indirect(*arr_id) },
                     dirty: false,
                 },
                 Some(Object::Array(items)) => PageAnnots {
@@ -894,11 +927,37 @@ impl Writer {
             }
         }
         let mut out = Vec::new();
-        self.inc
-            .save_to(&mut out)
-            .map_err(|e| AppError::Io(e.to_string()))?;
+        if self.damaged {
+            // Appending to a file whose cross-reference data cannot be read
+            // leaves it unreadable that way, and some viewers that repair the
+            // file miss what comes after the damage. With something before the
+            // header, viewers disagree on where offsets count from, so some
+            // miss an update either way. Written whole, the file is sound.
+            let mut doc = self.prev().clone();
+            doc.max_id = self.inc.new_document.max_id;
+            doc.objects.extend(std::mem::take(&mut self.inc.new_document.objects));
+            doc.trailer.remove(b"Prev");
+            doc.trailer.remove(b"XRefStm");
+            doc.save_to(&mut out)
+        } else {
+            self.inc.save_to(&mut out)
+        }
+        .map_err(|e| AppError::Io(e.to_string()))?;
         Ok(out)
     }
+}
+
+/// The indirect `/Annots` arrays more than one page refers to (some
+/// generators give all pages one empty array): a change on one page must not
+/// show on the others.
+fn shared_annots(doc: &Document) -> HashSet<ObjectId> {
+    let mut seen = HashSet::new();
+    let pages: HashSet<ObjectId> = page_ids(doc).into_iter().collect();
+    pages
+        .into_iter()
+        .filter_map(|id| doc.get_dictionary(id).ok()?.get(b"Annots").and_then(Object::as_reference).ok())
+        .filter(|&id| !seen.insert(id))
+        .collect()
 }
 
 /// Objects of a saved pasted image.
@@ -1373,6 +1432,20 @@ pub(crate) fn flattened_page(doc: &Document, id: ObjectId, root: ObjectId, rotat
     dict.set("Parent", root);
     dict.set("Rotate", rotate);
     Ok(dict)
+}
+
+/// Gives a page moved into another document the `/MediaBox` and `/CropBox` it
+/// had without saying so (US Letter, as viewers assume, and the media box):
+/// otherwise it would inherit those of its new parent and be cropped to them.
+pub(crate) fn set_own_boxes(page: &mut Dictionary) {
+    if !page.has(b"MediaBox") {
+        page.set("MediaBox", nums(&[0.0, 0.0, 612.0, 792.0]));
+    }
+    if !page.has(b"CropBox")
+        && let Ok(media) = page.get(b"MediaBox").cloned()
+    {
+        page.set("CropBox", media);
+    }
 }
 
 /// The page's `/Rotate` (inherited through `/Parent`), normalised to 0..360;

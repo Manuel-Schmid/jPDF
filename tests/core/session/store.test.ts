@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { updateAnnotation } from '../../../src/core/session/commands'
 import type { Annotation } from '../../../src/core/session/model'
 import { AnnotationStore } from '../../../src/core/session/store.svelte'
 
@@ -244,5 +245,41 @@ describe('AnnotationStore z-order', () => {
     expect(s.pageOrders().map((o) => o.page)).toEqual([2])
     s.load([hl('a')])
     expect(s.pageOrders()).toEqual([])
+  })
+})
+
+describe('z-order after moves and removals that are undone', () => {
+  const load = () => {
+    const s = new AnnotationStore()
+    s.load([hl('a', 0, '1R'), hl('b', 0, '2R'), hl('c', 1, '3R')])
+    return s
+  }
+  const ids = (s: AnnotationStore, page: number) => s.byPage(page).map((a) => a.id)
+
+  it('undoing a move to another page puts the annotation back in its place', () => {
+    const s = load()
+    const a = s.get('a')!
+    const cmd = updateAnnotation(a, { ...a, page: 1 })
+    cmd.do(s)
+    expect([ids(s, 0), ids(s, 1)]).toEqual([['b'], ['c', 'a']])
+    cmd.undo(s)
+    expect([ids(s, 0), ids(s, 1)]).toEqual([['a', 'b'], ['c']])
+  })
+
+  it('an annotation moved away and back on top has its page order written', () => {
+    const s = load()
+    s.update('a', { ...s.get('a')!, page: 1 })
+    s.update('a', { ...s.get('a')!, page: 0 })
+    expect(s.pageOrders().find((o) => o.page === 0)?.annotations.map((a) => a.id)).toEqual(['b', 'a'])
+  })
+
+  it('a saved annotation put back above a new one has its page order written', () => {
+    const s = load()
+    // The page is emptied (deleted) and filled again (undo) with a new annotation at the bottom.
+    s.remove('a')
+    s.remove('b')
+    s.add(hl('new'))
+    s.add(hl('a'))
+    expect(s.pageOrders().map((o) => [o.page, o.annotations.map((a) => a.id)])).toEqual([[0, ['new', 'a']]])
   })
 })

@@ -70,6 +70,8 @@ export interface PdfDoc {
   getPageIndex(ref: { num: number; gen: number }): Promise<number>
   /** The outline (table of contents) as pdf.js gives it; null if there is none. */
   getOutline(): Promise<OutlineItem[] | null>
+  /** The bytes the document was loaded from. */
+  getData(): Promise<Uint8Array>
   destroy(): Promise<void>
 }
 
@@ -109,6 +111,10 @@ class PdfJsDoc implements PdfDoc {
 
   getOutline(): Promise<OutlineItem[] | null> {
     return this.proxy.getOutline()
+  }
+
+  getData(): Promise<Uint8Array> {
+    return this.proxy.getData()
   }
 
   destroy(): Promise<void> {

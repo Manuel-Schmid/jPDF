@@ -10,10 +10,10 @@
 //! Annotations the user flattened but has not saved yet are page content to
 //! be: they are burned in first (as a save would), so the copy shows them.
 
-use lopdf::{Document, Object, ObjectId};
+use lopdf::{Document, Object};
 
 use super::dto::{AnnotationDto, PageSources, PageSpec};
-use super::load_document;
+use super::{load_document, page_ids};
 use super::writer::{common_of, invalid, write_incremental_from};
 use crate::error::AppError;
 
@@ -47,9 +47,9 @@ pub fn without_annotations_from(
     };
     let mut doc = load_document(bytes)?;
 
-    let page_ids: Vec<ObjectId> = doc.page_iter().collect();
-    for id in page_ids {
-        let page = doc.get_dictionary(id).map_err(invalid)?;
+    for id in page_ids(&doc) {
+        // A page missing from the file has no annotations to drop.
+        let Ok(page) = doc.get_dictionary(id) else { continue };
         let Ok(annots) = page.get_deref(b"Annots", &doc).and_then(Object::as_array) else {
             continue;
         };

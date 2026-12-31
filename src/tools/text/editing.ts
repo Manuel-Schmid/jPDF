@@ -9,6 +9,7 @@ import {
   frameSize,
   layoutLines,
   measurer,
+  normalizeText,
   pageBoxRect,
   TEXT_PADDING,
 } from '../../core/geometry/textLayout'
@@ -50,7 +51,8 @@ export function resizeFreeText(
  */
 export function fittedWidth(text: string, fontSize: number, min: number, max: number, bold = false): number {
   const measure = measurer(bold)
-  const longest = Math.max(0, ...text.split(/\r\n?|\n/).map((line) => measure(line, fontSize)))
+  // Not Math.max(...): a very long paste has more lines than a call takes arguments.
+  const longest = text.split(/\r\n?|\n/).reduce((most, line) => Math.max(most, measure(line, fontSize)), 0)
   return Math.min(max, Math.max(min, Math.ceil(longest + 2 * TEXT_PADDING)))
 }
 
@@ -152,7 +154,7 @@ export function createTextEditing(ctx: ToolContext): TextEditing {
 
     const blank = o.text.trim() === ''
     if (o.isNew) {
-      if (!blank) ctx.execute(addAnnotations([layoutFreeText(o.draft, o.text, o.rotation)]))
+      if (!blank) ctx.execute(addAnnotations([layoutFreeText(o.draft, normalizeText(o.text), o.rotation)]))
       return
     }
     // The current version: it may have changed (e.g. saved) while editing.
@@ -167,7 +169,7 @@ export function createTextEditing(ctx: ToolContext): TextEditing {
     const restyled = !!o.draft.bold !== !!current.bold || !!o.draft.italic !== !!current.italic
     if (o.text === current.text && !restyled) return
     const next = restyled ? { ...current, bold: !!o.draft.bold, italic: !!o.draft.italic } : current
-    ctx.execute(updateAnnotation(current, layoutFreeText(next, o.text, o.rotation)))
+    ctx.execute(updateAnnotation(current, layoutFreeText(next, normalizeText(o.text), o.rotation)))
   }
 
   function begin(draft: FreeTextAnnotation, isNew: boolean, rotation: number, options: BeginOptions = {}): void {

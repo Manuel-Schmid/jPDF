@@ -98,11 +98,29 @@ function symbols() {
   return (symbolWidths = { regular: unpack(1), bold: unpack(2) })
 }
 
+/**
+ * Characters that show nothing (soft hyphen, zero-width spaces and joiners,
+ * direction marks, variation selectors), often pasted along from web pages:
+ * neither measured nor drawn in the saved box. The same as `is_invisible` in
+ * `src-tauri/src/pdf/winansi.rs`.
+ */
+const INVISIBLE = /[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufe00-\ufe0f\ufeff]/
+
+/**
+ * `text` as a box keeps it: letters with accents as one character (text
+ * copied on a Mac or from a LaTeX PDF often has the accent as a second one,
+ * which the fonts of a saved box lack), line separators as line breaks.
+ */
+export function normalizeText(text: string): string {
+  return text.normalize('NFC').replace(/[\u2028\u2029]/g, '\n')
+}
+
 function measure(s: string, size: number, widths: Map<number, number>, unknown: number): number {
   let units = 0
   for (const ch of s) {
     // A tab is saved as a space (no font here has it), so it is as wide as one.
     const c = ch === '\t' ? 0x20 : ch.codePointAt(0)!
+    if (c >= 0xad && INVISIBLE.test(ch)) continue
     units += widths.get(c) ?? symbols()[widths === BOLD_WIDTHS ? 'bold' : 'regular'].get(c) ?? unknown
   }
   return (units * size) / 1000

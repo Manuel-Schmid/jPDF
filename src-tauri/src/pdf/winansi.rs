@@ -21,6 +21,15 @@ pub fn encode_char(c: char) -> Option<u8> {
     }
 }
 
+/// Whether `c` shows nothing: soft hyphens, zero-width spaces and joiners,
+/// direction marks and variation selectors, which come along with text pasted
+/// from web pages. They are neither drawn (Helvetica would draw a hyphen or
+/// `?`) nor measured; the same characters as `INVISIBLE` in
+/// `src/core/geometry/textLayout.ts`.
+pub fn is_invisible(c: char) -> bool {
+    matches!(c, '\u{AD}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}')
+}
+
 /// Encodes text as WinAnsiEncoding (cp1252). Unmappable characters become `?`.
 pub fn encode_winansi(s: &str) -> Vec<u8> {
     s.chars().map(|c| encode_char(c).unwrap_or(b'?')).collect()
@@ -128,6 +137,7 @@ pub fn text_width(s: &str, size: f64, bold: bool) -> f64 {
     let byte_width = |b: u8| u32::from(table[usize::from(b - 0x20)]);
     let units: u32 = s
         .chars()
+        .filter(|&c| !is_invisible(c))
         .map(|c| match encode_char(c) {
             Some(b) => byte_width(b),
             None => symbols::glyph(c, bold).map_or_else(|| byte_width(b'?'), |g| u32::from(g.width)),

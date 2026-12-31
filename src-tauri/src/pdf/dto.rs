@@ -59,6 +59,9 @@ pub struct OrderedRef {
 pub enum PageSpec {
     /// Page `index` (0-based) of the source file with the absolute final `/Rotate`.
     Source { index: u32, rotate: i32 },
+    /// Page `index` (0-based) of the source file as it is, with its own
+    /// `/Rotate`: one the app could not show (a damaged file). It keeps its place.
+    Kept { index: u32 },
     /// An empty page of `width` x `height` points (unrotated) with this `/Rotate`.
     Blank { width: f64, height: f64, rotate: i32 },
     /// Page `index` (0-based) of another file, the page source `file` (see

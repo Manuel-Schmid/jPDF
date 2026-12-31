@@ -58,6 +58,8 @@ export type PageSpec =
   | { kind: 'source'; index: number; rotate: number }
   | { kind: 'blank'; width: number; height: number; rotate: number }
   | { kind: 'foreign'; file: string; index: number; rotate: number }
+  /** A file page as it is, with its own rotation: one pdf.js cannot show (see pagePlan). */
+  | { kind: 'kept'; index: number }
 
 /** The file's own page order: one unrotated source entry per page. */
 export function identityPages(numPages: number): PageEntry[] {
@@ -148,15 +150,26 @@ export function keptPages(pages: readonly PageEntry[]): Set<number> {
   return kept
 }
 
-/** The plan the writer builds the saved page tree from; `fileRotations[i]` is file page i's /Rotate. */
-export function pagePlan(pages: readonly PageEntry[], fileRotations: readonly number[]): PageSpec[] {
-  return pages.map((p): PageSpec => {
+/**
+ * The plan the writer builds the saved page tree from; `fileRotations[i]` is
+ * file page i's /Rotate (undefined: the page is damaged, it is saved as it
+ * is). `unseen` are pages the file has but pdf.js does not show (a damaged
+ * page tree): they go last, or saving would drop them.
+ */
+export function pagePlan(
+  pages: readonly PageEntry[],
+  fileRotations: readonly (number | undefined)[],
+  unseen: readonly number[] = [],
+): PageSpec[] {
+  return [...pages.map((p): PageSpec => {
     if (p.kind === 'blank') return { kind: 'blank', width: p.width, height: p.height, rotate: normRotate(p.rotate) }
     if (p.kind === 'foreign') {
       return { kind: 'foreign', file: p.file, index: p.source, rotate: normRotate(p.fileRotate + p.rotate) }
     }
-    return { kind: 'source', index: p.source, rotate: normRotate((fileRotations[p.source] ?? 0) + p.rotate) }
-  })
+    const own = fileRotations[p.source]
+    if (own === undefined) return { kind: 'kept', index: p.source }
+    return { kind: 'source', index: p.source, rotate: normRotate(own + p.rotate) }
+  }), ...unseen.map((index): PageSpec => ({ kind: 'kept', index }))]
 }
 
 /**

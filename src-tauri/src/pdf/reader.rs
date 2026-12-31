@@ -496,11 +496,13 @@ fn text(doc: &Document, d: &Dictionary, key: &[u8]) -> Option<String> {
 }
 
 /// lopdf stores reals as f32; going through the shortest decimal form turns
-/// 123.45679f32 back into 123.45679 rather than 123.456787109375.
+/// 123.45679f32 back into 123.45679 rather than 123.456787109375. A number
+/// too large for f32 (read as infinite) counts as missing: JSON has no
+/// infinity, the app would get `null`.
 fn number(doc: &Document, o: Option<&Object>) -> Option<f64> {
     match deref(doc, o?) {
         Object::Integer(i) => Some(*i as f64),
-        Object::Real(r) => r.to_string().parse().ok(),
+        Object::Real(r) if r.is_finite() => r.to_string().parse().ok(),
         _ => None,
     }
 }

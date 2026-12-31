@@ -3,6 +3,7 @@ import { findTool } from '../../toolbar/activeTool.svelte'
 import { PREFERENCES } from './preferences'
 import { PALETTE_KEYS, RETIRED_TOOLS, withEditingToolsFirst, type Palettes } from './settings.svelte'
 import type { PresetTool } from './toolPresets'
+import { usable } from './toolSettings'
 
 /**
  * Toolbar share codes (#25): the toolbar as one line of text, to paste into
@@ -115,29 +116,24 @@ function cleanPalettes(raw: unknown): Palettes {
 }
 
 function tool(def: ToolDefinition, settings: unknown, locked: unknown): PresetTool {
-  const t: PresetTool = { type: def.type, settings: cleanSettings(def.defaultSettings, settings) }
+  const t: PresetTool = { type: def.type, settings: cleanSettings(def.defaultSettings, settings, def.optionalSettings) }
   if (typeof locked === 'boolean') t.locked = locked
   return t
 }
 
 /**
  * The tool's default settings with each value from `settings` whose key the
- * defaults have and whose kind matches (number, string, boolean, array, or
- * object/null, since optional parts such as a fill are null when off).
+ * defaults (or the tool's `optionalSettings`) have and which the tool can
+ * use (see `usable`).
  * Always a fresh copy, so instances never share the defaults' objects.
  */
-function cleanSettings(defaults: unknown, settings: unknown): unknown {
+function cleanSettings(defaults: unknown, settings: unknown, optional: Record<string, unknown> = {}): unknown {
   const out = JSON.parse(JSON.stringify(defaults ?? {})) as Record<string, unknown>
   if (typeof settings !== 'object' || settings === null || Array.isArray(settings)) return out
   for (const [k, v] of Object.entries(settings)) {
-    if (Object.hasOwn(out, k) && kind(v) === kind(out[k])) out[k] = v
+    if (Object.hasOwn(out, k) ? usable(v, out[k]) : Object.hasOwn(optional, k) && usable(v, optional[k])) out[k] = v
   }
   return out
-}
-
-function kind(v: unknown): string {
-  if (Array.isArray(v)) return 'array'
-  return v === null ? 'object' : typeof v
 }
 
 function toBase64Url(bytes: Uint8Array): string {

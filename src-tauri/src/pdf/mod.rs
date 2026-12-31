@@ -20,6 +20,12 @@ use lopdf::{Dictionary, Document, Object, ObjectId, decode_text_string};
 
 use crate::error::AppError;
 
+/// Highest object number a file's `/Size` is believed to announce (PDF
+/// readers support 8,388,607 objects, ISO 32000-1, Annex C).
+const MAX_OBJECT_NUMBER: u32 = 1 << 30;
+/// Highest number of an object that leaves room for new ones above it.
+const MAX_USED_NUMBER: u32 = u32::MAX - (1 << 24);
+
 /// Loads a PDF, mapping encryption to `Encrypted` and anything unparseable to `InvalidPdf`.
 /// Documents that open with the empty user password still count as encrypted: an
 /// incremental update would have to re-encrypt, which this app does not do.
@@ -28,7 +34,18 @@ pub(crate) fn load_document(bytes: &[u8]) -> Result<Document, AppError> {
         Ok(doc) if doc.was_encrypted() || doc.is_encrypted() => {
             Err(AppError::Encrypted("the PDF is encrypted".into()))
         }
-        Ok(doc) => Ok(doc),
+        Ok(mut doc) => {
+            // New objects are numbered from the highest number in use, which
+            // a damaged file can put next to the end of the range, where
+            // lopdf panics: go by the objects there are instead.
+            if doc.max_id > MAX_OBJECT_NUMBER {
+                doc.max_id = doc.objects.keys().next_back().map_or(0, |id| id.0);
+                if doc.max_id > MAX_USED_NUMBER {
+                    return Err(AppError::InvalidPdf("the object numbers are too large".into()));
+                }
+            }
+            Ok(doc)
+        }
         Err(
             lopdf::Error::Decryption(_)
             | lopdf::Error::InvalidPassword
@@ -51,6 +68,44 @@ pub(crate) fn parse_source_ref(s: &str) -> Option<ObjectId> {
     (num > 0).then_some((num, generation))
 }
 
+/// The object number of a page that has none (its dictionary is written inline
+/// in the page tree): it keeps its place, but cannot be changed.
+const NO_OBJECT: ObjectId = (0, 0);
+
+/// The pages in order, found as pdf.js finds them (the app shows its pages,
+/// and annotations refer to them by index): a node with `/Kids` leads on
+/// unless it is a `/Page`, anything else is a page, whatever `/Type` says or
+/// lacks. Each `/Pages` node is followed once, so a tree that contains itself
+/// ends. A kid that cannot be read keeps its place as a page.
+pub(crate) fn page_ids(doc: &Document) -> Vec<ObjectId> {
+    fn kids<'a>(doc: &'a Document, d: &'a Dictionary) -> Option<&'a Vec<Object>> {
+        if d.has_type(b"Page") {
+            return None;
+        }
+        d.get_deref(b"Kids", doc).and_then(Object::as_array).ok()
+    }
+    let Some(root) = doc.catalog().and_then(|c| c.get(b"Pages")).and_then(Object::as_reference).ok() else {
+        return Vec::new();
+    };
+    let root = Object::Reference(root);
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    let mut todo: Vec<&Object> = vec![&root];
+    while let Some(node) = todo.pop() {
+        let (id, dict) = match node {
+            Object::Reference(id) => (*id, doc.get_dictionary(*id).ok()),
+            Object::Dictionary(d) => (NO_OBJECT, Some(d)),
+            _ => continue,
+        };
+        match dict.and_then(|d| kids(doc, d)) {
+            Some(kids) if id == NO_OBJECT || seen.insert(id) => todo.extend(kids.iter().rev()),
+            Some(_) => {}
+            None => out.push(id),
+        }
+    }
+    out
+}
+
 /// Annotation objects in reading order as `(page index, object id)`: each
 /// page's `/Annots` references, an object listed more than once (twice in one
 /// array, or on several pages) only the first time. Inline dictionaries are
@@ -58,7 +113,7 @@ pub(crate) fn parse_source_ref(s: &str) -> Option<ObjectId> {
 pub(crate) fn annotation_refs(doc: &Document) -> Vec<(usize, ObjectId)> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
-    for (index, page_id) in doc.page_iter().enumerate() {
+    for (index, page_id) in page_ids(doc).into_iter().enumerate() {
         let Ok(page) = doc.get_dictionary(page_id) else {
             continue;
         };

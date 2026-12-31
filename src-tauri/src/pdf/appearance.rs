@@ -1,7 +1,7 @@
 use super::dto::{Background, Fill, ShapeKind, Stroke, TextAlign};
 use super::fmt::fmt_num;
 use super::symbols::{self, Glyphs};
-use super::winansi::{Face, encode_char, encode_winansi, text_width};
+use super::winansi::{Face, encode_char, encode_winansi, is_invisible, text_width};
 
 /// An appearance stream description, built independent of lopdf.
 ///
@@ -895,7 +895,11 @@ pub fn freetext_appearance(
             Some(p) => format!("{} {} Td\n", fmt_num(x - p), fmt_num(-font_size * LINE_HEIGHT)),
         });
         prev = Some(x);
-        text.line(line, start);
+        if line.contains(is_invisible) {
+            text.line(&line.replace(is_invisible, ""), start);
+        } else {
+            text.line(line, start);
+        }
     }
     text.content.extend_from_slice(b"ET\n");
 
@@ -1498,5 +1502,15 @@ S
 "), "{t}");
         assert_eq!(t.matches(" c
 ").count(), 2);
+    }
+
+    #[test]
+    fn invisible_characters_are_not_drawn() {
+        let draw = |line: &str| {
+            let lines = [line.to_string()];
+            let rect = [0.0, 0.0, 200.0, 20.0];
+            freetext_appearance(rect, &lines, 12.0, [0.0; 3], None, TextAlign::Center, Face::Regular, 0).content
+        };
+        assert_eq!(draw("so\u{AD}ft\u{200B} li\u{FEFF}ne\u{FE0F}"), draw("soft line"));
     }
 }

@@ -72,6 +72,13 @@ describe('shape handler', () => {
     vi.useRealTimers()
   })
 
+  it('a shape this version does not know draws a rectangle, which can be saved', () => {
+    const { handler, committed } = setup({ ...RECT, shape: 'star' as never })
+    handler.onPointerDown!(ev([10, 10]))
+    handler.onPointerUp!(ev([60, 40]))
+    expect(committed()[0].shape).toBe('rect')
+  })
+
   it('a rect drag previews live and commits one annotation with a normalized rect', () => {
     const { executed, previews, handler, committed } = setup()
     handler.onPointerDown!(ev([40, 80]))
